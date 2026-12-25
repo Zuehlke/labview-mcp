@@ -188,6 +188,70 @@ public sealed class ContractVerifyTests : IDisposable
         Assert.Contains(kind, await new BuildContractTools().CheckBuildContractAsync(contract, "callees", forBuilder: builder));
     }
 
+    // ---- a test agent: it builds no VI of the contract (ATM run 41, both were `noSuchBuilder`)
+
+    private async Task<string> TestAgentContractAsync(string testAgents)
+    {
+        var contract = await ChainContractAsync();
+        var text = await File.ReadAllTextAsync(contract);
+        await File.WriteAllTextAsync(contract, text.Replace("\"vis\": [", $"\"testAgents\": {testAgents}, \"vis\": ["));
+        return contract;
+    }
+
+    [Fact]
+    public async Task A_test_agent_gets_the_panes_and_calls_of_what_it_tests()
+    {
+        var contract = await TestAgentContractAsync("""[ { "builder": "tests-mid", "tests": ["Mid.vi", "Other.vi"] } ]""");
+        var answer = await new BuildContractTools().CheckBuildContractAsync(contract, forBuilder: "tests-mid");
+        Assert.True(Res.Bool(answer, "ok"), answer);
+        var slice = System.Text.Json.Nodes.JsonNode.Parse(answer)!["slice"]!;
+        Assert.Equal(2, slice["tests"]!.AsArray().Count);
+        Assert.NotNull(slice["callSkeletons"]!["Mid.vi"]);
+        Assert.NotNull(slice["callSkeletons"]!["Other.vi"]);
+        Assert.Null(slice["callSkeletons"]!["Leaf.vi"]);   // its subject's callee is not its business
+    }
+
+    /// <summary>Other.vi has no caller: before, no stub was written for its test to be generated against.</summary>
+    [Fact]
+    public async Task A_test_agents_subject_is_stubbed_and_waited_for()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var contract = await TestAgentContractAsync("""[ { "builder": "tests-other", "tests": "Other.vi" } ]""");
+        var tools = new BuildContractTools();
+        Assert.True(Res.Bool(await tools.GenerateContractStubsAsync(contract), "ok"));
+        var other = Path.Combine(_dir, "Other", "Other.vi");
+        Assert.True(File.Exists(other));
+
+        var waiting = await tools.CheckBuildContractAsync(contract, "callees", timeoutSeconds: 0, forBuilder: "tests-other");
+        Assert.Equal("stub", Assert.Single(Res.Arr(waiting, "notReady"))!["status"]!.GetValue<string>());
+        MakeReal(other);
+        var ready = await tools.CheckBuildContractAsync(contract, "callees", timeoutSeconds: 0, forBuilder: "tests-other");
+        Assert.True(Res.Bool(ready, "ready"), ready);
+    }
+
+    [Theory]
+    [InlineData("""[ { "builder": "t", "tests": ["Nowhere.vi"] } ]""", "testedVi")]
+    [InlineData("""[ { "builder": "t" } ]""", "badContract")]
+    [InlineData("""[ { "tests": ["Mid.vi"] } ]""", "badContract")]
+    [InlineData("""[ { "builder": "t", "tests": ["Mid.vi"], "folder": "x" } ]""", "badContract")]
+    public async Task A_test_agent_entry_that_says_too_little_is_refused(string entry, string kind)
+    {
+        var contract = await TestAgentContractAsync(entry);
+        var answer = await new BuildContractTools().CheckBuildContractAsync(contract);
+        Assert.False(Res.Bool(answer, "ok"), answer);
+        Assert.Contains(kind, answer);
+    }
+
+    [Fact]
+    public async Task An_unknown_builder_is_shown_how_a_test_agent_is_named()
+    {
+        var contract = await TestAgentContractAsync("""[ { "builder": "tests-mid", "tests": ["Mid.vi"] } ]""");
+        var answer = await new BuildContractTools().CheckBuildContractAsync(contract, forBuilder: "tests-leaf");
+        Assert.Contains("noSuchBuilder", answer);
+        Assert.Contains("testAgents", answer);
+        Assert.Contains("tests-mid", answer);
+    }
+
     /// <summary>A wait that counted as a call into LabVIEW would hold up the very graft it is for.</summary>
     [Fact]
     public void Waiting_for_callees_never_holds_the_project_lock() =>

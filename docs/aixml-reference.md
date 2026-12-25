@@ -3105,10 +3105,15 @@ LabVIEW route) and kept all three holders and every link.
 Composed plain and left to LabVIEW's Replace, named as `typedefNotBound control|<label>|<why>`:
 - a `.ctl` that is no typedef (an NXG custom control);
 - a typedef owned by a library (its link names the library; not composed yet);
-- a typedef holding a typedef of its own;
-- an array (on a Control or Indicator `ctl=` names the element);
+- a typedef holding a typedef the composer cannot bind with it: one owned by a library, one that is
+  itself an array typedef, one inside a refnum's element, one whose file is missing or was changed
+  after the outer `.ctl` was saved;
+- a `.ctl` that is itself an ARRAY typedef;
 - a control with a style or class of its own;
 - a type that is not the terminal's.
+
+Until 2026-12-25 every nested typedef and every array was on that list; both are bound in the file now
+(`docs/typedef-constants.md` §3e).
 
 Not measured: a STRICT typedef. Its body is the composer's look, not the `.ctl`'s.
 
@@ -3121,7 +3126,9 @@ pane, `execState 0` ("You have connected two terminals of different types"), and
 `lvai_generate_vi` answered `ok: true` because `executable` was read before the replace. Now any
 replace that changes a terminal's type (`typeKept: false`) fails the call at `failedAtStep:
 controlLook` with the state read again (`execStateAfterControlLook`). An ARRAY CONSTANT with `ctl=`
-is refused before anything is written - no element route is built for constants.
+is bound by the composer too (2026-12-25; until then it was refused before anything was written). One
+the composer cannot bind has no other route: it stays a plain copy, named under
+`arrayConstantsNotBound` of the `controlLook` step.
 
 A control replaced this way comes back from the reader with LabVIEW's own heap uid (`uid="99"`
 for `Reading` in the fix test of 2026-11-30), not the AIXML's. Measured harmless: that export

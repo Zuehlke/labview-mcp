@@ -254,6 +254,24 @@ public sealed class ClassFieldEditToolsTests : IDisposable
         Assert.Contains("call of their own", answer["error"]!.GetValue<string>());
     }
 
+    /// <summary>
+    /// A typedef holding the changed one is a caller too: the VI helper answers 1035 for every .ctl,
+    /// so its line must not decide, and a caller not saved carries its reason (2026-12-25).
+    /// </summary>
+    [Fact]
+    public void Resave_callers_judges_a_ctl_by_its_own_save_and_names_each_reason()
+    {
+        string[] callers = [@"C:\p\Job.ctl", @"C:\p\Bad.ctl", @"C:\p\Use.vi", @"C:\p\Locked.vi", @"C:\p\Gone.vi"];
+        var lines = ClassMembershipTools.ParseLines([
+            "0\t0\t0\t0\t1035\t\tJob.ctl", "0\t0\t0\t1\t0\tC:\\p\\USE.vi\tUse.vi", "0\t0\t0\t1\t8\tC:\\p\\Locked.vi\tLocked.vi"]);
+        var (saved, notSaved) = ResaveCallersTools.Verdict(callers, lines,
+            new Dictionary<string, int> { [callers[0]] = 0, [callers[1]] = 7 }, null);
+
+        Assert.Equal([callers[0], callers[2]], saved);
+        Assert.Equal([7, 8, null], notSaved.Select(n => (int?)n!["errorCode"]));
+        Assert.All(notSaved, n => Assert.False(string.IsNullOrEmpty((string?)n!["reason"])));
+    }
+
     [Fact]
     public async Task Resave_callers_refuses_a_file_it_cannot_take_and_answers_nothing_to_do_without_callers()
     {

@@ -1652,3 +1652,11 @@ drift, and the caller was executable. The tool finds callers by PATH (`CallerSca
 the project lists are opened and saved; `notInProject` and `protected` (vi.lib, user.lib,
 instr.lib, LVAddons) are named, not touched. A caller whose wiring no longer fits is saved as
 LabVIEW loads it - read `lvai_exec_state` afterwards. It works for a changed subVI as well.
+
+**A typedef HOLDING the changed one is a caller too (2026-12-25).** Until then `Job.ctl`, with `Mode.ctl` in
+it, came back under `notSaved` with no reason and kept the old inner type on disk: the saving helper
+(`lvai_save_modified_vis.xml`) opens each file by its name in memory, which LabVIEW refuses for a `.ctl`
+with Error 1035. A `.ctl` is now saved by `lvai_resave_ctl.xml`, by its path and before the VIs, and
+`notSaved` is a list of `{path, errorCode, reason}`. Measured on three levels - `Mode.ctl` in `Job.ctl` in
+`Big.ctl`, with a constant and an indicator of `Big.ctl` in `Use Big.vi`: an item added to `Mode.ctl` is
+in all four files after one call, the constant keeps its value and the VI is executable.

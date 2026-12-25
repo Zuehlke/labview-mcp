@@ -69,6 +69,7 @@ Three costs came from interfaces nobody had fixed in advance:
 | `builder` | which agent builds it. Two builders in one folder are warned about (CLAUDE.md, "ONE AGENT, ONE OUTPUT DIRECTORY") |
 | `calls` | callees, by qualified name, path or bare name. A name matching no contract VI is taken as an installation VI and listed as `externalCall` |
 | `messages` | optional: every message - command, event, request - one contract VI SENDS and another HANDLES, one entry each (2026-12-08, section 10). `name`; `sentBy` and `handledBy`, a VI name as `calls` writes it, or an array of them; `when`, the sender's CONDITION (`changes to TRUE`, not `on change`); `data`, what the data carries (`none` is an answer); optional `effect`. `when` and `data` are required: they are what the entry is for |
+| `testAgents` | optional (2026-12-25): one entry per agent that only TESTS, `{"builder": "tests-store", "tests": ["Read Accounts.vi", ...]}` - its name and the contract VIs it tests, as `calls` writes them. A builder's name may stand here too when it also tests VIs of others. The VIs named are stubbed even when no VI calls them |
 | terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection` (`required`, `recommended`, `optional`, or `dynamic` for a class member's dynamic-dispatch class terminal), optional `description`, optional `class` - the `.lvclass` a `ref{UDClassInst}` terminal carries, relative to `root`; a class member's own class terminals need none (section 9f) -, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path for the builder's `ctl=`, and `mode=verify` holds the built pane to it (section 9) |
 
 Unknown keys are refused by name at every level, for the same reason as in every `casesJson`: a
@@ -101,6 +102,7 @@ Over the whole contract:
 | `installationNamesake` (a palette VI of the same name) | warning |
 | `sharedOutputDirectory` | warning |
 | `duplicateTerminalName` (one label on two terminals; the message says whether they are an input and an output, or two inputs or outputs - until 2026-12-13 it always spoke of an input and an output), `noType`, `badConnection` | error |
+| `testedVi` (a `testAgents` entry naming no contract VI, or several) | error |
 | `duplicateMessage` (two `messages` entries of one name), `messageVi` (a `sentBy`/`handledBy` naming no contract VI, or several) | error |
 
 The answer carries the **waves**. Wave 0 calls nothing in the contract; wave *n* calls only
@@ -115,7 +117,10 @@ handle - or that a VI it calls handles, which is what a test of that handler dri
 the contract wrote it, with `you` (`send`, `handle`, `call the handler`). The application's `waves` and the
 warnings about other builders' VIs are left out (`warningsAboutOtherVis` counts them); errors stay,
 because a broken contract concerns everyone. An unknown name is refused as `noSuchBuilder` with
-the names that exist. Measured over 94 agent runs: the contract file was read whole 59 times at
+the names that exist. A TEST AGENT named in `testAgents` gets `tests` - the entries of the VIs it tests -
+with their Call skeletons, types and messages, and `mode=callees` with its name waits until they, and all
+they reach, are real. Until 2026-12-25 it was answered `noSuchBuilder` (both test agents of ATM run 41)
+and asked for its subjects' builders' slices one by one. Measured over 94 agent runs: the contract file was read whole 59 times at
 25 k characters on average, and every builder carried the other builders' VIs for the rest of its
 run. A builder asks for its slice and does not read the file.
 
@@ -190,7 +195,7 @@ wave.
       starts as soon as ITS OWN callees are verified, not when the whole wave is. Until
       2026-12-07 the orchestrator opened the project after each wave, which only NI's converter
       (grpc) needed: it resolves a project VI only once it is loaded.
-5. **Test builders** take the contract too: their subjects' panes come from it, and their calls
+5. **Test builders** take the contract too, under their name in `testAgents`: their subjects' panes come from it, and their calls
    use the names it prescribes (`callAs`). Since 2026-12-07 they are **spawned with the builders**
    (§9c): each generates its test VIs and runner against its subjects' stubs at once
    (`leaveProjectOpen: true`), takes its expectations from `spec.txt` and the entry's `purpose` -

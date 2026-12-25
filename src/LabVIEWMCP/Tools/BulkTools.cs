@@ -904,8 +904,7 @@ internal sealed class BulkTools
             {
                 look = look with
                 {
-                    Replacements = [.. look.Replacements.Where(r => r.ArrayElement
-                        || !boundByComposer.Any(b => b.IsConstant == r.IsConstant && b.Label == r.Label))],
+                    Replacements = [.. look.Replacements.Where(r => !boundByComposer.Any(b => b.IsConstant == r.IsConstant && b.Label == r.Label))],
                 };
                 steps.Add(new JsonObject
                 {
@@ -931,7 +930,7 @@ internal sealed class BulkTools
             {
                 look = look with
                 {
-                    Replacements = [.. look.Replacements.Where(r => r.IsConstant || r.ArrayElement
+                    Replacements = [.. look.Replacements.Where(r => r.IsConstant
                         || !builtByComposer.Any(b => b.Label == r.Label))],
                     // an array or cluster the palette's shell cannot hold, and a field the palette has
                     // no control for: no Replace follows, so they are named beside the other skips

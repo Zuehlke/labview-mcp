@@ -146,7 +146,7 @@ internal static class ControlLook
     /// for every terminal without one), and the document with every ctl attribute removed. The text
     /// is rewritten in place, attribute by attribute - nothing else in it changes.
     /// </summary>
-    /// <param name="keepTypedefCtl">On pylabview: keep each scalar's ctl= in the document, as the
+    /// <param name="keepTypedefCtl">On pylabview: keep each ctl= in the document, as the
     /// resolved absolute path, so the COMPOSER binds a typedef in the file (TypedefBoundPrefix) or
     /// builds a custom control from its .ctl (CustomComposedPrefix) - and WRITE one for every control
     /// the style maps; a replacement is still listed, and dropped once the composer's report names it.</param>
@@ -175,23 +175,26 @@ internal static class ControlLook
             {
                 var resolved = ResolveCtl(ConstantTools.Unescape(ctl, keepSeparators: false), labviewRoot);
                 if (resolved is null)
-                    refusal ??= $"{m.Groups[1].Value} '{label}': ctl=\"{ctl}\" names no .ctl file (an absolute " +
-                                "path, or one relative to the LabVIEW folder such as " +
-                                "vi.lib\\5CNXG_controls\\5CString\\5CString Control NI_NXG.ctl).";
+                    refusal ??= $"{m.Groups[1].Value} '{label}': ctl=\"{ctl}\" names no .ctl file" +
+                                (ResolveCtl(ctl, labviewRoot) is { } unescaped
+                                    // the file is there, the spelling is not AIXML's (ATM run 41, 2026-12-25)
+                                    ? $" as AIXML reads it: a backslash in an attribute is \\5C. Write{CtlAttribute(unescaped)}."
+                                    : " (an absolute path with every backslash written \\5C, " +
+                                      "C:\\5CProject\\5CMode.ctl, or one relative to the LabVIEW folder such as " +
+                                      "vi.lib\\5CNXG_controls\\5CString\\5CString Control NI_NXG.ctl).");
                 else if (label.Length == 0)
                     refusal ??= $"A {m.Groups[1].Value} with ctl=\"{ctl}\" has no _name: the control is found by its label.";
-                else if (constant && IsArrayType(attrs.GetValueOrDefault("type")))
+                else if (constant && !keepTypedefCtl && IsArrayType(attrs.GetValueOrDefault("type")))
                     refusal ??= $"Constant '{label}': ctl= on an ARRAY constant is not supported - a .ctl names the " +
                                 "element type, and replacing the whole constant from it would make it a scalar. " +
                                 "Bind the array's element typedef in the .ctl itself (an array typedef), or wire the " +
                                 "constant from a typedef-bound control.";
                 else
-                    // ctl= ON AN ARRAY control names the ELEMENT's typedef: the element is replaced,
-                    // never the array (2026-11-30)
+                    // ctl= ON AN ARRAY names the ELEMENT's typedef: the element is replaced, never the
+                    // array (2026-11-30). The composer binds it in the file, a constant's too (2026-12-25)
                     replacements.Add(new Replacement(label, resolved, "ctl", indicator, constant,
-                                                     ArrayElement: !constant && IsArrayType(attrs.GetValueOrDefault("type"))));
-                var keep = keepTypedefCtl && resolved is not null && label.Length > 0
-                           && !IsArrayType(attrs.GetValueOrDefault("type"));
+                                                     ArrayElement: IsArrayType(attrs.GetValueOrDefault("type"))));
+                var keep = keepTypedefCtl && resolved is not null && label.Length > 0;
                 return m.Value.Replace(CtlAttr.Match(m.Value).Value, keep ? CtlAttribute(resolved!) : "",
                                        StringComparison.Ordinal);
             }
@@ -483,10 +486,24 @@ internal static class ControlLook
     {
         var full = Path.GetFullPath(viPath);
         var step = new JsonObject { ["step"] = "controlLook", ["backend"] = AixmlBackend.PyLabview };
+        // AN ARRAY CONSTANT the composer did not bind (a library's typedef, ...): LabVIEW's Replace takes
+        // the whole constant and would make it a scalar, so it stays a plain copy - said, not a failure
+        var plain = replacements.Where(r => r is { IsConstant: true, ArrayElement: true }).ToList();
+        if (plain.Count > 0)
+        {
+            replacements = [.. replacements.Except(plain)];
+            step["arrayConstantsNotBound"] = new JsonArray([.. plain.Select(r => (JsonNode)new JsonObject
+            {
+                ["constant"] = r.Label, ["ctl"] = r.Ctl,
+                ["reason"] = "only the composer binds an array constant's element typedef; its report line " +
+                             $"`typedefNotBound constant|{r.Label}|...` says why it did not. The constant is a " +
+                             "plain copy of the type, and a wire to a typedef terminal shows a coercion dot.",
+            })]);
+        }
         if (replacements.Count == 0)
         {
             step["ok"] = true;
-            step["note"] = "No control asked for a .ctl - nothing replaced.";
+            step["note"] = "No control asked for a .ctl that LabVIEW has to place - nothing replaced.";
             return step;
         }
         if (AixmlComposer.Locate(out var missing) is not { } setup)

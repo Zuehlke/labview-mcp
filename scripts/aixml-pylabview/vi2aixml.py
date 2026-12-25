@@ -1054,7 +1054,22 @@ def typedef_links_by_uid(main, vi_file):
     return out
 
 
-def set_typedef_ctls(root, main, vi_file):
+def array_element_owners(*heaps):
+    """{uid of an array's ELEMENT record: uid of the array}. `ctl=` on an array names its element's
+    typedef, and the TDCC link names the element's holder, never the array: until 2026-12-25 an export
+    showed no ctl= on such an array, so lvai_check_build_contract called a bound pane `differs`
+    (3 VIs of ATM run 41) and export -> edit -> generate dropped the binding."""
+    out = {}
+    for heap in heaps:
+        for arr in (heap.iter() if heap is not None else ()):
+            if arr.get("class") == "indArr" and arr.get("uid"):
+                elem = arr.find("ddo")
+                if elem is not None and elem.get("class") == "typeDef":
+                    out[elem.get("uid")] = arr.get("uid")
+    return out
+
+
+def set_typedef_ctls(root, main, vi_file, heaps=()):
     """`ctl=` on every exported Control, Indicator and labelled Constant that is a typedef
     instance in the file, so export -> edit -> lvai_generate_vi binds it again (controlLook)
     instead of composing an unbound copy (request of 2026-11-28, point 9: "drops typedef
@@ -1063,6 +1078,9 @@ def set_typedef_ctls(root, main, vi_file):
     links = typedef_links_by_uid(main, vi_file)
     if not links:
         return
+    for elem, arr in array_element_owners(*heaps).items():
+        if elem in links:
+            links.setdefault(arr, links[elem])
     import collections
     labels = collections.Counter(e.get("_name") for e in root.iter("Constant") if e.get("_name"))
     for el in root.iter():
@@ -5329,7 +5347,7 @@ def main(argv):
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
     if not src.lower().endswith(".xml"):
-        set_typedef_ctls(root, reader.b.main, os.path.abspath(src))
+        set_typedef_ctls(root, reader.b.main, os.path.abspath(src), (reader.b.fp, reader.b.bd))
     if dots_json:
         write_coercion_dots(reader, root, dots_json)
     escape_illegal_xml_chars(root)

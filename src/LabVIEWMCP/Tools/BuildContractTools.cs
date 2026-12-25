@@ -32,7 +32,8 @@ internal sealed class BuildContractTools
         A BUILDER asks with `forBuilder` and gets only ITS part - its VIs' entries, the types they
         name, a `<Call>` per callee and its waves - instead of reading the whole contract file -
         and the `messages` (sender, handler, WHEN it is sent, what its DATA carries) its VIs send or
-        handle, so both sides read one entry.
+        handle, so both sides read one entry. A TEST agent, named with its VIs in the contract's
+        `testAgents`, gets the VIs it tests (`tests`), and mode=callees waits for them.
         mode=verify (after a wave): exports each built VI named in `vis` (default: all that exist)
         and compares its pane with the contract - missing or extra terminals, type (white space
         in a field label counts), conIdx, connection, direction, and a terminal's `class` by file
@@ -133,13 +134,7 @@ internal sealed class BuildContractTools
         if (!string.IsNullOrWhiteSpace(forBuilder))
         {
             if (BuildContractSlice.For(doc, contractText ?? "", forBuilder.Trim(), result.Waves) is not { } slice)
-                return Json.Error("noSuchBuilder", $"No VI of this contract has the builder \"{forBuilder.Trim()}\".",
-                    new
-                    {
-                        contractPath,
-                        builders = doc.Vis.Select(v => v.Builder).Where(b => b is not null)
-                                      .Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-                    });
+                return NoSuchBuilder(doc, contractPath, forBuilder.Trim());
             // the whole application's waves and other builders' warnings are what the slice spares
             answer.Remove("waves");
             var mine = slice.Names;
@@ -148,7 +143,10 @@ internal sealed class BuildContractTools
             answer["warnings"] = new JsonArray([.. kept.Select(f => (JsonNode)f.ToJson())]);
             if (kept.Count < all) answer["warningsAboutOtherVis"] = all - kept.Count;
             answer["slice"] = slice.Json;
-            answer["note"] = "`slice` is your whole part of the contract - build from it and do not read the " +
+            answer["note"] = (slice.Json["tests"] is null ? "" :
+                                  "`slice.tests` holds the VIs you TEST, as the contract promises them; " +
+                                  "mode=callees with your name waits until they are real. ") +
+                             "`slice` is your whole part of the contract - build from it and do not read the " +
                              "contract file. `callSkeletons` holds, for every VI yours call, a ready <Call> " +
                              "(`call`, no `outputs` - the server writes them) and its `outputTerminals`, " +
                              "read as `<uid>.<name>`. When " +
@@ -163,6 +161,12 @@ internal sealed class BuildContractTools
             : "Fix the errors in the contract before any agent builds against it.";
         return Json.Document(answer);
     }
+
+    private static string NoSuchBuilder(BuildContract.Document doc, string contractPath, string builder) =>
+        Json.Error("noSuchBuilder", $"No VI of this contract has the builder \"{builder}\", and it names no such " +
+            "test agent. An agent that only writes tests is named with the VIs it tests: \"testAgents\": " +
+            $"[{{\"builder\": \"{builder}\", \"tests\": [\"<VI as a call names it>\"]}}].",
+            new { contractPath, builders = doc.BuilderNames });
 
     /// <summary>
     /// The contract entry as the terminal list an export would give, so the one Call-skeleton
@@ -197,7 +201,8 @@ internal sealed class BuildContractTools
     [McpServerTool(Name = "lvai_generate_contract_stubs", Destructive = false, OpenWorld = false,
                    Title = "Write a stub VI for every called VI of a build contract")]
     [Description("""
-        Build: write a STUB for every VI of a build contract that another contract VI calls - the
+        Build: write a STUB for every VI of a build contract that another contract VI calls or a
+        `testAgents` entry tests - the
         contract's pane (names, types, conIdx, connection, pattern; a terminal's `ctl` typedef
         BOUND when the .ctl exists - create typedefs first, `typedefsNotBound` names the rest), `error in` wired to
         `error out`, no logic - so EVERY builder can start at once: a caller is composed against
@@ -241,6 +246,9 @@ internal sealed class BuildContractTools
             foreach (var call in caller.Calls)
                 if (BuildContract.Resolve(doc, byQualified, call) is { Count: 1 } hit)
                     called.Add(hit[0].Index);
+        // a VI a test agent tests is waited for as a callee is: its tests are generated against the stub
+        foreach (var agent in doc.TestAgents)
+            called.UnionWith(BuildContract.SubjectsOf(doc, agent.Builder).Select(v => v.Index));
 
         var named = Lines(vis).ToList();
         List<BuildContract.Vi> selected;
@@ -270,7 +278,7 @@ internal sealed class BuildContractTools
         {
             string? reason = BuildContract.StubRefusal(vi);
             if (reason is null && named.Count == 0 && !called.Contains(vi.Index))
-                reason = "no VI of the contract calls it, so no builder waits for it";
+                reason = "no VI of the contract calls it and no test agent tests it, so nobody waits for it";
             if (reason is null && File.Exists(vi.FullPath))
             {
                 // A STUB OF AN EARLIER RUN whose class never listed it (issue #214: the class file
@@ -388,7 +396,7 @@ internal sealed class BuildContractTools
                 if (listing is not null) entry["classMembership"] = listing.Fact();
                 if (joined is not null) entry["libraryMembership"] = joined;
                 // A TYPEDEF THE CONTRACT NAMES (`ctl`): bound by the composer in the file, or left a
-                // plain copy - a .ctl not on disk yet, a library's typedef, an array. A caller saved
+                // plain copy - a .ctl not on disk yet, a library's typedef. A caller saved
                 // against a plain copy holds no coercion dot the bound VI will draw; the dots' file
                 // route recognises that drift and asks LabVIEW (measured 2026-12-07, build-contract.md §9)
                 var bound = ControlLook.BoundByComposer(new JsonArray([.. result.Report.Select(r => (JsonNode)JsonValue.Create(r)!)]))
@@ -558,8 +566,8 @@ internal sealed class BuildContractTools
         if (string.IsNullOrEmpty(builder))
             return Json.Error("badArguments", "mode=callees needs forBuilder: the builder whose VIs' callees are asked for.",
                 new { contractPath });
-        if (!doc.Vis.Any(v => string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase)))
-            return Json.Error("noSuchBuilder", $"No VI of this contract has the builder \"{builder}\".", new { contractPath });
+        if (!doc.BuilderNames.Contains(builder, StringComparer.OrdinalIgnoreCase))
+            return NoSuchBuilder(doc, contractPath, builder);
 
         var callees = BuildContract.CalleesOf(doc, builder);
         var clock = System.Diagnostics.Stopwatch.StartNew();

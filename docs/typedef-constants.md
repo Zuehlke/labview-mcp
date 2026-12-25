@@ -254,7 +254,8 @@ with `route: "file"`:
 - a label that is not found, is ambiguous or is a cluster element;
 - a control already bound;
 - a control whose class is not a plain one (`styledControl`: its look would come from the `.ctl`);
-- a library-owned, nested or array typedef, or a type that is not the `.ctl`'s;
+- a library-owned, nested or array typedef, or a type that is not the `.ctl`'s (a NEW VI's nested
+  and array instances are composed bound, §3e; this route for an existing VI is not extended);
 - a heap type the control shares with another object;
 - a wire from the control into anything but indicators and subVI inputs (`typePropagates`: a
   primitive derives its types from its inputs).
@@ -268,6 +269,35 @@ the project (F3 of the branch acceptance: `Mode Name.vi`, whose enum feeds `Form
 The verdict is `verified`: each terminal's type on the saved pane is its `.ctl`, read from the
 file as on LabVIEW's route. Callers relink when LabVIEW loads them; `lvai_coercion_dots` on a caller
 shows what the binding changed there.
+
+### 3e. A nested typedef and an array of a typedef are COMPOSED bound (2026-12-25)
+
+Symptom, ATM run 41: `typedefNotBound constant|ATM Message|it holds a typedef of its own` stopped a graft
+by file, `ctl=` on an array constant was refused, and arrays went to LabVIEW's Replace. Agents built
+helper VIs around the first and left coercion dots with the second.
+
+What LabVIEW 2026 writes, read off a control, an indicator and constants it bound itself:
+
+- the HOLDER of §3b is the same at every depth: a cluster's field that is a typedef gets one inside the
+  outer holder's body, and an array's ELEMENT gets one with a blank label;
+- `ctl=` on an array names the ELEMENT's typedef: the type is `Array{TypeDef{...}}`;
+- the link of a `.ctl` that is only nested in another one carries `TypedLinkFlags="2048"`, a direct one `0`;
+- a wire from a plain array into a typedef'd array terminal wears a coercion dot, as a scalar's does.
+
+Measured on VIs composed with no LabVIEW: executable, no linker error, values right through a For Loop
+and an `Unbundle By Name`. **LabVIEW treats them as bound:** `Prop.vi` holds `Job.ctl` (with `Mode.ctl` in
+it), `array{Mode}` and `array{Job}`, each as a control and a constant with an indicator behind each. An
+item added to `Mode.ctl` and `lvai_resave_callers` reached all 12 instances, and the constants kept their
+values. The scaffold of run 41 with its `ATM Message` constant put back grafts by file (`execState 1`), and
+`Test Deposit.vi` with `ctl=` on its six array constants has no dot left to repair; its suite is green (22 of 22).
+
+The READER writes `ctl=` for arrays since the same day. Before, a bound array looked unbound in every
+export, and `lvai_check_build_contract` answered `'Actions' is not bound to a typedef` for a bound one.
+
+Not bound: the list in `docs/aixml-reference.md`, "THE COMPOSER BINDS IT IN THE FILE".
+
+The typedef AROUND a changed one is saved by `lvai_resave_callers` too, since the same day
+(`docs/typedef-disconnect.md` §16).
 
 ## 4. Finding the dots — `scripts/lvbd_coercion_dots.xml`, `lvai_coercion_dots`
 

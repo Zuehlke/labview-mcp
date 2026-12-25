@@ -44,7 +44,8 @@ internal static class BuildContract
     // so a caller is composed against the dispatch kind the builder's method will have
     private static readonly string[] Connections = ["required", "recommended", "optional", "dynamic"];
 
-    private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis", "messages"];
+    private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis", "messages", "testAgents"];
+    private static readonly string[] TestAgentKeys = ["builder", "tests"];
     private static readonly string[] MessageKeys = ["name", "data", "sentBy", "when", "handledBy", "effect"];
     private static readonly string[] ViKeys =
         ["path", "owner", "kind", "builder", "purpose", "panePattern", "inputs", "outputs", "calls"];
@@ -108,7 +109,20 @@ internal static class BuildContract
         IReadOnlyList<Vi> Vis)
     {
         public IReadOnlyList<Message> Messages { get; init; } = [];
+        public IReadOnlyList<TestAgent> TestAgents { get; init; } = [];
+
+        /// <summary>Every name `forBuilder` answers: the VIs' builders, then the test agents.</summary>
+        public string[] BuilderNames => [.. Vis.Select(v => v.Builder).OfType<string>()
+            .Concat(TestAgents.Select(t => t.Builder)).Distinct(StringComparer.OrdinalIgnoreCase)];
     }
+
+    /// <summary>
+    /// An agent that writes TESTS for VIs of the contract and builds none of them (contract key
+    /// `testAgents`, 2026-12-25). A test agent is spawned with the builders and told to ask for its
+    /// slice; with no VI of its own it was answered `noSuchBuilder` (ATM run 41, both test agents)
+    /// and read the whole contract instead.
+    /// </summary>
+    internal sealed record TestAgent(string Builder, IReadOnlyList<string> Tests);
 
     /// <summary>
     /// One message - a command, event or request - that one VI of the contract SENDS and another
@@ -210,7 +224,35 @@ internal static class BuildContract
                             Int(top, "panePattern", "the contract"), vis)
         {
             Messages = ParseMessages(top),
+            TestAgents = ParseTestAgents(top),
         };
+    }
+
+    private static List<TestAgent> ParseTestAgents(JsonObject top)
+    {
+        if (top["testAgents"] is null) return [];
+        if (top["testAgents"] is not JsonArray array)
+            throw new ArgumentException("\"testAgents\" must be an array - one entry per agent that tests VIs of this contract.");
+        var list = new List<TestAgent>();
+        for (var i = 0; i < array.Count; i++)
+        {
+            var where = $"testAgents[{i}]";
+            if (array[i] is not JsonObject t) throw new ArgumentException($"{where} must be an object.");
+            RejectUnknown(t, TestAgentKeys, where);
+            var builder = Str(t, "builder", where);
+            if (string.IsNullOrWhiteSpace(builder)) throw new ArgumentException($"{where} has no \"builder\": the test agent's name.");
+            list.Add(new TestAgent(builder.Trim(), VisNamed(t, "tests", where)));
+        }
+        return list;
+    }
+
+    /// <summary>The contract VIs the test agent of this name tests; empty for any other name.</summary>
+    internal static List<Vi> SubjectsOf(Document doc, string builder)
+    {
+        var byQualified = QualifiedIndex(doc);
+        return [.. doc.TestAgents.Where(t => string.Equals(t.Builder, builder, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(t => t.Tests).Select(n => Resolve(doc, byQualified, n))
+            .Where(h => h is { Count: 1 }).Select(h => h![0]).DistinctBy(v => v.Index).OrderBy(v => v.Index)];
     }
 
     private static List<Message> ParseMessages(JsonObject top)
@@ -488,6 +530,15 @@ internal static class BuildContract
                             $"{role} '{name}' matches {string.Join(" and ", hit.Select(h => $"{h.QualifiedName} ({h.Path})"))}.",
                             "name it by its qualified name or its path"));
                 }
+
+        // ---- test agents: every VI they test one of the contract
+        foreach (var agent in doc.TestAgents)
+            foreach (var name in agent.Tests)
+                if (Resolve(doc, byQualified, name) is not { Count: 1 } hit)
+                    errors.Add(new Finding("error", "testedVi", null, agent.Builder,
+                        $"testAgents '{agent.Builder}' tests '{name}', which " +
+                        (Resolve(doc, byQualified, name) is null ? "is not a VI of this contract." : "matches several of its VIs."),
+                        "name the VI as a call names it"));
 
         // ---- the pane of every VI this build creates
         foreach (var vi in doc.Vis)
@@ -788,6 +839,9 @@ internal static class BuildContract
         bool Own(Vi v) => string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase);
         var found = new Dictionary<int, Vi>();
         var open = new Queue<Vi>(doc.Vis.Where(Own));
+        // a test agent waits for what it tests, and for all that reaches
+        foreach (var subject in SubjectsOf(doc, builder))
+            if (found.TryAdd(subject.Index, subject)) open.Enqueue(subject);
         while (open.TryDequeue(out var caller))
             foreach (var call in caller.Calls)
                 if (Resolve(doc, byQualified, call) is { Count: 1 } hit && found.TryAdd(hit[0].Index, hit[0]))

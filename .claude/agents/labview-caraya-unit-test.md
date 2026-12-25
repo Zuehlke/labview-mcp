@@ -213,6 +213,10 @@ specification, not a suggestion:
 - **Start with `lvai_check_build_contract mode=plan forBuilder=<your builder name>` and build from
   its `slice`. Do NOT Read the contract file** - the slice is your VIs, the types they name and a
   ready `<Call>` for every VI they call; the rest is other builders' work.
+  You build none of the contract's VIs: `slice.tests` holds the VIs you TEST (the contract's
+  `testAgents` entry with your name), with their panes. `mode=callees` with your name waits until
+  they are real - run the suite then. `noSuchBuilder` means the contract lacks that entry: say so in
+  your report and take the subjects from the prompt.
 - **Read `spec.txt` / `panel.xml` when the prompt names them, never the PDF or the supplied VI.**
 - **Names, types, `conIdx` and `connection` of every terminal come from the contract.** Author the
   AIXML from it verbatim. A named type `@X` is the literal under `types.X`.

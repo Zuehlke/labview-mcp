@@ -21,7 +21,9 @@ internal static class BuildContractSlice
                                 IReadOnlyList<IReadOnlyList<BuildContract.Vi>> waves)
     {
         var mine = doc.Vis.Where(v => string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (mine.Count == 0) return null;
+        // a test agent builds no VI of the contract: its part is the VIs it tests (2026-12-25)
+        var subjects = BuildContract.SubjectsOf(doc, builder);
+        if (mine.Count == 0 && subjects.Count == 0) return null;
 
         var top = JsonNode.Parse(contractText, documentOptions: new JsonDocumentOptions
         {
@@ -31,9 +33,8 @@ internal static class BuildContractSlice
         var rawVis = top?["vis"] as JsonArray;
         var rawTypes = top?["types"] as JsonObject;
 
-        var entries = new JsonArray();
         var typeNames = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var vi in mine)
+        JsonObject Entry(BuildContract.Vi vi)
         {
             var entry = rawVis is not null && vi.Index < rawVis.Count && rawVis[vi.Index] is JsonObject raw
                 ? (JsonObject)raw.DeepClone()
@@ -55,8 +56,10 @@ internal static class BuildContractSlice
                             && vi.Terminals.FirstOrDefault(x => x.Name == (string?)to["name"])?.Ctl is { } ctl)
                             to["ctl"] = ctl;
                     }
-            entries.Add(entry);
+            return entry;
         }
+        var entries = new JsonArray([.. mine.Select(v => (JsonNode)Entry(v))]);
+        var tested = new JsonArray([.. subjects.Select(v => (JsonNode)Entry(v))]);
 
         var types = new JsonObject();
         foreach (var name in typeNames)
@@ -64,7 +67,8 @@ internal static class BuildContractSlice
 
         var byQualified = BuildContract.QualifiedIndex(doc);
         var skeletons = new JsonObject();
-        foreach (var call in mine.SelectMany(v => v.Calls).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var call in mine.SelectMany(v => v.Calls).Concat(subjects.Select(v => v.BuildName))
+                                 .Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var hit = BuildContract.Resolve(doc, byQualified, call);
             skeletons[call] = hit is { Count: 1 }
@@ -85,7 +89,7 @@ internal static class BuildContractSlice
         }
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var vi in mine) { names.Add(vi.Path); names.Add(vi.QualifiedName); names.Add(vi.FileName); }
+        foreach (var vi in mine.Concat(subjects)) { names.Add(vi.Path); names.Add(vi.QualifiedName); names.Add(vi.FileName); }
 
         // the messages my VIs send or handle - and those a VI I call handles, which is what a test of
         // that handler drives - each as the contract wrote it, with my role. Sender and handler read
@@ -93,7 +97,8 @@ internal static class BuildContractSlice
         var myIndexes = mine.Select(v => v.Index).ToHashSet();
         var calledIndexes = mine.SelectMany(v => v.Calls)
                                 .Select(c => BuildContract.Resolve(doc, byQualified, c))
-                                .Where(h => h is { Count: 1 }).Select(h => h![0].Index).ToHashSet();
+                                .Where(h => h is { Count: 1 }).Select(h => h![0].Index)
+                                .Concat(subjects.Select(v => v.Index)).ToHashSet();
         var rawMessages = top?["messages"] as JsonArray;
         var messages = new JsonArray();
         foreach (var message in doc.Messages)
@@ -122,6 +127,7 @@ internal static class BuildContractSlice
             ["callSkeletons"] = skeletons,
             ["waves"] = myWaves,
         };
+        if (subjects.Count > 0) json["tests"] = tested;
         if (messages.Count > 0) json["messages"] = messages;
         return new Result(json, names);
     }
