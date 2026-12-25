@@ -7997,7 +7997,9 @@ class Composer:
         out` (every GenClassTag node in the cached exports) - where a VI Server node says
         `reference`/`reference out`. So on such a node the one input that is not the error
         cluster IS the reference, and an output that is neither a field nor `error out` is its
-        `reference out`; both are renamed here so the rest composes as for any class."""
+        `reference out`; both are renamed here so the rest composes as for any class.
+        -> {role: the name the document gives it}, the label its type gets."""
+        given = {}
         fields_ = {unescape(f).partition("+")[2] for f in split_top(el.get("fields") or "") if f}
         for attr, err, role in (("inputs", ("error in (no error)", "error in"), "reference"),
                                 ("outputs", ("error out",), "reference out")):
@@ -8008,10 +8010,11 @@ class Composer:
                 term, _, net = item.rpartition(":")
                 name = unescape(term)
                 if name not in err and name not in fields_ and name != role:
-                    term = role
+                    term, given[role] = role, name
                 items.append("%s:%s" % (term, net))
             if items:
                 el.set(attr, ",".join(items))
+        return given
 
     @staticmethod
     def _vi_server_class(el):
@@ -8338,8 +8341,7 @@ class Composer:
         # an IVI session is a class named by its refnum too, and composed the same way
         tag = cls.startswith(("GenClassTag.", "IVI.", "Visa.", "GenClass."))
         session = cls.startswith(("Visa.", "GenClass."))
-        if tag:
-            self._tag_reference_names(el)
+        given = self._tag_reference_names(el) if tag else {}
         table = self._vi_server_table()
         crow = table["classes"].get(cls)
         if crow is None:
@@ -8495,7 +8497,7 @@ class Composer:
         for role in ("reference", "reference out"):
             # each fixed terminal its OWN labelled type, as LabVIEW writes them
             lab = copy.deepcopy(ref_tree)
-            lab.set("Label", role)
+            lab.set("Label", given.get(role, role))
             fixed[role].find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(lab)
             fixed[role].find("dco/typeDesc").attrib.pop("_t", None)
         for role in ("error in (no error)", "error out"):
@@ -8834,6 +8836,14 @@ class Composer:
                     t.remove(tf)
         node.find("oMId").text = self._om_id_of(self.parts_type_of(names["reference"], donor_types, tel)) if tag \
             else self._om_id(cls)
+        if tag and role is not None:
+            for t in (names["reference"], names["reference out"]):
+                # labelled as the document names them, not as the part's donor was wired
+                ty = self.parts_type_of(t, donor_types, tel)
+                if ty is not None:
+                    ty = lvheap.strip_label(ty)
+                    ty.set("Label", role)
+                    t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(ty)
         if target is not None:
             self._make_implicit(node, target, link)
         diag.nodes.append(node)
@@ -9150,6 +9160,13 @@ class Composer:
                 # the VI, where the wire's type here may name them (a subVI's labelled pane type -
                 # MGI's Resize Combobox.vi): the k-th `element` is then the k-th field
                 order = [k for k in ends if k not in ("cluster", "input cluster")]
+                # and the node says so itself, as in the file: with the wire's names the next export
+                # wrote `height, width` for `element, element` (2026-12-25)
+                bare = copy.deepcopy(ctype)
+                for f in fields(self._class_data(typedef_inner(bare))) if bare.get("Type") == "Cluster" else ():
+                    f.attrib.pop("Label", None)
+                    typedef_inner(f).attrib.pop("Label", None)
+                agg.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(bare)
                 ends.update({rep_key("element", i): ends[k] for i, k in enumerate(order)})
             for key, net in keyed(outs):
                 if key not in ends:

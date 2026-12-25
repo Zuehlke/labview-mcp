@@ -5668,6 +5668,12 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
   0x200000, disabled column 0x410000. It kept the 1D template's one index, which loaded but was read back as a 1D node.
   An Index Array whose input is typed `SubArray` (fed by a node that hands one on) is read with its dimensions.
 
+## Keep the terminal names that come from a type's label (2026-12-25)
+
+- **Terminal names that come from a type's label are written with it** (2026-12-25): an Unbundle whose fields the document calls
+  `element` types its input without field names, and the reference terminals of an XML parser node carry the document's name
+  (`DOM document out`) where they said `reference` or the name in the part. 5 of NI's examples; only names differed.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
