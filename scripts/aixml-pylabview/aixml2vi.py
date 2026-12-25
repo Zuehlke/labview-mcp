@@ -9530,30 +9530,55 @@ class Composer:
         b = lvheap.parse_bounds(node.find("bounds").text)
         node.find("bounds").text = lvheap.fmt_bounds((b[0], b[1], b[0] + bottom, b[3]))
 
-    def _delete_from_array_rows(self, el):
+    def _delete_from_array_2d(self, el):
         """A 2D Delete From Array as NI's export writes it - dimensions="2", `index (row)` and
-        `disabled index (col)` - on the one 1D template there is: deleting ROWS is what that
-        template does on a 2D array (it composed and loaded executable), so the row index becomes
-        `index` and the disabled column index goes. Deleting COLUMNS (`disabled index (row)`,
-        `index (col)`, NI's Read Tab-Delimited File.vi) has no template, and composed as rows it
-        was a different VI - refused (2026-11-06)."""
+        `index (col)`, one of them `disabled` - on the one 1D template there is. Deleting ROWS is what
+        that template does on a 2D array (it composed and loaded executable), so the row index becomes
+        `index` and the disabled column index goes. Deleting COLUMNS needs both index terminals
+        (_delete_columns), and composed as rows it was a different VI. -> True for columns."""
         ins = pairs(el.get("inputs"))
         names = [unescape(t) for t, _ in ins]
-        if el.get("dimensions") != "2" or "index (row)" not in names or "index (col)" in names:
-            raise Unsupported("Delete From Array %s: only a 2D node that deletes ROWS has a template "
-                              "(its indices: %s)" % (el.get("uid"), ", ".join(n for n in names if "index" in n)))
+        on = [n for n in names if n in ("index (row)", "index (col)")]
+        if el.get("dimensions") != "2" or len(on) != 1:
+            raise Unsupported("Delete From Array %s: a 2D node deletes rows or columns, one index is wired "
+                              "and the other is `disabled index` (its indices: %s)"
+                              % (el.get("uid"), ", ".join(n for n in names if "index" in n)))
         # changed IN PLACE: diag_of() finds the element's diagram by identity
         kept = []
         for t, net in ins:
             n = unescape(t)
-            if n == "disabled index (col)":
+            if n.startswith("disabled index"):
                 if net:
-                    raise Unsupported("Delete From Array %s: a wire into its disabled column index" % el.get("uid"))
+                    raise Unsupported("Delete From Array %s: a wire into its %s" % (el.get("uid"), n))
                 continue
-            kept.append("%s:%s" % ("index" if n == "index (row)" else t, net or ""))
+            kept.append("%s:%s" % ("index" if n in on else t, net or ""))
         el.set("inputs", ",".join(kept))
         del el.attrib["dimensions"]
-        return el
+        return on == ["index (col)"]
+
+    def _delete_columns(self, node, tl, by_key):
+        """The template's one index becomes two, as LabVIEW saves NI's Read Tab-Delimited File.vi: the
+        disabled ROW index first (flags 0x210000, nothing wired), the COLUMN index (0x400000) below it."""
+        col = by_key["index"]
+        row = copy.deepcopy(col)
+        lvheap.renumber(row, self.alloc)
+        row.attrib.pop("aixml", None)
+        row.find("dco/objFlags").text = str(0x210000)
+        row.find("objFlags").text = str(int(row.findtext("objFlags")) & ~0x8000)
+        col.find("dco/objFlags").text = str(0x400000)
+        tl.insert(list(tl).index(col), row)
+        dl = node.find("dcoList")
+        dl.insert(0, ET.Element("SL__arrayElement", {"uid": row.find("dco").get("uid")}))
+        dl.set("elements", str(len(dl)))
+        top, left, bottom, right = lvheap.parse_bounds(col.find("dco/termBounds").text)
+        pitch = bottom - top
+        col.find("dco/termBounds").text = lvheap.fmt_bounds((bottom, left, bottom + pitch, right))
+        out = by_key["deleted portion"].find("dco/termBounds")
+        b = lvheap.parse_bounds(out.text)
+        out.text = lvheap.fmt_bounds((b[0], b[1], b[2] + pitch, b[3]))
+        b = lvheap.parse_bounds(node.find("bounds").text)
+        node.find("bounds").text = lvheap.fmt_bounds((b[0], b[1], b[2] + pitch, b[3]))
+        by_key["~row"] = row        # a key no document can name: typed like the template's index
 
     def _grow_scan_args(self, node, tl, by_key, count):
         """Scan From String's arguments 2..count, each a copy of the template's first: the input
@@ -9588,8 +9613,7 @@ class Composer:
         The template must have the element's terminals; a growable node (Merge Errors,
         Concatenate Strings, Compound Arithmetic) gets more inputs by cloning one."""
         name = unescape(el.get("_name"))
-        if name == "Delete From Array" and el.get("dimensions"):
-            el = self._delete_from_array_rows(el)
+        columns = name == "Delete From Array" and el.get("dimensions") and self._delete_from_array_2d(el)
         dims_node = name in ("Array Subset", "Replace Array Subset")
         self.check_attrs(el, ("operation", "inversions") if name == "Compound Arithmetic" else
                          ("dimensions",) if dims_node else ())
@@ -9663,6 +9687,8 @@ class Composer:
             self._clone_replace_chunks(node, tl, by_key, chunks)
         if args > 1:
             self._grow_scan_args(node, tl, by_key, args)
+        if columns:
+            self._delete_columns(node, tl, by_key)
         # the template's repeated inputs, per kind, before any is cloned or removed: their
         # stacking is re-laid below (_restack_growable)
         grown = {}
@@ -9743,7 +9769,14 @@ class Composer:
                 types[k] = arr
             if name == "Delete From Array":
                 lw = dict(ins).get("length")
-                types["deleted portion"] = arr if lw else unlabel(elem_of(arr)) if arr.get("Type") == "Array" else arr
+                types["deleted portion"] = arr
+                if not lw and arr.get("Type") == "Array":
+                    # one element of a 1D array, one ROW or COLUMN of a 2D one - an element until 2026-12-25
+                    dims = arr.findall("Dimension")
+                    one = types["deleted portion"] = unlabel(elem_of(arr) if len(dims) == 1 else arr)
+                    if len(dims) > 1:
+                        one = types["deleted portion"] = copy.deepcopy(one)
+                        one.remove(one.find("Dimension"))
         elif name == "Scan From String":
             types["offset past scan"] = type_tree("int32")      # not the first default's type
             for k in list(by_key):
