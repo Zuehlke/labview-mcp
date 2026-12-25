@@ -9384,7 +9384,53 @@ class Composer:
         names = [n for n in names if n]
         if instance.split(":")[-1] not in names:
             return no("it is none of its instances")
-        return self._class_in_library(self._library_qualified(res, poly)), kind, names.index(instance.split(":")[-1])
+        return self._class_in_library(self._library_qualified(res, poly)), kind, names, names.index(instance.split(":")[-1])
+
+    def settle_selectors(self):
+        """An automatic selector for which LabVIEW would take another instance than the named one becomes a fixed
+        one. After the nodes: a wire's type can still be the donor's while its source waits for its own inputs."""
+        for el, node, pref, poly_path, names, index, wired in getattr(self, "auto_selectors", []):
+            other = self._automatic_choice(poly_path, names, index, [
+                (i, self.net_type[net] if self.net_type.get(net) is not None else t) for i, net, t in wired])
+            if other:
+                if index:
+                    pref.text = "%02X" % index
+                else:
+                    node.remove(pref)       # absent = the first instance
+                self.report.append("NOTE: Call %s names %r with adapt=\"true\", but what is wired would make LabVIEW "
+                                   "choose %r; the named one is selected on the node" % (el.get("uid"), names[index], other))
+
+    def _automatic_choice(self, poly_path, names, index, wired):
+        """The instance LabVIEW would take for an automatic selector instead of the named one, or None. It goes by
+        the WIRED inputs: Read Key (Double).vi of NI_LVConfig with nothing on `default value` became Read Key
+        (Boolean).vi, the first in the list, on load, and the caller was broken (2026-12-25). `wired`: per wired
+        input its slot and the type on the wire. Best is the most inputs of the wire's own type, then the first;
+        an instance that cannot be read, or lacks the slot, says nothing."""
+        def key(t):
+            inner = [c for c in t if c.tag == "TypeDesc"]
+            if t.get("Type") == "TypeDef" and inner:
+                return key(inner[-1])
+            return "Cluster(%s)" % ",".join(map(key, inner)) if t.get("Type") == "Cluster" else lvheap.type_key(t)
+
+        def fits(name):
+            path = os.path.join(os.path.dirname(poly_path), name)
+            try:
+                b = lvheap.Bundle(_extract_callee(path))
+                conp = b.flat_of_consolidated(int(b.main.find("CONP/Section/TypeDesc").get("TypeID")))
+                pane = [c for c in b.tree(conp) if c.tag == "TypeDesc"]
+                return sum(key(pane[i]) == t for i, t in keys)
+            except (OSError, AttributeError, ValueError, KeyError, IndexError, Unsupported, SystemExit):
+                return -1
+        keys = [(i, key(t)) for i, t in wired]
+        own = fits(names[index])
+        if own < 0:
+            return None
+        if own == len(keys):        # nothing fits better: only an earlier one that fits as well is taken instead
+            return next((n for n in names[:index] if fits(n) == own), None)
+        scores = [fits(n) if n != names[index] else own for n in names]
+        # a tie says nothing here: LabVIEW took Sound Output Write (DBL Single).vi for a plain array of doubles,
+        # which becomes a waveform, though (DBL).vi, for arrays of waveforms, is earlier
+        return names[scores.index(max(scores))] if max(scores) > own else None
 
     def add_call(self, el):
         """A subVI call, composed from the CALLEE'S OWN FILE - no LabVIEW, no gRPC.
@@ -9657,7 +9703,7 @@ class Composer:
             link["offsets"].append(int(node.get("uid")))
             poly = self._polymorphic(el, target, res)
             if poly is not None:
-                res, kind, index = poly
+                res, kind, names, index = poly
                 node.set("class", "polyIUse")
                 node.find("objFlags").text = "640"
                 for t in tl:
@@ -9665,10 +9711,16 @@ class Composer:
                 both = ET.Element("TypeDesc", {"Type": "Cluster"})
                 both.extend([copy.deepcopy(kind), copy.deepcopy(pane)])
                 node.find("connectorTM").text = "TypeID(%d)" % self.heap_tid(both)
-                if el.get("adapt") == "true" or index:        # absent = the first instance, fixed
+                adapt = el.get("adapt") == "true"
+                if adapt or index:        # absent = the first instance, fixed
                     pref = ET.Element("preferredInstIndex")
-                    pref.text = "FF" if el.get("adapt") == "true" else "%02X" % index
+                    pref.text = "FF" if adapt else "%02X" % index
                     node.insert(list(node).index(node.find("connectorTM")) + 1, pref)
+                if adapt:
+                    self.auto_selectors = getattr(self, "auto_selectors", [])
+                    self.auto_selectors.append((el, node, pref, res["path"], names, index, [
+                        (i, net, by_dir["in"][n][1]) for n, net in listed["in"] if net
+                        for i, t in enumerate(tl) if t is by_dir["in"][n][0]]))
                 for part in node.iter("label"):
                     if part.find("textRec/text") is not None:
                         part.find("textRec/text").text = '"%s"' % unescape(el.get("target")).split(":")[-1]
@@ -17600,6 +17652,7 @@ class Composer:
                 absolute_owners=[h.get("uid") for h, _ in getattr(self, "fb_pairs", [])])
             self.report.append("wires routed: %d, left generic: %d" % (routed, left))
         self.flat_pair_wires()
+        self.settle_selectors()
         self.bind_typedef_instances()
         self.connector_pane()
         # escaped as NI escapes it (\2C, \3A, \0A, a doubled backslash), like a control's below

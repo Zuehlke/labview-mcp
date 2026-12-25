@@ -5157,6 +5157,15 @@ The reader's own export of an unedited NI example did not compose again until th
   the 331 `VIVI`/`VIPV` links to members in 206 VIs LabVIEW saved: all equal the library's version. Two fields of
   the record are written only in the full form (any other version) and are zeros there.
 
+## Select the named instance where an automatic polymorphic selector would take another one (2026-12-24)
+
+- **An automatic selector keeps the instance the document names.** LabVIEW chooses by the WIRED inputs: `Read Key.vi` with
+  `instance="...Read Key (Double).vi" adapt="true"` and `default value` open became `Read Key (Boolean).vi`, the first in
+  the list, on load, and the VI was broken - an agent's first draft, which had run while the instance was called directly.
+  Where an earlier instance fits the wires as well, or another one fits more of them, the named one is selected on the
+  node and the report says so (2026-12-25). Checked on 111 automatic calls of 46 NI examples: no call LabVIEW saved is
+  judged otherwise, but for one whose cached export names a Build Matrix as Build Array.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
