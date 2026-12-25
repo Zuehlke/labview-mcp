@@ -4962,6 +4962,9 @@ class Reader:
                 role = self.HGROW.get(fixed_role(d))
                 if role:
                     self.term_owner[t.get("uid")] = (el, self._hgrow_name(t, role[0]), role[1])
+                    if role == ("reference", True) and cls == "UDClassInst":
+                        self.class_nodes = getattr(self, "class_nodes", [])
+                        self.class_nodes.append((el, class_names(self.tid_tree(t))))
             elif d.get("class") == "propItem":
                 infos = d.findall("propList/SL__arrayElement")
                 name = ".".join(unquote(i.findtext("PropItemName") or "") for i in infos)
@@ -5686,7 +5689,11 @@ def main(argv):
                                  window_behavior(reader.b.main.find("LVSR/Section/Flags12")))
     if wt:
         text += "\n" + wt
-    for el, names in getattr(reader, "class_refs", []):
+    # a class property node with nothing wired to its reference: no wire says the class, its type does
+    # (a DQMH VI that holds the node only to be found by scripting, 2026-12-25)
+    alone = [(el, names) for el, names in getattr(reader, "class_nodes", [])
+             if any(names) and "reference:" in (el.get("inputs") or "").split(",")]
+    for el, names in getattr(reader, "class_refs", []) + alone:
         # the CLASS of each ref{UDClassInst} in that element's type, in the order the type writes
         # them - AIXML names none, and without it no class-typed terminal could be composed
         if el.get("uid"):

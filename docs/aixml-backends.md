@@ -5552,6 +5552,12 @@ The reader's own export of an unedited NI example did not compose again, or lost
   terminal"). Run in LabVIEW 2026: with `enable` False from the fourth iteration on, 100, 102, 104, 106 stays 106 where the
   node without it goes on to 110; P wired to 3 answers 3 instances. `error in` of a property node was missing from one export
   as well (a third flag bit, 0x100, beside its role).
+## Name the class of a property node whose reference is unwired (2026-12-24)
+
+- **A class's Property Node with nothing wired to `reference`** (2026-12-25): no wire says the class, so the export names it
+  (`<?lvmcp classes uid=... names="Motor.lvclass"?>`), read from the terminal's type. The DQMH VI that showed it
+  (`Delacor_lib_QMH_Property Node (DQMH Error Debug).vi`) is still refused, now by the class's name: its node names
+  `Message Queue.lvclass`, which that library no longer has under this name, and LabVIEW calls the original broken too.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
