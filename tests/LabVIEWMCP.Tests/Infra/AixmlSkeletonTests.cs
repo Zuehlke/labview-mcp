@@ -223,4 +223,16 @@ public sealed class AixmlSkeletonTests
         Assert.All(Directory.GetFiles(Folder, "*.xml").Select(Path.GetFileName),
                    file => Assert.Contains($"`{file}`", index));
     }
+
+    /// <summary>What a skeleton writes to disk ends its lines as Windows text files do: a builder copied
+    /// a bare LF into an accounts file and its tests failed (ATM run 40, 2026-12-25).</summary>
+    [Theory]
+    [InlineData("text-table-write")]
+    [InlineData("log-append")]
+    public void A_text_file_is_written_with_CR_LF(string name)
+    {
+        var document = System.Xml.Linq.XDocument.Load(Path.Combine(RepoTree.Root, "scripts", "aixml-skeletons", name + ".xml"));
+        var end = document.Descendants("Constant").Single(c => (string?)c.Attribute("_name") == "line end");
+        Assert.Equal("\r\n", (string?)end.Attribute("value"));
+    }
 }

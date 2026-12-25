@@ -948,12 +948,23 @@ def _extract_callee(path):
     key = (os.path.normcase(os.path.abspath(path)), digest)
     got = _CALLEES.get(key) if digest is not None else None
     if got is None:
-        try:
-            d = tempfile.mkdtemp(prefix="callee_")
-            _CALLEE_DIRS.append(d)
-            got = lvheap.extract(real, d, timeout=30)
-        except RuntimeError as ex:
-            got = ex
+        # A FILE BEING WRITTEN JUST NOW reads as a broken one (`Could not read RSRC 0 Header`, two agents
+        # in one build, 2026-12-25). Read again for as long as its bytes change; a file that stays as it
+        # is is refused at once
+        for _ in range(6):
+            try:
+                d = tempfile.mkdtemp(prefix="callee_")
+                _CALLEE_DIRS.append(d)
+                got = lvheap.extract(real, d, timeout=30)
+                break
+            except RuntimeError as ex:
+                got = ex
+            time.sleep(0.25)
+            now = _file_digest(real)
+            if now == digest:
+                break
+            digest = now
+            key = (key[0], digest)
         # remembered only when the bytes read are still the bytes hashed: a file replaced while it
         # was extracted is read again next time, never cached under the other content's key
         if digest is not None and _file_digest(real) == digest:
@@ -2127,6 +2138,73 @@ def numeric_join(types):
     if len(ranked) != len(types):
         return types[0]
     return max(ranked, key=lambda t: NUM_RANK.index(t.get("Type")))
+
+
+def operand_sig(tree):
+    """enum_sig without `Nested`, which marks the body of a typedef: the same for a typedef and
+    for the plain type it wraps."""
+    t = copy.deepcopy(typedef_inner(tree))
+    for e in t.iter():
+        e.attrib.pop("Nested", None)
+    return enum_sig(t)
+
+
+def compared_type(tree):
+    """What a comparison of `tree` answers element by element: a boolean for each leaf, in the
+    clusters and arrays it sits in."""
+    t = typedef_inner(tree)
+    if t.get("Type") not in ("Cluster", "Array", "SubArray"):
+        return ET.Element("TypeDesc", {"Type": "Boolean", "Format": "inline"})
+    r = ET.Element("TypeDesc", {"Type": "Cluster" if t.get("Type") == "Cluster" else "Array", "Format": "inline"})
+    for d in t.findall("Dimension"):
+        ET.SubElement(r, "Dimension", {"Flags": "0x00FF", "FixedSize": "0xFFFFFF"})
+    for f in fields(t):
+        b = compared_type(f)
+        label = f.get("Label") or typedef_inner(f).get("Label")
+        if label and r.get("Type") == "Cluster":
+            b.set("Label", label)
+        r.append(b)
+    return r
+
+
+def adapt_operands(types, arithmetic):
+    """The type LabVIEW adapts the operands of a Select, an arithmetic or a comparison primitive to,
+    as (index of the operand that has it or None, type), where an ENUM or a TYPEDEF is among them;
+    None for every other mix, which numeric_join already gets right. Measured 2026-12-25 on 41 VIs
+    LabVIEW 2026 saved itself (docs/typedef-constants.md, "What a Select answers"):
+    - enums whose items agree as far as the shorter list goes: the longer list, a TYPEDEF before a
+      plain enum, then the wider representation, then the LAST operand;
+    - other enums, an enum beside a number, and every enum in an arithmetic node: a plain number;
+    - numbers: the widest, a typedef before a plain one (Gain.ctl and a DBL answer Gain.ctl);
+    - anything else of the same shape: the typedef.
+    Until then a typedef beside its plain type answered the DONOR's type - `string selectors on a
+    NumUInt8 wire` at the Case Structure behind it."""
+    inner = [typedef_inner(t) for t in types]
+    enums = [is_enum(t) for t in inner]
+    is_td = [t.get("Type") == "TypeDef" for t in types]
+    if len(types) < 2 or not (any(enums) or any(is_td)):
+        return None
+    base = ["Num" + t.get("Type")[4:] if e else t.get("Type") for t, e in zip(inner, enums)]
+    if all(b in NUM_RANK for b in base):
+        rank = [NUM_RANK.index(b) for b in base]
+        if all(enums) and not arithmetic:
+            items = [[e.text for e in t.findall("EnumLabel")] for t in inner]
+            longest = max(items, key=len)
+            if all(it == longest[:len(it)] for it in items):
+                win = max(range(len(types)), key=lambda i: (len(items[i]), is_td[i], rank[i], i))
+                return win, unlabel(types[win])
+        if any(enums):
+            numbers = [i for i in range(len(types)) if not enums[i] and rank[i] == max(rank)]
+            if numbers:
+                win = max(numbers, key=lambda i: (is_td[i], i))
+                return win, unlabel(types[win])
+            return None, ET.Element("TypeDesc", {"Type": NUM_RANK[max(rank)], "Prop1": "0", "Format": "inline"})
+        win = max(range(len(types)), key=lambda i: (rank[i], is_td[i], i))
+        return win, unlabel(types[win])
+    if not arithmetic and len({operand_sig(t) for t in types}) == 1:
+        win = max(range(len(types)), key=lambda i: (is_td[i], i))
+        return win, unlabel(types[win])
+    return None
 
 
 INT_RANGE = {"NumInt8": (-2 ** 7, 2 ** 7 - 1), "NumInt16": (-2 ** 15, 2 ** 15 - 1),
@@ -6042,8 +6120,33 @@ class Composer:
                         if j not in wired_in and (donor[j].get("Type") in NUM_RANK or donor[j].get("Type") == "Array") \
                                 and not canon[j].startswith(b"error terminal"):
                             joined[j] = conv
+        # An ENUM or a TYPEDEF among the operands (adapt_operands). A wire of a terminal bound by
+        # ctl= is judged as the typedef it carries (net_bound), and the result carries it on - a
+        # Select of two typedef constants into a typedef terminal drew a dot LabVIEW does not
+        adapted_dots, bound_out = None, None
+        if name == "Select" or name in self.ELEMENTWISE or name in self.COMPARISONS:
+            ops = [i for i in wired_in if i not in fixed and not (name == "Select" and by_name.get("s") is terms[i])]
+            eff = [self.net_bound.get(wired_in[i], new_types[i]) for i in ops]
+            ops, eff = [list(x) for x in zip(*sorted(zip(ops, eff), key=lambda p: -p[0]))] if ops else ([], [])
+            got = adapt_operands(eff, name in self.ELEMENTWISE)
+            if got is not None:
+                win, to = got
+                same = operand_sig if name in self.COMPARISONS else (
+                    lambda x: (typedef_qualified_name(x), operand_sig(x)))
+                adapted_dots = {i for i, x in zip(ops, eff) if same(x) != same(to)}
+                if name not in self.COMPARISONS:
+                    if win is not None and wired_in[ops[win]] in self.net_bound:
+                        bound_out, to = eff[win], unlabel(new_types[ops[win]])
+                    for j, t in enumerate(terms):
+                        if int(t.find("dco").findtext("objFlags") or 0) & 1:
+                            new_types[j] = joined[j] = to
+                            canon[j] = b"adapted %d" % j
         for i, t in enumerate(terms):
             if i in scalar_into_compound:
+                continue
+            if adapted_dots is not None and i in wired_in:
+                if i in adapted_dots:
+                    coercion_dot(t)
                 continue
             if i in wired_in and ET.tostring(joined[i]) != ET.tostring(new_types[i]):
                 coercion_dot(t)
@@ -6117,6 +6220,22 @@ class Composer:
                     r = reshape(new_types[j], k)
                     if r is not None:
                         new_types[j] = r
+        if name in self.COMPARISONS:
+            # A comparison answers ONE boolean, or an array of them as deep as its deepest input.
+            # Equal?'s donor compared an array with a number, so the shape rule above saw two
+            # different changes and left its ARRAY of booleans on `int32 = int32`; Not Equal? of
+            # an array and a number came out one boolean (2026-12-25). Clusters are
+            # compared element by element unless the node compares aggregates
+            r = None
+            if (el.get("aggregate") or "").lower() == "true":
+                r = ET.Element("TypeDesc", {"Type": "Boolean", "Format": "inline"})
+            elif wired_in:
+                deepest = max(wired_in, key=lambda i: (depth(new_types[i]), typedef_inner(new_types[i]).get("Type") == "Cluster"))
+                r = compared_type(new_types[deepest])
+            if r is not None:
+                for j, t in enumerate(terms):
+                    if j not in wired_in and int(t.find("dco").findtext("objFlags") or 0) & 1:
+                        new_types[j] = r
         if name == "Create User Event" and "user event" in by_name:
             # its output is a UserEvent refnum around the datatype, NAMED by the datatype's label:
             # `Tick` in LabVIEW's own save of the user-event skeleton, and the event frame's
@@ -6175,6 +6294,8 @@ class Composer:
         for tname, net in outs:
             if net:
                 self.net_type[net] = new_types[idx_of[id(by_name[tname])]]
+                if bound_out is not None:
+                    self.net_bound[net] = bound_out
         term_types = list(new_types)
         if name in self.WHOLE_VALUE:
             # the wired input carries its SOURCE's label, which these write into their result:
@@ -6303,6 +6424,7 @@ class Composer:
     # arithmetic that works element-wise on a cluster of numbers
     ELEMENTWISE = {"Add", "Subtract", "Multiply", "Divide", "Increment", "Decrement", "Negate",
                    "Absolute Value", "Square Root", "Square", "Reciprocal", "Round To Nearest"}
+    COMPARISONS = {"Equal?", "Not Equal?", "Greater?", "Less?", "Greater Or Equal?", "Less Or Equal?"}
     CONVERT_TO = {"To Double Precision Float": "NumFloat64", "To Single Precision Float": "NumFloat32",
                   "To Extended Precision Float": "NumFloatExt", "To Quad Integer": "NumInt64",
                   "To Long Integer": "NumInt32", "To Word Integer": "NumInt16", "To Byte Integer": "NumInt8",

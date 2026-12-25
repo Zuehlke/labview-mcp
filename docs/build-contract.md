@@ -680,6 +680,13 @@ The name of the file written is not in it: the composer's output differs in the 
 between two runs of the old in-place write as between the old and the new route
 (`RP Scale.vi`, 5 884 bytes). Not measured: a torn read itself - it was never caught in the act.
 
+**The steps AFTER the composer wrote in place until 2026-12-25** (ATM run 40: `callee Get Menu.vi cannot be read: ... Could
+not read RSRC 0 Header` in one agent while another generated that VI). A reader that polled the path saw files of 0 bytes and
+of part of the length. Every write of a `.vi`, `.vit`, `.vim`, `.ctl` or `.ctt` by the server and every `pylv` rebuild now
+goes to `<name>.<id>.part~` beside the target and is renamed over it (`ViSwap`). A target held open for longer than 2 s, a
+read-only one or a link is written in place as before. The composer also reads an unreadable callee again, up to
+six times, for as long as its bytes change; one that stays broken is refused at once.
+
 ### 9f. A class member, and a class-object terminal, as a stub (measured 2026-12-08)
 
 Until that day `lvai_generate_contract_stubs` skipped a class member ("a library or class member

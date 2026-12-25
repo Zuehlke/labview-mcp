@@ -56,10 +56,15 @@ internal static class GuardedFile
 
     public static void AppendAllText(string path, string? text) => IoFile.AppendAllText(Guard(path), text);
     public static Task AppendAllTextAsync(string path, string? text, CancellationToken ct = default) => IoFile.AppendAllTextAsync(Guard(path), text, ct);
-    public static void WriteAllBytes(string path, byte[] bytes) => Shared(path, () => { IoFile.WriteAllBytes(Guard(path), bytes); return true; });
+    public static void WriteAllBytes(string path, byte[] bytes)
+    {
+        // a VI is replaced whole, never rewritten under another call's reader (ViSwap)
+        if (ViSwap.Applies(path)) ViSwap.Replace(Guard(path), part => IoFile.WriteAllBytes(part, bytes));
+        else Shared(path, () => { IoFile.WriteAllBytes(Guard(path), bytes); return true; });
+    }
     public static Task WriteAllBytesAsync(string path, byte[] bytes, CancellationToken ct = default)
     {
-        if (!IsOwner(path)) return IoFile.WriteAllBytesAsync(Guard(path), bytes, ct);
+        if (!IsOwner(path) && !ViSwap.Applies(path)) return IoFile.WriteAllBytesAsync(Guard(path), bytes, ct);
         WriteAllBytes(path, bytes);
         return Task.CompletedTask;
     }
@@ -70,7 +75,15 @@ internal static class GuardedFile
     public static Task WriteAllTextAsync(string path, string? text, Encoding encoding, CancellationToken ct = default) => IoFile.WriteAllTextAsync(Guard(path), text, encoding, ct);
 
     public static void Copy(string from, string to) => IoFile.Copy(Guard(from), Guard(to));
-    public static void Copy(string from, string to, bool overwrite) => IoFile.Copy(Guard(from), Guard(to), overwrite);
+    public static void Copy(string from, string to, bool overwrite)
+    {
+        if (overwrite && ViSwap.Applies(to))
+        {
+            var source = Guard(from);
+            ViSwap.Replace(Guard(to), part => IoFile.Copy(source, part, overwrite: true));
+        }
+        else IoFile.Copy(Guard(from), Guard(to), overwrite);
+    }
     public static void Move(string from, string to) => IoFile.Move(Guard(from), Guard(to));
     public static void Move(string from, string to, bool overwrite) => IoFile.Move(Guard(from), Guard(to), overwrite);
     public static void Delete(string path) => IoFile.Delete(Guard(path));

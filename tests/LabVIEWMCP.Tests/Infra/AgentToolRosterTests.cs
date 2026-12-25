@@ -35,6 +35,15 @@ public sealed class AgentToolRosterTests
         { "caraya", "labview-caraya-unit-test" },
     };
 
+    /// <summary>An agent that writes several VIs can generate them in one call: the class builders of ATM
+    /// run 40 were told to, had no such tool, and made 17 single calls (2026-12-25).</summary>
+    [Theory]
+    [InlineData("labview-vi-generator")]
+    [InlineData("labview-class-generator")]
+    [InlineData("labview-caraya-unit-test")]
+    public void A_builder_can_generate_several_VIs_in_one_call(string agent) =>
+        Assert.Contains("lvai_generate_vis", Granted(agent));
+
     [Theory]
     [MemberData(nameof(Ownership))]
     public void EveryToolNamedForAFrameworkIsGrantedToItsAgent(string keyword, string agent)

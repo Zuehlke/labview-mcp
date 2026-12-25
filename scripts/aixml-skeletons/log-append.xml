@@ -16,7 +16,7 @@
         inputs="file path (use dialog):4205.s? t\3Af,operation (0\3Aopen):4206.value,access (0\3Aread/write):,error in:4201.value,prompt:,disable buffering (F):" uid="4210"/>
   <Node _name="Get File Size" inputs="file:4210.refnum out,error in:4210.error out" uid="4211"/>
   <Node _name="Set File Position" inputs="refnum:4211.refnum out,offset (in bytes) (0):4211.size (in bytes),error in:4211.error out" uid="4212"/>
-  <Constant _name="line end" type="string" uid="4213" value="&#10;"/>
+  <Constant _name="line end" type="string" uid="4213" value="&#13;&#10;"/>
   <Node _name="Concatenate Strings" inputs="string:4202.value,string:4213.value" uid="4214"/>
   <Node _name="Write to Text File"
         inputs="file (use dialog):4212.refnum out,text:4214.concatenated string,error in:4212.error out,prompt (Choose or enter file path):" uid="4215"/>

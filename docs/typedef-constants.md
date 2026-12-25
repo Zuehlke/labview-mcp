@@ -614,3 +614,24 @@ against this.
 event on the bound control no longer fired. Both are fixed in `pylv-bind-typedef.py`: the property node's class index
 follows the type list (`docs/class-method-tooling.md` §6), the event names the control inside the typedef's holder
 (`docs/keep-supplied-front-panel.md` §6m).
+
+## What a Select answers (2026-12-25)
+
+Symptom (ATM run 40): a `Select` between an enum typedef and a plain enum of the same items, with a Case Structure
+behind it, was refused as `enum selectors on a NumUInt8 wire`; two typedef values chosen by a `Select` reached a typedef
+terminal with a coercion dot. The composer knew only operands of ONE type or numbers of several, and otherwise left the
+donor part's U8. The rules below were read from 41 probe VIs after LabVIEW 2026 had saved them; the composer now writes
+the same types and dots on all 41 (`adapt_operands` in `aixml2vi.py`, `ComposerOperandTypeTests`).
+
+| operands | `Select` answers | dots |
+|---|---|---|
+| enums, one item list the beginning of the other | the enum with the longer list; at equal length the typedef, then the wider number, then the `f` operand | on the other one, unless it is the same type |
+| enums with other items | a plain number, the wider base | on both |
+| enum and number | a plain number, wide enough for both | on the enum, and on a number of another representation |
+| typedef number and plain number | the wider; at equal width the typedef | on the other |
+| typedef cluster and the same plain cluster | the typedef | on the plain one |
+
+- **Arithmetic** (`Add`, ...) makes a plain number of EVERY enum, with a dot on each; `Increment` of one enum keeps it.
+- **A comparison** answers a Boolean, as deep an array as its deepest operand, a cluster of Booleans for clusters, and one
+  Boolean with `aggregate="true"`. A typedef beside its plain type wears no dot there. `Equal?` had always been composed
+  with an ARRAY of Booleans on its output, whatever its operands; LabVIEW corrected that on load, so nothing showed it.

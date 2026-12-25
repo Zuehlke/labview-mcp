@@ -21,7 +21,7 @@ most were `Merge Errors` (122 calls, 60 agents), `Select` (114), `Unbundle By Na
 |---|---|---|
 | walk an array of clusters, total and count | `cluster-array-loop.xml` | For Loop with an indexing tunnel, two shift registers, `Unbundle By Name`, `Bundle By Name`, `Select`, `Greater Or Equal?`, `Add`, `Increment`, `Array Size` |
 | read a text or CSV file into clusters | `text-table-read.xml` | `Read from Text File` with no dialog, `Spreadsheet String To Array` (2D string), `Index Array` with two outputs, `Fract/Exp String To Number`, an indexing OUTPUT tunnel |
-| write clusters to a text or CSV file | `text-table-write.xml` | `Format Into String` (one input), `Concatenate Strings` (many inputs, and an array into one), `Write to Text File` with no dialog |
+| write clusters to a text or CSV file | `text-table-write.xml` | `Format Into String` (one input), `Concatenate Strings` (many inputs, and an array into one), `Write to Text File` with no dialog; lines end with CR LF (`&#13;&#10;`), as Windows text files do |
 | find one record by its key | `find-by-key.xml` | `Search 1D Array`, `Greater Or Equal To 0?`, `Index Array`, a not-found answer |
 | disable or enable a group of controls | `control-group-disable.xml` | `array{ref{LV.Control}}`, a `Property Node` writing `Disabled`, the error chain on a shift register |
 | change one record in an array by its key | `record-update.xml` | `find-by-key` plus `Bundle By Name` on the found element and `Replace Array Subset`; an unknown key leaves the array as it was |
