@@ -2144,6 +2144,8 @@ def unverified_wire_type(tree):
         if tree.get("RefType") in ("DataValueRef", "DataLog") and not fields(tree):
             # only the CONTAINER form is measured; a bare one stays refused
             return "Refnum.%s (no element type)" % tree.get("RefType")
+        # Generic: the Not A Refnum constant -> Not A Number/Path/Refnum? read true, and -> Register For
+        # Events, where it unregisters the event, no insanity (nc_nr1, nc_ev1, 2026-12-25)
         # Occurrence: Generate Occurrence -> Set Occurrence -> Wait on Occurrence (100 ms) read
         # `timed out` false, no insanity (t226, 2026-11-19)
         # A BARE kind (TCPNetConn t227, UDPNetConn t234, ...): its measurement is DATA, in
@@ -2160,7 +2162,7 @@ def unverified_wire_type(tree):
             return None if tree.get("dNetTypeName") else "Refnum.DotNet"
         if tree.get("RefType") not in ("LVObjCtl", "VisaRef", "IVIRef", "UsrDefndTag", "UsrDefTagFlt", "TDMSFile", "UDClassInst",
                                        "UserEvent", "EventReg", "Callback", "Menu", "Queue", "ByteStream", "NotifierRef",
-                                       "DataValueRef", "DataLog", "Occurrence"):
+                                       "DataValueRef", "DataLog", "Occurrence", "Generic"):
             # UsrDefined is a family of unrelated classes; only NI-TClk's session reference is
             # measured - niRFSA Get Session Reference -> Build Array -> niTClk Configure For
             # Homogeneous Triggers -> niTClk Synchronize answered NI's own build's error, no
@@ -15284,7 +15286,11 @@ class Composer:
                     del it.attrib[a]
                 if n:
                     u = self.net_type.get(n)
-                    if u is None or u.get("RefType") != child.get("RefType") or \
+                    # NOT A REFNUM (type Generic) takes the item out of the registration - how code
+                    # unregisters one event at run time (NI's Dynamic Event Generation.vi, 2026-12-25)
+                    if u is not None and u.get("RefType") == "Generic":
+                        pass
+                    elif u is None or u.get("RefType") != child.get("RefType") or \
                             (child.get("RefType") == "LVObjCtl" and u.get("CtlFlags") != child.get("CtlFlags")):
                         raise Unsupported("Register For Events %s: event source %r does not match item %d of the "
                                           "registration wired in" % (uid, k, i + 1))

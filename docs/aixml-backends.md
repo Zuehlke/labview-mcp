@@ -5519,6 +5519,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
 
 - **Append String** on a string control or indicator is composed, by link and by reference. It is newer than the method
   catalogue, which refused it on a plain string; a harvested part now counts as proof. Measured: `a` + `bc` reads `abc`.
+## Unregister an event with Not A Refnum (2026-12-24)
+
+- **Not A Refnum into Register For Events** unregisters that event of the registration wired in; it was refused for its type,
+  and so was every wire from the constant to a node that does not name its own refnum type. Measured: the event fired
+  afterwards does not arrive and the Event Structure times out, with the event wired instead it does.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
