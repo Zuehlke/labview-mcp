@@ -5533,6 +5533,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
   near the VI and in the installation. 6 of NI's examples (Coffee Shop, Actors and Interfaces) were refused though the class was in the
   same project. The reader writes `<?lvmcp ownerlink name= path=?>` after `</VI>` where the search by name would not come to that file
   first - also where another of the same name lies nearer. A document written by hand still needs `projectPath` or `class=`.
+## Read unwired terminals whatever else their flags say (2026-12-25)
+
+- **An unwired fixed terminal is read whatever else its flags say** (2026-12-25): LabVIEW sets 0x4 or 0x8 beside the role bits on some,
+  and `reference:` or `event registration refnum:` was missing from the export of 5 of NI's examples. A Call By Reference slot bound
+  to a typedef is named by the label inside it: read `?`, it was left out unwired (2 examples) and refused the document wired (1).
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

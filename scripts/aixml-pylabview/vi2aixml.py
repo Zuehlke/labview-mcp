@@ -1012,6 +1012,13 @@ def _ctl_typedef(path, chain=()):
     return result
 
 
+def fixed_role(dco):
+    """The role bits of a node's fixed terminal (hGrowCItem) - without 0x4 and 0x8, which LabVIEW sets on a
+    few that nothing is wired to: compared whole, such a terminal was not read (2026-12-25: 5 of NI's
+    examples lost `reference:` or `event registration refnum:`)."""
+    return int(dco.findtext("objFlags") or 0) & ~0xC
+
+
 def typedef_name(tree):
     """The qualified name of the linked typedef a type IS, else None."""
     if tree is None or tree.get("Type") != "TypeDef":
@@ -4847,7 +4854,7 @@ class Reader:
         node_name = (node.findtext("nodeName") or "").strip('"')
         for t in node.find("termList"):
             d = t.find("dco")
-            if d is not None and d.get("class") == "hGrowCItem" and int(d.findtext("objFlags") or 0) == 0x10000:
+            if d is not None and d.get("class") == "hGrowCItem" and fixed_role(d) == 0x10000:
                 tree = self.tid_tree(t)
                 # a TYPEDEF'd refnum names its class on the type it wraps: an IMAQdx session's
                 # reference input is the driver's `IMAQdx Session` typedef, and the node read `{?}`
@@ -4947,7 +4954,7 @@ class Reader:
             if d is None:
                 continue
             if d.get("class") == "hGrowCItem":
-                role = self.HGROW.get(int(d.findtext("objFlags") or 0))
+                role = self.HGROW.get(fixed_role(d))
                 if role:
                     self.term_owner[t.get("uid")] = (el, self._hgrow_name(t, role[0]), role[1])
             elif d.get("class") == "propItem":
@@ -5001,7 +5008,7 @@ class Reader:
             if d is None:
                 continue
             if d.get("class") == "hGrowCItem":
-                role = roles.get(int(d.findtext("objFlags") or 0))
+                role = roles.get(fixed_role(d))
                 if role:
                     self.term_owner[t.get("uid")] = (el, role[0], role[1])
                     if role[1]:
@@ -5027,7 +5034,7 @@ class Reader:
             if d is None:
                 continue
             if d.get("class") == "hGrowCItem":
-                role = self.HGROW.get(int(d.findtext("objFlags") or 0))
+                role = self.HGROW.get(fixed_role(d))
                 if role:
                     self.term_owner[t.get("uid")] = (el, self._hgrow_name(t, role[0]), role[1])
             elif d.get("class") == "invokeItem":
@@ -5242,12 +5249,13 @@ class Reader:
         slots = [c for c in pane if c.tag == "TypeDesc"] if pane is not None else []
         for t in node.find("termList"):
             d = t.find("dco")
-            f = int(d.findtext("objFlags") or 0)
             if d.get("class") == "hGrowCItem":
-                nm, sink = self.CBR_OWN.get(f, ("?", not self._is_out(t)))
+                nm, sink = self.CBR_OWN.get(fixed_role(d), ("?", not self._is_out(t)))
             else:
                 i = int(d.findtext("paramIdx") or 0)
-                nm = (slots[i].get("Label") if i < len(slots) else None) or "?"
+                # a typedef'd slot is labelled on the type it wraps: read `?`, the terminal was left out
+                # unwired, and a wired one refused the document (Bubble Sort Person Array Using Refnum.vi)
+                nm = (self._field_name(slots[i]) if i < len(slots) else None) or "?"
                 sink = not self._is_out(t)
             self.term_owner[t.get("uid")] = (el, nm, sink)
         return el
