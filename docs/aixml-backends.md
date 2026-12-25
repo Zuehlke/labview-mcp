@@ -5122,6 +5122,15 @@ The reader's own export of an unedited NI example did not compose again until th
   2048 where every holder it names is such an inner one (0 as soon as one is not), as does the `VICC` in LIvi: so in all
   525 DQMH VIs. An array typedef inside, or a nested `.ctl` that is not found, is still left to Replace.
 
+## Bind a typedef that a refnum carries (2026-12-24)
+
+- **A typedef a REFNUM carries is such a field too.** The data of a queue, notifier or user event is an object inside the
+  refnum, and LabVIEW saves a typedef there as a holder with a nested link (534 of 534 in those VIs). This composer said
+  for one day that it "draws no panel object and needs no holder": it typed the event cluster with the typedefs and left
+  the refnum objects without, and LabVIEW logged `Insane Cluster {value}, owner=Type Definition` when it loaded the copy.
+  Where the event cluster's own copy of an argument typedef is older than the VI's, the argument's `.ctl` says what is a
+  typedef in it.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

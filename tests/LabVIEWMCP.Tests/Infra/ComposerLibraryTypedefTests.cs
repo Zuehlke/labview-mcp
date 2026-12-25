@@ -65,8 +65,10 @@ public sealed class ComposerLibraryTypedefTests
         var extract = await PyLabview.RunAsync(bundle, bundle.ReadRsrcPy,
             ["-x", "-i", tree.PathOf("probe.vi"), "-m", tree.PathOf("probe-main.xml")], 120, default);
         Assert.True(extract.ExitCode == 0, extract.StdErr);
-        // one link from the panel and one from the diagram, each under the typedef's qualified name
-        var links = XElement.Load(tree.PathOf("probe-main.xml")).Descendants("TDCC").ToList();
+        // one link from the panel and one from the diagram, each under the typedef's qualified name (the typedefs its
+        // refnums carry have links of their own, flagged as nested: ComposerRefnumPayloadTypedefTests)
+        var links = XElement.Load(tree.PathOf("probe-main.xml")).Descendants("TDCC")
+            .Where(l => (string?)l.Attribute("TypedLinkFlags") == "0").ToList();
         Assert.Equal(2, links.Count);
         Assert.All(links, l => Assert.Equal([library, Path.GetFileName(ctl)],
             l.Element("LinkSaveQualName")!.Elements("String").Select(s => s.Value)));
