@@ -5290,6 +5290,11 @@ Unbundle behind it. Found by a class whose private data holds two objects.
 
 - **`offset past token` of Scan String For Tokens** is one int32; its operator list, an array, made it an array of them
   and broke NI's Parse Postfix (RPN) String.vi.
+## Count a common interface for a wire of two classes, as LabVIEW does (2026-12-24)
+
+A common class wins over a common INTERFACE; an interface counts when it is the only nearest one they
+share, and with several and no common class the document is refused, because LabVIEW breaks the VI
+(NI's `Basic Interfaces\2. Class and Interface Coercion Rules.vi`, whose three pairs the test repeats).
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

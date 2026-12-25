@@ -41,7 +41,14 @@ public sealed class ComposerCommonAncestorTests
     [InlineData("Motor", "SlowMotor", "Motor.lvclass")]
     [InlineData("FastMotor", "FastMotor", "FastMotor.lvclass")]
     [InlineData("FastMotor", "Pump", "LabVIEW Object")]
-    public async Task A_wire_of_two_classes_is_their_nearest_common_ancestor(string first, string second, string wanted)
+    // interfaces, NI's rules: a common class wins, the only common interface counts
+    [InlineData("Valve", "Lamp", "ISwitch.lvclass")]
+    [InlineData("Valve", "ISwitch", "ISwitch.lvclass")]
+    [InlineData("FastMotor", "ISwitch", "LabVIEW Object")]
+    [InlineData("Valve", "BigValve", "Valve.lvclass")]
+    // two and no common class: LabVIEW breaks the VI, so it is refused
+    [InlineData("Lamp", "Horn", null)]
+    public async Task A_wire_of_two_classes_is_their_nearest_common_ancestor(string first, string second, string? wanted)
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return;
         using var tree = new TempTree("lvmcp-ancestor-");
@@ -51,10 +58,32 @@ public sealed class ComposerCommonAncestorTests
             Directory.CreateDirectory(tree.PathOf(to));
             File.Copy(Path.Combine(fixture, from, from + ".lvclass"), tree.PathOf($@"{to}\{to}.lvclass"));
         }
+        void Declare(string name, bool isInterface, params string[] parents)
+        {
+            Directory.CreateDirectory(tree.PathOf(name));
+            File.WriteAllText(tree.PathOf($@"{name}\{name}.lvclass"), $"<?xml version='1.0' encoding='UTF-8'?>\n<LVClass LVVersion=\"26008000\">" +
+                "<Property Name=\"NI.Lib.Version\" Type=\"Str\">1.0.0.0</Property>" +
+                $"<Property Name=\"NI.LVClass.IsInterface\" Type=\"Bool\">{(isInterface ? "true" : "false")}</Property>" +
+                "<Item Name=\"Parent Libraries\" Type=\"Parent Libraries\">" +
+                string.Concat(parents.Select(p => $"<Item Name=\"{p}.lvclass\" Type=\"Parent\" URL=\"../../{p}/{p}.lvclass\"/>")) +
+                "</Item></LVClass>");
+        }
+        Declare("ISwitch", true);
+        Declare("ISound", true);
+        Declare("Valve", false, "ISwitch");
+        Declare("BigValve", false, "Valve");
+        Declare("Lamp", false, "ISwitch", "ISound");
+        Declare("Horn", false, "ISound", "ISwitch");
         var (xml, script) = (tree.PathOf("probe.xml"), tree.PathOf("types.py"));
         await File.WriteAllTextAsync(xml, Doc(first, second));
         var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "aixml2vi.py"),
             [xml, tree.PathOf("Probe.vi"), "--keep", tree.PathOf("bundle")], 300, default);
+        if (wanted is null)
+        {
+            Assert.NotEqual(0, run.ExitCode);
+            Assert.Contains("several interfaces (ISound.lvclass, ISwitch.lvclass)", run.StdErr);
+            return;
+        }
         Assert.True(run.ExitCode == 0, run.StdErr);
 
         await File.WriteAllTextAsync(script, """

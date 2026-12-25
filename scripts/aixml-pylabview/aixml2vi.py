@@ -13370,7 +13370,8 @@ class Composer:
     def join_classes(self, trees):
         """The type LabVIEW gives a wire fed by objects of SEVERAL classes - a Case Structure's
         output tunnel, Build Array, Select: their nearest common ANCESTOR, LabVIEW Object when they
-        share no other. Measured in LabVIEW 2026 on siblings B and C of A, 2026-12-25: a method of
+        share no other. A common class wins over a common INTERFACE, which counts when it is the only
+        nearest one (NI's Basic Interfaces\\2. Class and Interface Coercion Rules.vi). Measured in LabVIEW 2026 on siblings B and C of A, 2026-12-25: a method of
         B behind each of the three is "Wire: Class conflict", one of A runs. Until then the wire had
         the first one's class. None when these are no objects, or a class file is not found."""
         levels = [self._object_level(t) for t in trees]
@@ -13381,17 +13382,31 @@ class Composer:
             return trees[0]
         if self.resolver is None:
             self.resolver = resolve.Resolver()
-        lines = []
+        lines, faces = [], []
         for q in quals:
             line = [q]
-            if q != ["LabVIEW Object"]:
+            if q == ["LabVIEW Object"]:
+                faces.append({})
+            else:
                 files = self.resolver._owner_files(q[-1], self.search_dirs)
                 if not files:
                     return None
-                line += [self._file_class_qual(p) for p in self.resolver.class_parents(files[0])]
+                faces.append(self.resolver.class_interfaces(files[0]))
+                # an interface is no class of the line: only itself, reached as an interface
+                line = [] if os.path.normcase(os.path.abspath(files[0])) in faces[-1] else line
+                line += [self._file_class_qual(p) for p in self.resolver.class_parents(files[0])] if line else []
             lines.append(line)
-        shared = next((q for q in lines[0] if all(any(q[-1].lower() == p[-1].lower() for p in l) for l in lines[1:])),
-                      ["LabVIEW Object"])
+        shared = next((q for q in lines[0] if all(any(q[-1].lower() == p[-1].lower() for p in l) for l in lines[1:])), None)
+        if shared is None:
+            both = set(faces[0]).intersection(*faces[1:])
+            near = [k for k in both if not any(k in faces[0][o][1] for o in both if o != k)]
+            if len(near) > 1:
+                raise Unsupported("a wire of the classes %s: they share no class and several interfaces (%s), and "
+                                  "LabVIEW does not choose between them (the VI is broken) - put a To More Generic "
+                                  "Class with the interface meant on one input" % (
+                                      ", ".join(sorted({q[-1] for q in quals})),
+                                      ", ".join(sorted(os.path.basename(faces[0][k][0]) for k in near))))
+            shared = self._file_class_qual(faces[0][near[0]][0]) if near else ["LabVIEW Object"]
         out = class_ref_type(":".join(shared))
         return array_type(out, levels[0][0]) if levels[0][0] else out
 

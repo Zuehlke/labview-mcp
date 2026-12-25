@@ -655,6 +655,44 @@ class Resolver:
                 path = lvheap.path_parts(lvheap.parent_link_info(p.text)[1] or b"")
                 return self.linked_file(path[0], path[1], [cls_file]) if path else None
         return None
+    def class_interfaces(self, cls_file, depth=8):
+        """The INTERFACE files a .lvclass implements or inherits, itself first when it is one:
+        {normalized path: (file, set of the interfaces IT inherits)} - so the nearest of a set are
+        those no other member of the set inherits."""
+        out = {}
+
+        def flag(f):
+            try:
+                root = ET.parse(materialize(f) or f).getroot()
+            except (OSError, ET.ParseError):
+                return None, False
+            return root, any(p.get("Name") == "NI.LVClass.IsInterface" and (p.text or "").strip().lower() == "true"
+                             for p in root.iter("Property"))
+
+        def walk(f, left):
+            key = os.path.normcase(os.path.abspath(f))
+            if key in out:
+                return out[key][1] | {key}
+            root, iface = flag(f)
+            above = set()
+            for item in root.iter("Item") if root is not None and left else ():
+                url = item.get("URL") if item.get("Type") == "Parent" else None
+                if not url:
+                    continue
+                if url.startswith("/<"):
+                    anchor, _, rest = url[1:].partition("/")
+                    hits = [os.path.join(d, *rest.split("/")) for a, d in self.roots if a == anchor]
+                else:
+                    hits = [os.path.normpath(os.path.join(f, *url.split("/")))]
+                up = next((h for h in hits if exists(h)), None)
+                if up:
+                    above |= walk(up, left - 1)
+            if iface:
+                out[key] = (f, above)
+                return above | {key}
+            return above
+        walk(cls_file, depth)
+        return out
 
     def linked_file(self, tp, comps, caller_files):
         """The file a link record's path ref names: TpVal 0 from one of the roots (`<vilib>`,
