@@ -5515,6 +5515,10 @@ The reader's own export of an unedited NI example did not compose again, or lost
 
 - **TDMS List Contents with `group name` wired** answers a 1D array of channel names and a string; it was typed as the 2D
   array of the unwired node, and an Index Array behind it refused.
+## Compose Append String on a string indicator (2026-12-24)
+
+- **Append String** on a string control or indicator is composed, by link and by reference. It is newer than the method
+  catalogue, which refused it on a plain string; a harvested part now counts as proof. Measured: `a` + `bc` reads `abc`.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
