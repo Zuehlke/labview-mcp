@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
@@ -6,10 +7,10 @@ using Xunit;
 namespace LabVIEWMcp.Tests.Infra;
 
 /// <summary>
-/// The initializer of a Feedback Node in a loop is a terminal on the loop's border. Wired from a
-/// constant INSIDE the loop - the obvious way to write it - it was refused as a net that "crosses a
-/// diagram boundary without a tunnel", and a tunnel does not repair it (2026-12-24). SKIPS without
-/// the bundled interpreter, as the other composer tests do.
+/// The initializer of a Feedback Node in a loop is a terminal on the loop's border when it is wired from
+/// AROUND the loop (read at every start of the loop), and stays on the node when it is wired from inside
+/// (read on the first call) - refused until 2026-12-25, though NI's Light a Scene.vi is drawn that way.
+/// SKIPS without the bundled interpreter, as the other composer tests do.
 /// </summary>
 public sealed class ComposerFeedbackInitializerTests
 {
@@ -46,23 +47,62 @@ public sealed class ComposerFeedbackInitializerTests
     }
 
     [Fact]
-    public async Task A_constant_inside_the_loop_is_refused_with_the_repair()
+    public async Task A_constant_inside_the_loop_composes()
     {
         if (AixmlComposer.Locate(out _) is null) return;
         var (code, message) = await ComposeAsync("", Zero("4210"), "4201.v");
-        Assert.NotEqual(0, code);
-        Assert.Contains("Feedback Node 4221", message);
-        Assert.Contains("move the constant out of the loop", message);
+        Assert.True(code == 0, message);
     }
 
     [Fact]
-    public async Task A_tunnel_is_refused_with_the_repair()
+    public async Task A_tunnel_composes()
     {
         if (AixmlComposer.Locate(out _) is null) return;
         const string tunnel =
             """<Tunnel _id="In1" inputs="value:4201.v" outputs="value:4202.v" uid="4202" uid_parent="4210"/>""";
         var (code, message) = await ComposeAsync(Zero("root"), tunnel, "4202.v");
-        Assert.NotEqual(0, code);
-        Assert.Contains("name the net that feeds the tunnel", message);
+        Assert.True(code == 0, message);
+    }
+
+    /// <summary>Delay 5 of NI's Feedback Node - Setting a Delay Value.vi was read and written as 1. Its
+    /// initializer is an array there, one value per iteration of the delay.</summary>
+    [Fact]
+    public async Task The_delay_and_the_place_of_the_initializer_come_back()
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var xml = tree.PathOf("probe.xml");
+        await File.WriteAllTextAsync(xml, """
+            <VI _name="Probe.vi" description="Delay.">
+              <Constant _name="N" type="int32" value="6" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+              <Constant _name="old" type="array{int32}" value="[70,80]" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+              <Structure _name="For Loop" count="4210.i" maxin="4200.v" maxout="" uid="4210" uid_parent="root">
+                <Constant _name="in" type="int32" value="9" outputs="value:4202.v" uid="4202" uid_parent="4210"/>
+                <Node _name="Feedback Node" delay="2" inputs="initializer:4201.v,next value:4210.i" outputs="previous value:4221.v" uid="4221" uid_parent="4210"/>
+                <Node _name="Feedback Node" delay="300" inputs="initializer:4202.v,next value:4210.i" outputs="previous value:4222.v" uid="4222" uid_parent="4210"/>
+                <Tunnel _id="Out1" mode="index" inputs="value:4221.v" outputs="value:4230.v" uid="4230" uid_parent="4210"/>
+                <Tunnel _id="Out2" mode="index" inputs="value:4222.v" outputs="value:4231.v" uid="4231" uid_parent="4210"/>
+              </Structure>
+              <Indicator _name="a" type="array{int32}" value="[]" inputs="value:4230.v" uid="4240" uid_parent="root"/>
+              <Indicator _name="b" type="array{int32}" value="[]" inputs="value:4231.v" uid="4241" uid_parent="root"/>
+            </VI>
+            """);
+        var vi = tree.PathOf("Probe.vi");
+        var bundle = tree.PathOf("bundle");
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "aixml2vi.py"),
+            [xml, vi, "--keep", bundle], 300, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        var back = tree.PathOf("back.xml");
+        run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"), [vi, back], 300, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        var read = await File.ReadAllTextAsync(back);
+        Assert.Matches("Feedback Node\"[^>]* delay=\"2\"", read);
+        Assert.Matches("Feedback Node\"[^>]* delay=\"300\"", read);
+        var heap = XDocument.Load(Path.Combine(bundle, "Probe_BDHb.xml"));
+        var onNode = heap.Descendants().Where(e => e.Attribute("class")?.Value == "hiddenFBNode" && e.Element("termList") is not null)
+            .Select(e => (Delay: e.Element("feedbackNodeDelay")!.Value,
+                Init: e.Element("termList")!.Elements().Any(t => t.Element("dco")?.Attribute("class")?.Value == "initFeedback")))
+            .Order().ToList();
+        Assert.Equal([("012C", true), ("02", false)], onNode);
     }
 }

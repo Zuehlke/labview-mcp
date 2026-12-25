@@ -4985,6 +4985,11 @@ outputs name one net, which exports made before that day can still hold: export 
   the instance and the file that holds it - and the composer copies the instance out of that file, or refuses by name
   where it is gone. A call WITHOUT the line is a new Express VI with the template's defaults. This also opened the
   Simulate Signal examples, whose terminals exist only on the instance.
+## Keep a Feedback Node's delay and its initializer inside a loop (2026-12-24)
+
+- **A Feedback Node's delay** was neither read nor written: `delay="5"` came back as 1 with no word. Its initializer may be
+  wired from inside the loop or in any frame now - it sits on the node then, as in Light a Scene.vi - which was refused.
+  Measured: delays 1, 2, 3 and 300, an array initializer.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

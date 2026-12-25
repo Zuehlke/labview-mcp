@@ -1721,7 +1721,7 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Concatenate Strings` | `string`, `string` (74/108) | `concatenated string` |
 | `Compound Arithmetic` | `value`, `value`, `value` (78/107) | `result` |
 | `Generate User Event` | `user event`, `event data cluster`, `error in`, `priority (normal)` | `user event out`, `error out` |
-| `Feedback Node` | `initializer` (in a loop: wired from AROUND the loop, with no tunnel), `next value` | `previous value` |
+| `Feedback Node` | `initializer` (in a loop: from AROUND it with no tunnel = read at every start of the loop; from inside = on the VI's first call), `next value`; `delay="5"` returns the value of five iterations ago, and `initializer` may then be an array of five, oldest first | `previous value` |
 | `Decrement` | `x` | `x-1` |
 | `Create User Event` | `user event datatype`, `error in` | `user event`, `error out` |
 | `To More Specific Class` | `reference`, `error in`, `target class` | `specific class reference`, `error out` |

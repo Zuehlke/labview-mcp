@@ -8210,7 +8210,7 @@ class Composer:
         leftFeedback, initializer = initFeedback) and slaveFBInputNode (next value =
         rightFeedback) - built like a shift register. Both sit in the diagram's node and z
         lists and share their bounds."""
-        self.check_attrs(el)
+        self.check_attrs(el, ("delay",))
         in_loop = None
         if (el.get("uid_parent") or "root") != "root":
             # INSIDE A LOOP the initializer is not the hidden node's: LabVIEW moves initFeedback
@@ -8219,28 +8219,37 @@ class Composer:
             # the initializer on the node it was "good to bad after compiling".
             p = self._by_uid.get(el.get("uid_parent"))
             in_loop = next((x for x in self.loops if x[1].owner is p), None) if p is not None else None
-            if in_loop is None:
-                raise Unsupported("Feedback Node %s: only at the top level or directly in a loop" % el.get("uid"))
         ins, outs = dict(pairs(el.get("inputs"))), dict(pairs(el.get("outputs")))
         init = ins.get("initializer")
         if in_loop is not None and init:
-            # wired from INSIDE the loop it was refused by the router as a net that "crosses a
-            # diagram boundary without a tunnel" - and a tunnel is not the repair (2026-12-24)
+            # wired from INSIDE the loop, or in any other frame, the initializer stays on the NODE and
+            # is read on the first call, not at every start of the loop (Light a Scene.vi, 2026-12-25)
             loop_el = in_loop[1].owner
             made_in = next((x for x in loop_el for y in ([x] if x.tag != "ShiftReg" else x)
                             if init in [n for _, n in pairs(y.get("outputs"))]
                             and not (x.tag == "Tunnel" and x.get("_id", "").startswith("Out"))), None)
             if made_in is not None:
-                raise Unsupported(
-                    "Feedback Node %s: its initializer %r is made inside the loop %s, and the initializer "
-                    "terminal of a Feedback Node in a loop sits on the loop's BORDER - wire it from the "
-                    "diagram AROUND the loop, straight and with no tunnel (move the constant out of the "
-                    "loop, or name the net that feeds the tunnel). It is read once, when the loop starts."
-                    % (el.get("uid"), init, loop_el.get("uid")))
+                in_loop = None
         # (an Element with no children is falsy, so no `a or b` here)
-        tree = self.net_type.get(ins.get("initializer"))
+        try:
+            delay = int(el.get("delay") or 1)
+        except ValueError:
+            delay = 0
+        if delay < 1:
+            raise Unsupported("Feedback Node %s: delay=%r - a whole number of iterations from 1"
+                              % (el.get("uid"), el.get("delay")))
+        tree = init_tree = self.net_type.get(ins.get("initializer"))
+        given = self.net_type.get(ins.get("next value"))
+        if tree is not None and given is not None and delay > 1:
+            # with a DELAY the initializer may be an array, one value per iteration of it, oldest
+            # first (NI's Feedback Node - Setting a Delay Value.vi): the node has the element's type
+            a = _as_array(typedef_inner(tree))
+            b = typedef_inner(given)
+            if a.get("Type") == "Array" and (b.get("Type") != "Array"
+                                             or len(b.findall("Dimension")) < len(a.findall("Dimension"))):
+                tree = given
         if tree is None:
-            tree = self.net_type.get(ins.get("next value"))
+            tree = given
         if tree is None and el.get("uid") in getattr(self, "sr_given", {}):
             # an UNINITIALIZED node whose next value is computed FROM its previous value (the
             # functional-global pattern) cannot be typed from its wires - the cycle - so it takes
@@ -8253,8 +8262,12 @@ class Composer:
         diag = self.diag_of(el)
         wrap, _, src = self.instantiate("node/feedback")
         hidden, slave = list(wrap)
+        digits = "%X" % delay
+        hidden.find("feedbackNodeDelay").text = digits.zfill(len(digits) + len(digits) % 2)
         lvheap.set_typeids(wrap, [self.heap_tid(tree) for _ in lvheap.typeid_elements(wrap)])
         terms = {t.find("dco").get("class"): t for n in (hidden, slave) for t in n.find("termList")}
+        if init_tree is not None and init_tree is not tree:
+            terms["initFeedback"].find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(init_tree)
         keys = {"initializer": "initFeedback", "previous value": "leftFeedback", "next value": "rightFeedback"}
         for k, cls in keys.items():
             self.ends[(el.get("uid"), k)] = (terms[cls].get("uid"), diag)

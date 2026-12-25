@@ -4997,6 +4997,9 @@ class Reader:
 
     def feedback(self, node, parent_uid):
         el = self._node_el(node, parent_uid, "Feedback Node")
+        delay = int(node.findtext("feedbackNodeDelay") or "1", 16)
+        if delay != 1:
+            el.set("delay", str(delay))
         for t in node.find("termList"):
             d = t.find("dco")
             nm = {"initFeedback": "initializer", "leftFeedback": "previous value"}.get(d.get("class") if d is not None else "")
