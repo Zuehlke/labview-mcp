@@ -4335,10 +4335,12 @@ splitter bars (one pane comes back), and a tab control with everything on its pa
 
 **Tab controls are read, not composed by default.** The export has `<?lvmcp tab uid= size= look= ...?>` and
 `page="<tab uid>:<page>"` on the other trailers, and with the environment variable `AIXML2VI_TABS=1` the composer
-builds the control with its pages. LabVIEW 2026 ENDED while loading the first such copy (NI's Programmatically
-Manipulate a Tab Control.vi). The parts had lost one of the two pictures of the enum's arrow buttons, which was
-corrected; whether that was the cause is not known, because nothing has been loaded since. Until a copy loads, the
-tab control comes back as its enum, as before.
+builds the control with its pages. LabVIEW 2026 ENDED while loading such a copy,
+twice on 2026-12-25, with no dump and no line in its log: NI's Programmatically Manipulate a Tab Control.vi, and
+Numeric Functions.vi after the parts' arrow-button pictures (one of two was missing) had been put right. Both copies
+counted the objects moved onto the pages as still on the panel - `zPlaneList` said 44 elements and held 2. That is
+corrected, but NOT YET LOADED: it is the likely cause, not a proven one. Until a copy loads, the tab control comes
+back as its enum, as before.
 
 **Two ways to a broken VI, both found by loading** (LabVIEW 2026, copies beside their originals): a line without its
 `PICC` section (Weather Simulator.vi), and a text whose first run is in the plain style written as an empty leaf -

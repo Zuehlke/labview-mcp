@@ -209,9 +209,10 @@ CLEAR = "01000000"
 TAB_FLAGS = "134283268,70778932"        # the tab control's own and its tab row's objFlags, 46 of 62
 TAB_PART = "fpdco/tabControl@%s/ctl/UnitUInt32"
 TAB_CLASS = "tabControl"
-# TAB CONTROLS ARE COMPOSED ONLY ON REQUEST (AIXML2VI_TABS=1): LabVIEW 2026 ended while it loaded the first copy
-# with one (NI's Programmatically Manipulate a Tab Control.vi, 2026-12-25). A fault was found in the parts and
-# corrected, and no copy has been loaded since. Until one loads, a tab control comes back as its enum, as before,
+# TAB CONTROLS ARE COMPOSED ONLY ON REQUEST (AIXML2VI_TABS=1): LabVIEW 2026 ended while it loaded a copy
+# with one, twice on 2026-12-25 (NI's Programmatically Manipulate a Tab Control.vi and Numeric Functions.vi). The
+# second had its parts put right; both counted the objects moved onto the pages as still on the panel (44 for 2),
+# which is corrected, and no copy has been loaded since. Until one loads, a tab control comes back as its enum, as before,
 # and the export says what goes with it.
 
 
@@ -741,6 +742,8 @@ def to_pages(c):
         if boxes:
             page.find("bounds").text = lvheap.fmt_bounds((min(b[0] for b in boxes), min(b[1] for b in boxes),
                                                           max(b[2] for b in boxes), max(b[3] for b in boxes)))
+    if getattr(c, "on_page", None):
+        c.pane_z.set("elements", str(len(c.pane_z)))    # it counted what is on the pages now: 44 for the 2 left
     # the pictures are numbered in HEAP ORDER (renumber_piccs says what happened otherwise), which has just changed
     piccs = getattr(c, "piccs", None)
     if piccs and getattr(c, "on_page", None):

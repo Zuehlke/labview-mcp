@@ -127,8 +127,8 @@ def empty_tab(fpdco):
     look = next(p.findtext("rsrcID") for p in ddo.find("partsList") if p.get("class") == "annex")
     row = next(p for p in ddo.find("partsList") if p.get("class") == "tabArray")
     # of the picture tables only part 99 has one entry a page. The enum's two arrow buttons have two each, and
-    # LabVIEW ended on the first load of a copy whose buttons had been cut to one (2026-12-25; the cut is the
-    # difference found in the files, not a proven cause)
+    # cut to one they were wrong, but LabVIEW ended on a copy with both as well (2026-12-25, panel_objects
+    # .tabs_on)
     marks = next(p for p in row.find("partsList") if p.findtext("partID") == "99").find("table")
     for lst in (ddo.find("pageList"), marks, row.find("tabArrayTabInfoArray"), ddo.find("tabControlPageInfoArray")):
         for x in list(lst)[1:]:

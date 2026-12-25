@@ -8,8 +8,8 @@ namespace LabVIEWMcp.Tests.Infra;
 /// <summary>
 /// Free texts, lines and boxes of a front panel, and the places of the controls among them, survive an export
 /// and a composition; until 2026-12-25 they were gone without a word (794 of the 1607 VIs of NI's LabVIEW 2026
-/// examples have a free text). A TAB CONTROL is composed only with AIXML2VI_TABS=1: LabVIEW ended on the first
-/// copy with one, and none has been loaded since its parts were corrected. SKIPS without the bundled interpreter.
+/// examples have a free text). A TAB CONTROL is composed only with AIXML2VI_TABS=1: LabVIEW ended on two
+/// copies with one, and none has been loaded since the fault found in both was corrected. SKIPS without the bundled interpreter.
 /// </summary>
 public sealed class ComposerPanelObjectsTests
 {
@@ -66,6 +66,10 @@ public sealed class ComposerPanelObjectsTests
 
     private static string? Class(XElement e) => e.Attribute("class")?.Value;
 
+    /// <summary>A list that counts more objects than it holds has null entries, and LabVIEW ends on those.</summary>
+    private static void AssertCounted(XDocument panel) =>
+        Assert.All(panel.Descendants("zPlaneList"), z => Assert.Equal(z.Elements().Count().ToString(), z.Attribute("elements")?.Value));
+
     private static XElement[] OnPanel(XDocument panel) =>
         [.. panel.Root!.Element("root")!.Element("paneHierarchy")!.Element("zPlaneList")!.Elements()];
 
@@ -78,6 +82,7 @@ public sealed class ComposerPanelObjectsTests
             <?lvmcp paneltext z="2" bounds="95,180,130,200" text="+" style="size:36"?>
             <?lvmcp panelshape z="4" bounds="80,10,140,420" image="-303" flags="1" colours=",00B3B3B3"?>
             """) is not { } vi) return;
+        AssertCounted(vi.Panel);
         var objects = OnPanel(vi.Panel);
         // front to back: the control the edit added, then the text, a, the plus sign, b and the box behind
         Assert.Equal(["fPDCO", "label", "fPDCO", "label", "fPDCO", "cosm"], objects.Select(Class));
@@ -147,6 +152,7 @@ public sealed class ComposerPanelObjectsTests
     public async Task On_request_a_tab_control_has_its_pages_with_their_controls_and_texts()
     {
         if (await ComposeAsync(Controls + TabControl, Window + TabTrailers, tabs: true) is not { } vi) return;
+        AssertCounted(vi.Panel);
         var tab = Assert.Single(vi.Panel.Descendants(), e => Class(e) == "tabControl");
         var pages = tab.Element("pageList")!.Elements().Select(p => p.Element("zPlaneList")!.Elements().Select(Class).ToArray()).ToArray();
         Assert.Equal(2, pages.Length);
