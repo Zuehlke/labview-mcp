@@ -5673,6 +5673,10 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
 - **Terminal names that come from a type's label are written with it** (2026-12-25): an Unbundle whose fields the document calls
   `element` types its input without field names, and the reference terminals of an XML parser node carry the document's name
   (`DOM document out`) where they said `reference` or the name in the part. 5 of NI's examples; only names differed.
+## Give an error cluster no description the original does not have (2026-12-25)
+
+- **An error cluster with no description says `description=""`** (2026-12-25), and the composer then takes off the text its palette
+  part brings (NI's Trivial One Page Web Server.vi). Without the attribute the palette's text stays, as before.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

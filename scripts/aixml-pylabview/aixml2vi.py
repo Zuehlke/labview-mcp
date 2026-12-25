@@ -5360,7 +5360,11 @@ class Composer:
     def _set_description(self, ddo, text, tip=None):
         """A control's or indicator's description (its Context Help text) and TIP STRIP, the text
         of `description=` and `tipStrip=` (our extension, 2026-12-24): lvheap.set_help says where
-        they sit. The parts carry an EMPTY one ([NULL]) from their donors; the texts replace that."""
+        they sit. The parts carry an EMPTY one ([NULL]) from their donors; the texts replace that. A
+        WRITTEN empty description takes the part's off: the error cluster's brings NI's own text
+        (Trivial One Page Web Server.vi has none, 2026-12-25)."""
+        if text == "" and ddo.find("description") is not None:
+            ddo.remove(ddo.find("description"))
         if text or tip:
             lvheap.set_help(ddo, unescape(text or ""), unescape(tip or ""), self.alloc)
 
