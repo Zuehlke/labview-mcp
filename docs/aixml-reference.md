@@ -493,7 +493,7 @@ consistency matters. Widely spaced values leave room to insert elements later.
 | `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; our extensions `visible`, `disabled`, `caption`, `captionVisible`, `tipStrip`, `format`, `look` (§9) and `ctl` |
 | `Indicator` | front-panel output | same, but `inputs` instead of `outputs` |
 | `Constant` | diagram constant | `_name`, `type`, `value`, `outputs` |
-| `FixedConst` | fixed terminal (e.g. loop iteration) | `_name`, `outputs` |
+| `FixedConst` | a built-in constant (`PI`, `TAB`, `EOL`), output `value` | `_name`, `outputs` |
 | `Node` | primitive / palette function | `_name`, `inputs`, `outputs`, `fields`, `element`, `type` |
 | `Call` | subVI call | `target`, `instance`, `adapt`, `inputs`, `outputs` |
 | `Structure` | loop / case / event container | `_name`, `count`, `label`, `selectin`, `maxin`, `maxout` |

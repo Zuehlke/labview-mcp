@@ -47,11 +47,11 @@ internal static class AixmlShorthand
     /// <summary>Elements whose outputs can be derived. Everything else - structures, frames,
     /// indicators, labels - either has no outputs or has them in attributes of its own.</summary>
     private static readonly HashSet<string> Derivable =
-        new(StringComparer.Ordinal) { "Node", "Call", "Control", "Constant", "Tunnel", "Left", "Right" };
+        new(StringComparer.Ordinal) { "Node", "Call", "Control", "Constant", "FixedConst", "Tunnel", "Left", "Right" };
 
     /// <summary>Elements whose only output terminal is <c>value</c>.</summary>
     private static readonly HashSet<string> SingleValue =
-        new(StringComparer.Ordinal) { "Control", "Constant", "Tunnel", "Left", "Right" };
+        new(StringComparer.Ordinal) { "Control", "Constant", "FixedConst", "Tunnel", "Left", "Right" };
 
     /// <summary>Attributes holding ONE net (or an inline expression on one), beside <c>inputs</c>.</summary>
     private static readonly string[] SingleNetAttributes = ["selectin", "cond", "count", "maxin", "timeoutin"];

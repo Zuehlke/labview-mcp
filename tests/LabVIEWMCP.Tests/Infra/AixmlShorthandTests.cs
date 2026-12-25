@@ -101,6 +101,22 @@ public sealed class AixmlShorthandTests
         Assert.Equal(0, result.ParentsAdded);
     }
 
+    /// <summary>An agent's first draft wrote `<FixedConst _name="PI" uid="4204"/>` as it wrote its Constants, and was
+    /// refused with "net '4204.value' has no source" (2026-12-25).</summary>
+    [Fact]
+    public void A_built_in_constant_gets_its_output_like_any_other()
+    {
+        var expanded = AixmlShorthand.Expand("""
+            <VI _name="Probe.vi" description="Pi doubled.">
+              <FixedConst _name="PI" uid="4204"/>
+              <Node _name="Add" inputs="x:4204.value,y:4204.value" uid="4206"/>
+              <Indicator _name="tau" type="double" value="0" uid="4207" inputs="value:4206.x+y"/>
+            </VI>
+            """);
+        Assert.Empty(expanded.NotDerived);
+        Assert.Equal("value:4204.value", (string?)XElement.Parse(expanded.Xml).Element("FixedConst")!.Attribute("outputs"));
+    }
+
     [Fact]
     public void Written_outputs_win_and_a_declared_net_is_never_derived_twice()
     {
