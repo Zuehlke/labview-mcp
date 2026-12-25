@@ -9184,6 +9184,29 @@ class Composer:
         return dict(res, qual=libs + res["qual"], kind="library member", owner=owner,
                     lib_ref=self.resolver.ref(owner, getattr(self, "caller_file", None)))
 
+    def _link_lib_version(self, owner):
+        """The attributes for the version in a link to a member of `owner`, VILinkLibVersion: the library's
+        NI.Lib.Version as four u16, 1.0.0.2 as 1<<48 | 2, and a version of nothing but a major up to 31 as
+        that number (the compact form of the link record); 1 for a VI outside any library. So in all 331
+        member links of 206 VIs LabVIEW saved. With 1 on the polymorphic calls into NI's 14.0.0.0 libraries
+        Equation Explorer.vi loaded broken, its wires on terminals of other types, and with this version
+        alone changed executable (2026-12-25)."""
+        known = self._lib_versions = getattr(self, "_lib_versions", {})
+        if owner and owner not in known:
+            try:
+                root = ET.parse(resolve.materialize(owner) or owner).getroot()
+                text = next((p.text for p in root.iter("Property") if p.get("Name") == "NI.Lib.Version"), None)
+            except (OSError, ET.ParseError):
+                text = None
+            n = ([int(x) & 0xFFFF for x in re.findall(r"\d+", text or "")] + [0, 0, 0, 0])[:4]
+            full = n[0] << 48 | n[1] << 32 | n[2] << 16 | n[3]
+            # a full number up to 31 (0.0.0.14) would be written in the compact form, as another version
+            known[owner] = str(n[0] if 0 < n[0] <= 31 and not any(n[1:]) else full if full > 31 else 1)
+        version = known.get(owner, "1")
+        # the full form holds two more fields of four bytes; left empty, the whole link block is unreadable
+        return dict({"VILinkLibVersion": version},
+                    **({"VILinkFieldB": "00000000", "VILinkFieldC": "00000000"} if int(version) > 31 else {}))
+
     def _class_in_library(self, res):
         """A class member named WITHOUT its library (`Heater.lvclass:Read Setpoint.vi` for a class
         in Heater.lvlib) gets the library in front, read off the class file's own
@@ -11555,7 +11578,8 @@ class Composer:
                                   [(k, "VIPV", "PUPV") for k in self.poly_links.values()]:
             cons = self.types.use(self.types.register(link["pane"]))
             for tag, holder in ((in_vi, lvin), (in_bd, bdhp)):
-                rec = ET.SubElement(holder, tag, dict(attrs, LinkSaveFlag=link.get("save_flag", "0")))
+                rec = ET.SubElement(holder, tag, dict(attrs, LinkSaveFlag=link.get("save_flag", "0"),
+                                                      **self._link_lib_version(link.get("owner"))))
                 qual = ET.SubElement(rec, "LinkSaveQualName")
                 for q in link["qual"]:
                     ET.SubElement(qual, "String").text = q
@@ -11574,7 +11598,7 @@ class Composer:
                         ET.SubElement(rec, "IUseStr")
         for path, link in self.prop_accessors.items():
             # a class property row's accessor: VIVI only, its pane typed (NI's SFTP List Directory.vi)
-            rec = ET.SubElement(lvin, "VIVI", dict(attrs))
+            rec = ET.SubElement(lvin, "VIVI", dict(attrs, **self._link_lib_version(link.get("owner"))))
             qual = ET.SubElement(rec, "LinkSaveQualName")
             for q in link["qual"]:
                 ET.SubElement(qual, "String").text = q

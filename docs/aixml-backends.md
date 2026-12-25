@@ -5146,6 +5146,17 @@ The reader's own export of an unedited NI example did not compose again until th
   records); absent is the first one. Where the polymorphic VI is not found, the instance is still called directly and
   the report says so. The selector ring LabVIEW can show under the node (`instanceSelector`) is not carried.
 
+## Name the library's version in a link to its member (2026-12-24)
+
+- **A link to a library member names the library's version** (`VILinkLibVersion` in `VIVI`, `IUVI`, `VIPV`, `PUPV`): its
+  `NI.Lib.Version` as four u16, major highest, and a bare major up to 31 as that number. The composer wrote 1 (1.0.0.0)
+  for every one. Copies of `Equation Explorer.vi` and `N channel Pulse and Transition Measurements.vi`, whose polymorphic
+  calls go into libraries of version 14.0.0.0, were broken with "two terminals of different types" - as if LabVIEW chose
+  the instance anew, which is inferred; why other calls with the same wrong number loaded is not known. With this number alone changed both are executable; clearing the
+  "wired" flag of unwired inputs, the order of the links and a fixed instance changed nothing (2026-12-25). Checked on
+  the 331 `VIVI`/`VIPV` links to members in 206 VIs LabVIEW saved: all equal the library's version. Two fields of
+  the record are written only in the full form (any other version) and are zeros there.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
