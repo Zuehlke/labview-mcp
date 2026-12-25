@@ -15042,6 +15042,11 @@ class Composer:
                     if x not in seen:
                         seen.add(x)
                         todo.append(x)
+        # ... or straight to its dynamic terminal, as an export names it (`<?lvmcp dynreg?>`)
+        for uid, n in getattr(self, "dyn_given", {}).items():
+            st = self._by_uid.get(uid)
+            if n in seen and st is not None and st not in found:
+                found.append(st)
         return found
 
     @classmethod
@@ -15245,6 +15250,11 @@ class Composer:
             if len(srcs) != len(src_keys):
                 raise Unsupported("Register For Events %s: an unwired event source on a new registration" % uid)
             ctl = []
+            out_net = next((n for k, n in pairs(el.get("outputs")) if k == "event registration refnum" and n), None)
+            named = {m.group(1) for st in (self._structures_fed_by(out_net) if out_net else []) for f in st
+                     if isinstance(f.tag, str) and f.tag == "CaseFrame"
+                     for m in (re.fullmatch(r"<(.*)>\s*:\s*User Event", unescape(x).strip())
+                               for x in event_items(unescape(f.get("selector") or ""))) if m}
             for pos, (k, n) in enumerate(srcs, 1):
                 u = self.net_type.get(n)
                 if u is not None and u.get("Type") == "Refnum" and u.get("RefType") == "UserEvent" and fields(u):
@@ -15252,6 +15262,12 @@ class Composer:
                     # sits on the type inside. DQMH's Main.vi registers the fields of its request cluster one
                     # by one, and was refused for it (2026-12-24)
                     nm = self._unbundled_label(n) or typedef_inner(fields(u)[0]).get("Label") or ""
+                    if nm not in named:
+                        # ... and one a SUBVI hands out carries that terminal's name, not its payload's
+                        # (a logger in the shipping examples: `Logging Event`, payload LogRecord, 2026-12-25) - taken
+                        # where the Event Structure it reaches names it so
+                        src = self._source_label(self._source_net(n))
+                        nm = src if src in named else nm
                     uev = copy.deepcopy(u)
                     uev.set("Label", nm)
                     entries.append((k, n, uev, ("0x0001", "0x0000", "0x03E8"), "0", nm))

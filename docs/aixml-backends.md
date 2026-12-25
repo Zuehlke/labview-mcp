@@ -5489,6 +5489,10 @@ The reader's own export of an unedited NI example did not compose again, or lost
 ## Turn a cluster of numbers into a cluster of strings (2026-12-24)
 
 - **A number-to-string node on a cluster** answers a cluster of strings.
+## Register a user event under the name its Event Structure uses (2026-12-24)
+
+- **A user event a SubVI hands out** is registered under that terminal's name where the Event Structure names it so
+  (`Logging Event`, whose payload is called LogRecord), also when the registration goes straight to the dynamic terminal.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
