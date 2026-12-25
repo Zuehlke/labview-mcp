@@ -4319,7 +4319,9 @@ The reader writes them after `</VI>` and the pylabview composer builds them agai
   `bold`, `size:<n>`, `font:<name>`, `color:<8 hex digits>`; `kind:` and `weight:` are font numbers carried as they
   are. A line break is `\0A` in `text`, `\\n` in `segments`. `bounds` is top, left, bottom, right: the box does not
   grow with a longer text. `record` and `colours` appear only where they are not the usual ones.
-- **`panelshape`**: a line or box, `image` LabVIEW's own drawing by its negative number.
+- **`panelshape`**: a line or box, `image` LabVIEW's own drawing by its negative number. A LINE (-233, -235, -501
+  to -504) also has `line="<header>:<y>,<x>,<y>,<x>"`, its ends from the box's top left; LabVIEW keeps them in a
+  `PICC` section of 12 bytes. Without it the VI is broken, so the composer refuses such a shape.
 - `z` is the place from the front among all of these. A key without `="..."`, a style word or a place that cannot
   be read refuses the document.
 - Coordinates are the panel's as SHOWN: the pane's own corner and scroll position are added. NI's panes start at
@@ -4337,8 +4339,10 @@ Manipulate a Tab Control.vi). The parts had lost one of the two pictures of the 
 corrected; whether that was the cause is not known, because nothing has been loaded since. Until a copy loads, the
 tab control comes back as its enum, as before.
 
-**Checked from the files only:** copies read back give the same trailers. No composed panel with a free text has
-been opened in LabVIEW yet.
+**Two ways to a broken VI, both found by loading** (LabVIEW 2026, copies beside their originals): a line without its
+`PICC` section (Weather Simulator.vi), and a text whose first run is in the plain style written as an empty leaf -
+LabVIEW writes `ScopeInfo="0"` on every one of the 105 in NI's examples (Intensity Graph and Chart Data Types.vi).
+Since the fix 40 copies of NI's examples with free texts, lines or boxes load executable, as their originals do.
 
 **Not carried and not named:** a control's SIZE (it has its part's, so 8 of 49 copies had an overlap the
 original had not) and the place of its label beside its body.

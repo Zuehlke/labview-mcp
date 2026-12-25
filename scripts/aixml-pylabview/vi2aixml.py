@@ -1632,6 +1632,7 @@ class Reader:
 
     def __init__(self, main_xml, vi_path=None):
         self.b = lvheap.Bundle(main_xml, collections=True)
+        self.line_pictures = panel_objects.line_pictures(self.b)
         # the VI's own file: a callee linked RELATIVE to it is found from here, to name a call's
         # terminals its link carries no labels for
         self.vi_path = vi_path
@@ -5543,7 +5544,7 @@ def main(argv):
     panel = panel_objects.Panel(reader.b.fp)
     names = {it.el.get("uid"): label_text(it.el) for it in panel.items if it.kind in ("control", "tab")}
     lines, carried = panel_objects.trailers(
-        panel, reader.b.main, {e.get("uid") for e in root.iter() if e.tag in ("Control", "Indicator")},
+        panel, reader.b.main, reader.line_pictures, {e.get("uid") for e in root.iter() if e.tag in ("Control", "Indicator")},
         list(reader.subpanels()), {k.split("@")[1].split("/")[0] for k in aixml2vi.Parts(lvheap.own_parts()).keys(
             "fpdco__%s@" % panel_objects.TAB_CLASS)})
     text += "".join("\n" + line for line in lines)

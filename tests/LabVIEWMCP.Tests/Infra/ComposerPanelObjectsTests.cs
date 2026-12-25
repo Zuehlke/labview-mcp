@@ -94,6 +94,39 @@ public sealed class ComposerPanelObjectsTests
     }
 
     [Fact]
+    public async Task A_text_that_begins_in_the_plain_style_has_a_scope_as_its_first_run()
+    {
+        // written as a leaf, the empty first run made the VI broken: Intensity Graph and Chart Data Types.vi, LabVIEW 2026
+        if (await ComposeAsync(Controls, Window + """
+            <?lvmcp paneltext z="0" bounds="10,20,60,400" segments="[[&quot;The &quot;, &quot;&quot;], [&quot;Graph&quot;, &quot;bold&quot;]]"?>
+            """) is not { } vi) return;
+        var run = OnPanel(vi.Panel).Single(o => Class(o) == "label").Descendants().First(e => Class(e) == "fontRun");
+        Assert.False(run.HasElements);
+        Assert.Equal("0", run.Attribute("ScopeInfo")?.Value);
+    }
+
+    [Fact]
+    public async Task A_line_keeps_its_ends()
+    {
+        // without the picture that holds them the VI was broken: Weather Simulator.vi, LabVIEW 2026
+        const string line = """
+            bounds="80,10,83,311" image="-503" flags="1" colours="00B3B3B3,00B3B3B3" line="00021002:1,0,1,300"
+            """;
+        if (await ComposeAsync(Controls, Window + $"<?lvmcp panelshape z=\"0\" {line}?>") is not { } vi) return;
+        Assert.Single(OnPanel(vi.Panel), o => Class(o) == "cosm" && o.Element("image")!.Element("ImageInternalsResID") is not null);
+        Assert.Contains(line, vi.Read);
+    }
+
+    [Fact]
+    public async Task A_line_without_its_ends_is_refused()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => ComposeAsync(Controls, Window +
+            """<?lvmcp panelshape z="0" bounds="80,10,83,311" image="-503" flags="1"?>"""));
+        Assert.Contains("needs line=", refused.Message);
+    }
+
+    [Fact]
     public async Task A_document_without_the_trailers_is_composed_as_before()
     {
         if (await ComposeAsync(Controls, "") is not { } vi) return;

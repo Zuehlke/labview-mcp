@@ -14,6 +14,7 @@ of a scale, a cluster's document) stays absolute there too.
 """
 import os
 import re
+import struct
 
 import lvheap
 
@@ -238,7 +239,32 @@ def style_of(fonts, lead, run):
     return " ".join(out + (["color:" + color] if color else []))
 
 
-def trailers(panel, main, uids, subpanels, looks):
+def line_pictures(bundle):
+    """{index: 12 bytes} of the LINES a front panel draws, read while the extracted bundle is still there. 254
+    lines in 45 of NI's examples; one composed without its section makes the VI broken (Weather Simulator.vi,
+    2026-12-25)."""
+    out = {}
+    for s in bundle.main.findall("PICC/Section"):
+        if s.get("File"):
+            with open(os.path.join(bundle.dir, s.get("File")), "rb") as f:
+                out[s.get("Index")] = f.read()
+    return {n: raw for n, raw in out.items() if len(raw) == 12}
+
+
+def into_box(ends, height, width):
+    """A line's ends (y, x, y, x) from its box's top left. LabVIEW leaves them behind when the object is moved on a
+    page or in a group (the length still fits the box): then they go into the box, at the margins the others have
+    (0 or 1 px before and 1 or 2 behind, 3 and 6 beside an arrow head)."""
+    out = list(ends)
+    for k, size in ((0, height), (1, width)):
+        low, high = sorted((ends[k], ends[k + 2]))
+        if low < 0 or high > size:
+            d = max(size - (high - low), 0) // 3 - low
+            out[k], out[k + 2] = ends[k] + d, ends[k + 2] + d
+    return out
+
+
+def trailers(panel, main, pictures, uids, subpanels, looks):
     """(the lines after </VI>, the items they carry). `uids`: the ddo uids the export has an element for;
     `subpanels`: the uids of its sub panels in trailer order; `looks`: the tab control looks with a part."""
     import json
@@ -247,6 +273,7 @@ def trailers(panel, main, uids, subpanels, looks):
     fonts = [f for f in sec if f.tag == "Font"] if sec is not None else []
     lead = int(sec.get("Prop3") or 0) if sec is not None else 0
     tabs = set()
+    tab_at = {it.el.get("uid"): it.at for it in panel.items if it.kind == "tab"}
     for it in panel.items:
         if it.kind != "tab" or it.page is not None or it.el.get("uid") not in uids:
             continue
@@ -312,11 +339,20 @@ def trailers(panel, main, uids, subpanels, looks):
             elif it.kind == "shape" and it.el.get("class") == "cosm" \
                     and int(it.el.findtext("image/ImageResID") or 1) < 0:
                 # LabVIEW's own drawing, by its number; an embedded picture stays a note
+                line = pictures.get(it.el.findtext("image/ImageInternalsResID"))
+                if line is None and it.el.find("image/ImageInternalsResID") is not None:
+                    z = before - 1
+                    continue
+                if line:
+                    oy, ox = tab_at.get(page[0], (0, 0)) if page else (0, 0)
+                    oy, ox = oy + it.at[0], ox + it.at[1]
+                    ends = [v - (ox if i % 2 else oy) for i, v in enumerate(struct.unpack(">4h", line[4:]))]
+                    line = ' line="%s:%s"' % (line[:4].hex(), numbers(into_box(ends, b - t, r - l)))
                 fill = "%s,%s" % (it.el.findtext("fgColor") or "", it.el.findtext("bgColor") or "")
-                lines.append('<?lvmcp panelshape%s z="%d" bounds="%s" image="%s" flags="%s"%s%s?>' % (
+                lines.append('<?lvmcp panelshape%s z="%d" bounds="%s" image="%s" flags="%s"%s%s%s?>' % (
                     where_, z, box, it.el.findtext("image/ImageResID"), it.el.findtext("objFlags") or "0",
                     ' grow="%s"' % it.el.findtext("howGrow") if it.el.findtext("howGrow") else "",
-                    ' colours="%s"' % fill if fill != "," else ""))
+                    ' colours="%s"' % fill if fill != "," else "", line or ""))
                 carried.add(it)
             elif it.kind in ("control", "tab") and it.el.get("uid") in uids:
                 dy, dx = body_offset(it.el)
@@ -462,12 +498,23 @@ def text_label(c, a):
             color = next((x[6:] for x in style.split() if x.startswith("color:")), None)
             if color:
                 sub(run, "fontcolor", color)
+            if not len(run):
+                run.set("ScopeInfo", "0")       # an empty one is a scope all the same (NI's 105 of 105), not a leaf
             at += len(lvheap.value_bytes(t))
     return lab
 
 
 def unesc(s):
     return re.sub(r"\\(\\|[0-9A-Fa-f]{2})", lambda m: "\\" if m.group(1) == "\\" else chr(int(m.group(1), 16)), s)
+
+
+def shift(picc, dy, dx):
+    raw = bytes.fromhex(picc)
+    ends = struct.unpack(">4h", raw[4:])
+    return (raw[:4] + struct.pack(">4h", *(v + (dx if i % 2 else dy) for i, v in enumerate(ends)))).hex().upper()
+
+
+LINES = ("-233", "-235", "-501", "-502", "-503", "-504")
 
 
 def shape(c, a):
@@ -479,7 +526,20 @@ def shape(c, a):
     if a.get("grow"):
         sub(e, "howGrow", a["grow"])
     sub(e, "bounds", lvheap.fmt_bounds(ints(a.get("bounds"), 4, "bounds")))
-    sub(sub(e, "image", **{"class": "Image"}), "ImageResID", a["image"])
+    img = sub(e, "image", **{"class": "Image"})
+    sub(img, "ImageResID", a["image"])
+    if a.get("line"):
+        m = re.fullmatch(r"([0-9A-Fa-f]{8}):(.*)", a["line"])
+        if not m:
+            raise ValueError("line=%r is not \"<8 hex digits>:<y>,<x>,<y>,<x>\"" % a["line"])
+        t, l = bounds(e)[:2]
+        ends = [v + (l if i % 2 else t) for i, v in enumerate(ints(m.group(2), 4, "line"))]
+        c.piccs = getattr(c, "piccs", None) or {}
+        n = max([1] + list(c.piccs)) + 1
+        c.piccs[n] = (bytes.fromhex(m.group(1)) + struct.pack(">4h", *ends)).hex().upper()
+        sub(img, "ImageInternalsResID", str(n))
+    elif a["image"] in LINES:
+        raise ValueError("image=%s is a line and needs line=\"<header>:<y>,<x>,<y>,<x>\"" % a["image"])
     for tag, v in zip(("fgColor", "bgColor"), a.get("colours", "").split(",")):
         if v:
             sub(e, tag, v)
@@ -626,6 +686,9 @@ def arrange(c, given, move):
             e = make(c, a)
             t, l, b, r = bounds(e)
             e.find("bounds").text = lvheap.fmt_bounds((t + at[0], l + at[1], b + at[0], r + at[1]))
+            n = e.findtext("image/ImageInternalsResID")
+            if page is not None and n:              # a line's ends are the panel's, on a page too
+                c.piccs[int(n)] = shift(c.piccs[int(n)], at[0] - corner[0], at[1] - corner[1])
             order.setdefault(page, [])
             drawn.append((page, int(a.get("z") or 0), e))
     for page, z, e in sorted(drawn, key=lambda d: d[1]):
@@ -670,3 +733,12 @@ def to_pages(c):
         if boxes:
             page.find("bounds").text = lvheap.fmt_bounds((min(b[0] for b in boxes), min(b[1] for b in boxes),
                                                           max(b[2] for b in boxes), max(b[3] for b in boxes)))
+    # the pictures are numbered in HEAP ORDER (renumber_piccs says what happened otherwise), which has just changed
+    piccs = getattr(c, "piccs", None)
+    if piccs and getattr(c, "on_page", None):
+        refs = [e for heap in (c.fp, c.bd) for e in heap.iter("ImageInternalsResID") if (e.text or "").strip().isdigit()
+                and int(e.text) in piccs]
+        fresh = {n: piccs[int(e.text)] for n, e in enumerate(refs, start=2)}
+        for n, e in enumerate(refs, start=2):
+            e.text = str(n)
+        c.piccs = fresh
