@@ -304,4 +304,31 @@ public sealed class ComposerSilentLossTests
         Assert.Equal("000100000001000AFFFF", Convert.ToHexString(await File.ReadAllBytesAsync(
             Directory.GetFiles(bundle, "*_VIMS.bin").Single())));
     }
+
+    /// <summary>What the reader writes for one of NI's shipping examples; null without the interpreter or the example.</summary>
+    private static async Task<string?> ReadExampleAsync(string relative)
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup || ShippingExamples.Find(relative) is not { } vi) return null;
+        using var tree = new TempTree("lvmcp-reader-");
+        var back = tree.PathOf("back.xml");
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"), [vi, back], 300, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        return await File.ReadAllTextAsync(back);
+    }
+
+    [Fact]
+    public async Task A_typedef_in_an_llb_folder_is_named()
+    {
+        // composed again and loaded in LabVIEW 2026: 87 examples with such a typedef, every one executable
+        if (await ReadExampleAsync(@"control\fuzzy\Car Parking\subVIs\fuzzyex Animate Moving Car.vi") is not { } read) return;
+        Assert.Matches("ctl=\"[^\"]*picture.llb.5Cimagedata.ctl\"", read);
+    }
+
+    [Fact]
+    public async Task A_typedef_the_export_cannot_name_is_reported_with_the_reason()
+    {
+        if (await ReadExampleAsync(@"Synchronization\Queue\Queue Stack Maze Solver.vi") is not { } read) return;
+        Assert.Matches("typedef not carried: Constant '[^']+' is an instance of [^>]*Square Meaning.ctl, and shares its label with another constant", read);
+        Assert.Matches("typedef not carried: Constant uid [0-9]+ is an instance of [^>]*Position.ctl, and has no label", read);
+    }
 }

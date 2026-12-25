@@ -5417,6 +5417,15 @@ The reader's own export of an unedited NI example did not compose again, or lost
   `ctl=`, which would name its element's typedef; the export ends with `<!-- vi2aixml: typedef not carried: ... -->`. A
   typedef inside an `.llb` is still dropped.
 
+## Name a typedef inside an .llb, and every binding an export cannot carry (2026-12-24)
+
+- **A typedef inside an `.llb` is named with `ctl=`**, and every binding of an exported control or constant that cannot be is
+  a line `typedef not carried: ... ` after `</VI>`, with the reason. LabVIEW 2026 ships its `.llb`s as FOLDERS, so the files are
+  there: 171 links in 124 of the 1607 examples were dropped without a word. 92 VIs name one, 87 of them compose, and all 87
+  load executable with the original's default values. The other lines: a constant sharing its label with another
+  (`lvai_generate_vi` finds a constant by its label), one with no label, an array typedef, a typedef inside a plain
+  cluster, a file that is not there, inside an `.llb` container FILE (none in the examples) or not named `.ctl`.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
