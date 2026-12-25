@@ -3735,6 +3735,22 @@ class Diagram:
 _CLASS_DATA = {}
 
 
+def class_objects(root):
+    """The udClassDDOs under a control or constant in the order of the TYPE: a cluster's fields by its
+    ddoList. Its zPlaneList, the document's order, runs newest first, and a cluster of two classes
+    had each object linked to the OTHER one's class - "Wire: Class conflict" on an Unbundle of a
+    class whose private data holds two (2026-12-25)."""
+    if root.get("class") == "udClassDDO":
+        return [root]
+    order = root.find("ddoList")
+    kids = list(root)
+    if order is not None and len(order):
+        by_uid = {e.get("uid"): e for e in root.iter() if e.get("class") and e.get("uid")}
+        if all(r.get("uid") in by_uid for r in order):
+            kids = [by_uid[r.get("uid")] for r in order]
+    return [o for k in kids for o in class_objects(k)]
+
+
 def class_private_data(tree, search_dirs, resolver=None):
     """A CLASS wire's private data cluster, for a Bundle/Unbundle By Name on it inside a class
     member; any other type as it is. The class is the refnum's qualified name, its file found as
@@ -5349,7 +5365,7 @@ class Composer:
             # udClassDDO objects, DDPI naming the control (NI's Light Color Read.vi)
             self.class_fp = getattr(self, "class_fp", [])
             self.class_fp.append((fpdco, list(_CLASS_CTX["names"])))
-            for obj, qual in zip([e for e in fpdco.iter() if e.get("class") == "udClassDDO"], _CLASS_CTX["names"]):
+            for obj, qual in zip(class_objects(fpdco), _CLASS_CTX["names"]):
                 if qual == "LabVIEW Object":
                     set_flag(obj, ROOT_CLASS_FLAG)
         if any(_XCTL_CTX["items"]):
@@ -5868,7 +5884,7 @@ class Composer:
         type order, DDPI naming the constant's own data object. Only a SCALAR class constant
         was linked (add_class_const), and the array "refers to a missing LabVIEW class",
         2026-10-23."""
-        objs = [e for e in term.iter() if e.get("class") == "udClassDDO"]
+        objs = class_objects(term)
         for obj, qual in zip(objs, names):
             if qual == "LabVIEW Object":        # built in: no link record, only its flag
                 set_flag(obj, ROOT_CLASS_FLAG)
@@ -13214,7 +13230,7 @@ class Composer:
             # every udClassDDO under the control, whatever its tag - an ARRAY's element object is
             # not an SL__arrayElement, so an array of classes got no FPPI and "refers to a
             # missing LabVIEW class" (NI's Math Plot examples, 2026-10-22)
-            objs = [e for e in fpdco.iter() if e.get("class") == "udClassDDO"]
+            objs = class_objects(fpdco)
             for obj, qual in zip(objs, names):
                 if qual.lower() == "labview object":
                     # the root class has no .lvclass, and LabVIEW's file no link to one (the Actor

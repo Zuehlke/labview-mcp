@@ -5243,6 +5243,13 @@ The reader's own export of an unedited NI example did not compose again, or lost
 - **An array or cluster constant holding `LabVIEW Object`** looked for a `LabVIEW Object.lvclass` and was refused; the
   root class needs no link record there either.
 
+## A cluster of two classes (fixed 2026-12-25)
+
+A control, indicator or constant whose cluster holds objects of DIFFERENT classes had each object linked
+to the other one's class: the link names a panel object, and the objects were taken in z-order, which
+runs newest first, not in the cluster's (`ddoList`). The VI loaded with `Wire: Class conflict` on the
+Unbundle behind it. Found by a class whose private data holds two objects.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
