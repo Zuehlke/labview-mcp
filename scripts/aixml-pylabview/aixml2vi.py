@@ -7492,6 +7492,13 @@ class Composer:
             ET.SubElement(a, "Dimension", {"Flags": "0x00FF", "FixedSize": "0xFFFFFF"})
             ET.SubElement(a, "TypeDesc", {"Type": "String", "Prop1": "0xFFFFFFFF", "Format": "inline"})
             new_types[idx_of[id(by_name["text"])]] = a
+        if name == "TDMS List Contents" and dict(ins).get("group name"):
+            # with a group named, that ONE group's channels: `group names` is the string passed through and
+            # `group/channel names` 1D - the part's 2D array refused an Index Array behind it (2026-12-25)
+            for out, dims in (("group names", 0), ("group/channel names", 1)):
+                if out in by_name:
+                    s = ET.Element("TypeDesc", {"Type": "String", "Prop1": "0xFFFFFFFF", "Format": "inline"})
+                    new_types[idx_of[id(by_name[out])]] = array_type(s, 1) if dims else s
         if name == "Array To Cluster":
             # NI's converter takes the terminal names in any case (`array`/`cluster` in its
             # exports), so the lookup does too

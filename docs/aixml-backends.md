@@ -5511,6 +5511,10 @@ The reader's own export of an unedited NI example did not compose again, or lost
 ## Allow a quote in a combo box item (2026-12-24)
 
 - **A combo box item may hold a quote**: the refusal was a precaution, the item comes back whole.
+## Type TDMS List Contents by its group name input (2026-12-24)
+
+- **TDMS List Contents with `group name` wired** answers a 1D array of channel names and a string; it was typed as the 2D
+  array of the unwired node, and an Index Array behind it refused.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
