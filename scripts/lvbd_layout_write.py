@@ -159,6 +159,10 @@ class Writer:
         nw, nh = w, h
         if structure and o.get("n"):
             nw, nh = w + o["n"][2] - o["o"][2], h + o["n"][3] - o["o"][3]
+        elif o.get("fit") and o.get("n"):
+            # a comment the plan counts as fitted to its text gets that box: left as wide as it was
+            # (the composer's is an estimate), it reached 13 px over a class constant (2026-12-25)
+            nw, nh = o["n"][2], o["n"][3]
         left, top = new_abs[0] - new_o[0], new_abs[1] - new_o[1]
         new = [top, left, top + nh, left + nw]
         if new != r:

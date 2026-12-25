@@ -414,6 +414,10 @@ bound to that `.ctl` already, and every other dot says `conversion` instead. The
 double until that day.
 The file route treats a diagram with no call as LabVIEW's does: `ok`, not `clean`.
 
+**A child object on a parent class's input is no finding** (2026-12-25). LabVIEW saves the ordinary dot there when the
+terminal is static, none when it is dynamic. The file route reports it as `intoParentClass`, counts it under
+`coercedIntoParentClass` and keeps `clean` true; it was counted as coerced, with typedef repairs offered, until then.
+
 ## 5. Repairing them — `lvai_bind_typedef_constants`
 
 Two VI Server operations, and the obvious one is not the fix.

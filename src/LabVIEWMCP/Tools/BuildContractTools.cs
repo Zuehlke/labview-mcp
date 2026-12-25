@@ -72,7 +72,8 @@ internal sealed class BuildContractTools
 
         return mode switch
         {
-            "plan" => Plan(doc, contractPath, callSkeletonsFor, forBuilder, contractText),
+            "plan" => Plan(doc, contractPath, callSkeletonsFor, forBuilder, contractText,
+                           await ReadUndescribedAsync(doc, callSkeletonsFor, forBuilder, timeoutSeconds, ct)),
             "verify" => await VerifyAsync(doc, contractPath, vis, timeoutSeconds, ct),
             "callees" => await CalleesAsync(doc, contractPath, forBuilder, timeoutSeconds, ct),
             _ => Json.Error("badArguments", $"mode \"{mode}\" is not plan, verify or callees.", new { mode }),
@@ -93,8 +94,58 @@ internal sealed class BuildContractTools
         "prompt is a file in the build folder (prompts\\<builder>.md: contract path, builder name) that the " +
         "spawn only names.";
 
+    /// <summary>
+    /// The panes of the VIs a skeleton is asked for whose entry names NO terminals - an accessor, listed as
+    /// `existing` - read from their files. Until 2026-12-25 their skeleton was a call with no terminal at all.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<int, ViTerminals.Result>> ReadUndescribedAsync(
+        BuildContract.Document doc, string? callSkeletonsFor, string? forBuilder, int timeoutSeconds, CancellationToken ct)
+    {
+        var builder = forBuilder?.Trim() ?? "";
+        var byQualified = BuildContract.QualifiedIndex(doc);
+        var wanted = Lines(callSkeletonsFor)
+            .Concat(doc.Vis.Where(v => builder.Length > 0 && string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase))
+                           .SelectMany(v => v.Calls))
+            .Select(n => BuildContract.Resolve(doc, byQualified, n)).Where(h => h is { Count: 1 }).Select(h => h![0])
+            .Concat(builder.Length > 0 ? BuildContract.SubjectsOf(doc, builder) : [])
+            .Where(v => Undescribed(v) && File.Exists(v.FullPath)).DistinctBy(v => v.Index).ToList();
+        var read = new System.Collections.Concurrent.ConcurrentDictionary<int, ViTerminals.Result>();
+        await Parallel.ForEachAsync(wanted, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (vi, token) =>
+        {
+            try
+            {
+                if ((await InspectTools.ReadTerminalsAsync(vi.FullPath, false, timeoutSeconds, token)).Parsed is { } parsed)
+                    read[vi.Index] = parsed with { ViName = vi.BuildName };
+            }
+            catch (Exception e) when (e is IOException or TimeoutException or InvalidOperationException) { }
+        });
+        return read;
+    }
+
+    private static bool Undescribed(BuildContract.Vi vi) => vi.Kind != BuildContract.KindNew && !vi.Terminals.Any();
+
+    /// <summary>A VI's `call` skeleton: from the contract, else from its file, else why there is none.</summary>
+    internal static JsonNode Skeleton(BuildContract.Vi vi, IReadOnlyDictionary<int, ViTerminals.Result>? read) =>
+        !Undescribed(vi) ? ViTerminals.SkeletonJson(ToResult(vi))
+        : read is not null && read.TryGetValue(vi.Index, out var pane) ? ViTerminals.SkeletonJson(pane)
+        : JsonValue.Create($"the contract names no terminals for it and its file could not be read ({vi.FullPath}): " +
+                           "ask again once it exists")!;
+
+    /// <summary>The class file of a contract member and the classes above it, read from the files once per instance.</summary>
+    internal static Func<BuildContract.Vi, (string? File, IReadOnlyList<string> Above)> ClassesOf()
+    {
+        var classes = new Dictionary<int, (string? File, IReadOnlyList<string> Above)>();
+        return vi =>
+        {
+            if (classes.TryGetValue(vi.Index, out var known)) return known;
+            var file = ClassMemberListing.FindClass(vi.FullPath, vi.Owner!.Split(':')[^1]);
+            return classes[vi.Index] = (file, file is null ? [] : ClassLineage.Above(file));
+        };
+    }
+
     internal static string Plan(BuildContract.Document doc, string contractPath, string? callSkeletonsFor,
-                                string? forBuilder = null, string? contractText = null)
+                                string? forBuilder = null, string? contractText = null,
+                                IReadOnlyDictionary<int, ViTerminals.Result>? panes = null)
     {
         var station = StationPaneDefault.ForNewViHere();
         var result = BuildContract.Plan(doc, station.Pattern, InstallationNamesake);
@@ -126,7 +177,7 @@ internal sealed class BuildContractTools
             {
                 var hit = BuildContract.Resolve(doc, byQualified, name);
                 skeletons[name] = hit is { Count: 1 }
-                    ? ViTerminals.SkeletonJson(ToResult(hit[0]))
+                    ? Skeleton(hit[0], panes)
                     : hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(name);
             }
             answer["callSkeletons"] = skeletons;
@@ -134,7 +185,7 @@ internal sealed class BuildContractTools
 
         if (!string.IsNullOrWhiteSpace(forBuilder))
         {
-            if (BuildContractSlice.For(doc, contractText ?? "", forBuilder.Trim(), result.Waves) is not { } slice)
+            if (BuildContractSlice.For(doc, contractText ?? "", forBuilder.Trim(), result.Waves, panes) is not { } slice)
                 return NoSuchBuilder(doc, contractPath, forBuilder.Trim());
             // the whole application's waves and other builders' warnings are what the slice spares
             answer.Remove("waves");
@@ -146,7 +197,8 @@ internal sealed class BuildContractTools
             answer["slice"] = slice.Json;
             answer["note"] = (slice.Json["tests"] is null ? "" :
                                   "`slice.tests` holds the VIs you TEST, as the contract promises them; " +
-                                  "mode=callees with your name waits until they are real. ") +
+                                  "mode=callees with your name waits until they are real. " +
+                                  (slice.Json["testedUse"] is null ? "" : "`slice.testedUse` says what the VIs they call are for. ")) +
                              "`slice` is your whole part of the contract - build from it and do not read the " +
                              "contract file. `callSkeletons` holds, for every VI yours call, a ready <Call> " +
                              "(`call`, no `outputs` - the server writes them) and its `outputTerminals`, " +
@@ -580,15 +632,8 @@ internal sealed class BuildContractTools
         {
             open = [];
             // asked again on every look: a class made meanwhile says which methods are overrides
-            var classes = new Dictionary<int, (string? File, IReadOnlyList<string> Above)>();
             var reachedAs = new Dictionary<int, string>();
-            callees = BuildContract.CalleesOf(doc, builder, ClassOf, reachedAs);
-            (string? File, IReadOnlyList<string> Above) ClassOf(BuildContract.Vi vi)
-            {
-                if (classes.TryGetValue(vi.Index, out var known)) return known;
-                var file = ClassMemberListing.FindClass(vi.FullPath, vi.Owner!.Split(':')[^1]);
-                return classes[vi.Index] = (file, file is null ? [] : ClassLineage.Above(file));
-            }
+            callees = BuildContract.CalleesOf(doc, builder, ClassesOf(), reachedAs);
             void Open(BuildContract.Vi vi, JsonObject entry)
             {
                 if (reachedAs.TryGetValue(vi.Index, out var why)) entry["reachedAs"] = why;

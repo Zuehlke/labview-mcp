@@ -223,6 +223,8 @@ internal static class PyLabview
             Path.Combine(setup.ComposerDirectory, NetGuardScript) is var guard && File.Exists(guard))
         {
             info.ArgumentList.Add(guard);
+            // netguard.py writes both as UTF-8; the default here is the console's code page
+            info.StandardOutputEncoding = info.StandardErrorEncoding = new UTF8Encoding(false);
             info.Environment[NetGuardVariable] = string.Join('|', NetworkPaths.Trusted());
         }
         info.ArgumentList.Add(script);

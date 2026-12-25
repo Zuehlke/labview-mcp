@@ -1078,8 +1078,9 @@ internal static class LvClass
             // so the kind comes from the extension, not from the attribute.
             if ((string?)item.Attribute("Type") != "VI") continue;
 
-            var scope = Property(item, "NI.ClassItem.MethodScope") ??
-                        Property(item, "NI.LibItem.Scope");
+            // NI.LibItem.Scope is the one LabVIEW enforces (docs/lvclass-creation.md 10l)
+            var scope = Property(item, "NI.LibItem.Scope") ??
+                        Property(item, "NI.ClassItem.MethodScope");
 
             var isStatic = Property(item, "NI.ClassItem.IsStaticMethod");
 
@@ -1093,7 +1094,7 @@ internal static class LvClass
                     "1" => "public",
                     "2" => "private",
                     "3" => "protected",
-                    "4" => "not public (flavour unverified)",
+                    "4" => "community",
                     null => "public (no scope recorded)",
                     _ => $"unknown ({scope})",
                 },

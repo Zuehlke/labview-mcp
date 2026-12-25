@@ -172,6 +172,14 @@ internal static class OverrideFileRoute
         ["window", "linkcheck", "calllink", "dynout", "subvi", "subpanel", "pane", "booleans", "dynamic", "paneflags", "exec", "classes"];
 
     /// <summary>
+    /// The parent's description, unless the parent is still a contract STUB: its text says "stub", and a
+    /// stub is recognised by it, so the override was taken for one too (2026-12-25).
+    /// </summary>
+    internal static string DescriptionOf(string parent, IReadOnlyList<string> parentChain, string fileName) =>
+        parent.TrimStart().StartsWith(BuildContract.StubDescriptionPrefix, StringComparison.Ordinal)
+            ? Escape($"Override of {string.Join(":", parentChain.Append(fileName))}.") : parent;
+
+    /// <summary>
     /// The override's AIXML from the parent's <paramref name="export"/>. Refuses a parent whose panel
     /// carries something only a trailer names that this does not hand on.
     /// </summary>
@@ -200,7 +208,7 @@ internal static class OverrideFileRoute
             throw new Refused("parentMethodIsStatic", "the parent method has no dynamic dispatch input on its connector pane");
 
         var vi = new XElement("VI", new XAttribute("_name", string.Join("\\3A", chain.Append(fileName).Select(Escape))),
-                              new XAttribute("description", (string?)root.Attribute("description") ?? ""));
+                              new XAttribute("description", DescriptionOf((string?)root.Attribute("description") ?? "", parentChain, fileName)));
         // `Dev in` of Dev.lvclass is `Mid in` in Mid.lvclass, whatever its case - LabVIEW's own renaming
         var rename = new Regex($@"(?<!\w){Regex.Escape(Escape(parent))}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         List<string> inputs = [], outputs = [];

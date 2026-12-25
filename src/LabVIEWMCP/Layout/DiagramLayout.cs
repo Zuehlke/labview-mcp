@@ -507,9 +507,12 @@ internal static class DiagramLayout
         // TOP LEVEL ONLY: inside a frame a band moved DQMH Main's frame notes off the frame's top,
         // and a frame's contents were never the case that needed it
         // nor bands then: they are for a test's independent cases and give the rail up
-        var possible = d.Owner is null && railPath is null ? Bands(graph, layoutNodes, mainChain) : null;
+        var possible = d.Owner is null && railPath is null ? Bands(graph, layoutNodes, mainChain, []) : null;
+        // else chains that meet only in an array: they win on fewer crossings, never on a tie
+        var joined = possible is null && JoinedBands == 1 && d.Owner is null && railPath is null ? AfterJoins(graph, layoutNodes) : [];
+        if (joined.Count > 0) possible = Bands(graph, layoutNodes, mainChain, joined);
         bandsPossible = possible is not null;
-        chains = possible is not null
+        chains = possible is not null && joined.Count == 0
                  && possible.GroupBy(kv => kv.Value).Count(gr => gr.Count(kv => !kv.Key.IsConstant) >= 3
                                                                  && !gr.Any(kv => kv.Key.IsControlTerminal)) >= 2;
         var band = useBands ? possible : null;
@@ -6031,14 +6034,15 @@ internal static class DiagramLayout
     /// right, so the first case sits on top. Null when there are not two chains of two nodes - a
     /// diagram that is one chain keeps the order it had.
     /// </summary>
-    private static Dictionary<DObject, int>? Bands(Graph g, List<DObject> nodes, HashSet<DObject> chain)
+    private static Dictionary<DObject, int>? Bands(Graph g, List<DObject> nodes, HashSet<DObject> chain, HashSet<DObject> apart)
     {
-        var set = nodes.ToHashSet();
+        var set = nodes.Where(n => !apart.Contains(n)).ToHashSet();
         var groups = new List<List<DObject>>();
         var seen = new HashSet<DObject>();
         foreach (var n in nodes)
         {
             if (!seen.Add(n)) continue;
+            if (apart.Contains(n)) { groups.Add([n]); continue; }
             var group = new List<DObject>();
             var stack = new Stack<DObject>([n]);
             while (stack.Count > 0)
@@ -6051,7 +6055,8 @@ internal static class DiagramLayout
             }
             groups.Add(group);
         }
-        if (groups.Count(gr => gr.Count >= 2) < 2) return null;
+        // chains that join later are told by their nodes: a constant and the one VI it feeds is a feeder, no chain
+        if (groups.Count(gr => gr.Count(n => apart.Count == 0 || !n.IsConstant) >= 2) < 2) return null;
         var ranked = groups
             .OrderBy(gr => gr.Where(chain.Contains).Select(n => n.Box.L).DefaultIfEmpty(int.MaxValue).Min())
             .ThenBy(gr => gr.Min(n => n.Box.T))
@@ -6060,6 +6065,28 @@ internal static class DiagramLayout
         for (var i = 0; i < ranked.Count; i++)
             foreach (var n in ranked[i]) band[n] = i;
         return Interleaved(g, set, band, ranked) || InSeries(g, set, band, ranked) ? null : band;
+    }
+
+    public static int JoinedBands = 1;
+
+    /// <summary>
+    /// Every Build Array that collects two chains or more, and all it feeds: what comes AFTER chains that
+    /// are independent up to there. `Build Demo Station.vi` (2026-12-25) makes four devices, each its own
+    /// chain of class constant, Initialize, cast and settings, and adds them in one loop: one data
+    /// component, so columns only, and 14 crossings (docs/diagram-layout.md 8zb).
+    /// </summary>
+    private static HashSet<DObject> AfterJoins(Graph g, List<DObject> nodes)
+    {
+        var after = new HashSet<DObject>();
+        var open = new Stack<DObject>(nodes.Where(n => n.Class == "BuildArray"
+            && g.In(n).Where(e => e.From != n && !e.From.IsConstant && !e.From.IsControlTerminal).Select(e => e.From).Distinct().Count() >= 2));
+        while (open.Count > 0)
+        {
+            var n = open.Pop();
+            if (!after.Add(n)) continue;
+            foreach (var e in g.Out(n)) if (nodes.Contains(e.To)) open.Push(e.To);
+        }
+        return after;
     }
 
     /// <summary>

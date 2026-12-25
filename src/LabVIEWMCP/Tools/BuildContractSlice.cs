@@ -18,7 +18,8 @@ internal static class BuildContractSlice
     internal sealed record Result(JsonObject Json, HashSet<string> Names);
 
     internal static Result? For(BuildContract.Document doc, string contractText, string builder,
-                                IReadOnlyList<IReadOnlyList<BuildContract.Vi>> waves)
+                                IReadOnlyList<IReadOnlyList<BuildContract.Vi>> waves,
+                                IReadOnlyDictionary<int, ViTerminals.Result>? panes = null)
     {
         var mine = doc.Vis.Where(v => string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase)).ToList();
         // a test agent builds no VI of the contract: its part is the VIs it tests (2026-12-25)
@@ -72,7 +73,7 @@ internal static class BuildContractSlice
         {
             var hit = BuildContract.Resolve(doc, byQualified, call);
             skeletons[call] = hit is { Count: 1 }
-                ? ViTerminals.SkeletonJson(BuildContractTools.ToResult(hit[0]))
+                ? BuildContractTools.Skeleton(hit[0], panes)
                 : hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(call);
         }
 
@@ -127,7 +128,18 @@ internal static class BuildContractSlice
             ["callSkeletons"] = skeletons,
             ["waves"] = myWaves,
         };
-        if (subjects.Count > 0) json["tests"] = tested;
+        if (subjects.Count > 0)
+        {
+            json["tests"] = tested;
+            // WHAT THE TESTED VIs CALL, purpose only: a protected or private method cannot be called by a test,
+            // but its rule decides the expected value (2026-12-25: the test agent asked for it)
+            var use = new JsonArray();
+            foreach (var vi in BuildContract.CalleesOf(doc, builder, BuildContractTools.ClassesOf())
+                                            .Where(v => subjects.All(s => s.Index != v.Index)))
+                if (rawVis is not null && vi.Index < rawVis.Count && rawVis[vi.Index]?["purpose"] is JsonValue purpose)
+                    use.Add(new JsonObject { ["vi"] = vi.QualifiedName, ["purpose"] = purpose.DeepClone() });
+            if (use.Count > 0) json["testedUse"] = use;
+        }
         if (messages.Count > 0) json["messages"] = messages;
         return new Result(json, names);
     }

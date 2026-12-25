@@ -59,17 +59,21 @@ Each was measured again on the new build, with the files of this project (the st
    passes on to with `Call Parent Class Method` are waited for too, and `reachedAs` says why
    (`docs/build-contract.md` §8b). After, with two overrides taken away: both named; put back: `ready`, 36 VIs.
 
-Smaller ones, NOT fixed:
+### The smaller ones, fixed the same day
 
-- `lvai_run_vi_and_read_values` calls a protected member PRIVATE.
-- `lvai_describe_class` answers "not public (flavour unverified)" for community.
-- The `connectorPane` step prints `Heizl¸fter`; file and panel are right.
-- `lvai_coercion_dots` counts an object going from child to parent class as a finding and offers typedef repairs for it.
-- `callSkeletons` for accessors marked `existing` name no terminals; a test agent's slice lacks the purpose of protected
-  and private members its subject uses.
-- `lvai_create_override` copies a stub's description.
-- `lvai_exec_state` over 86 VIs runs past the 50 s answer; 12 at a time took 2.6 to 12 s each, 52 s in all.
-- Layout: many crossing wires in `Build Demo Station.vi`; a comment over a class constant in `Test Measure Dispatch.vi`.
+| was | now | measured on the station |
+|---|---|---|
+| `lvai_run_vi_and_read_values` called a protected member PRIVATE | the note names the scope the owner's file records, and `scope`/`owner` say it apart; `errorKind` stays `privateLibraryMember` | `Sensor.lvclass:Convert.vi`: PROTECTED |
+| `lvai_describe_class` answered "not public (flavour unverified)" for community | `community`; and `NI.LibItem.Scope`, the one LabVIEW enforces, is read before `NI.ClassItem.MethodScope` | |
+| the `connectorPane` step printed `Heizl¸fter` | `pylv-conpane.py` read the Windows-1252 label as MacRoman. A `--connection`/`--move` by such a name did not find its terminal either. Scripts also answer in UTF-8 now | `Heizlüfter in` |
+| `lvai_coercion_dots` offered typedef repairs for a child object on a parent's input | `intoParentClass`, counted as `coercedIntoParentClass`, `clean` stays true | 17 such dots in 8 of 86 VIs, none a finding. LabVIEW saves one on a STATIC terminal (`Initialize`, `Add Device`), none on a dynamic one |
+| `callSkeletons` of an `existing` accessor named no terminals; a test agent did not see what its subjects use | the terminals come from the file, or the answer says that it could not be read; `slice.testedUse` lists what the tested VIs call, purpose only | `Device.lvclass:Read Name.vi`: `error in (no error)`, `Device in` |
+| `lvai_create_override` copied a stub's description | `Override of <Class>:<Method>.` - more than text: a stub is told by it, so the override counted as one in `mode=callees` | |
+| `lvai_exec_state` over 86 VIs ran past the 50 s answer | each VI stays loaded until the next one is read, so shared classes are not loaded again | 86 VIs in 23.9 and 35.5 s (two runs); 12 test VIs 25.1 -> 5.0 s |
+| layout: crossing wires, a comment over a class constant | chains that meet in one Build Array become bands; a comment's fitted size is written into the file ([diagram-layout.md](diagram-layout.md) 8zb) | `Build Demo Station.vi` 14 -> 4 data crossings |
 
-Not tested: a private ACCESSOR called from outside. The composer refused that caller because it named the accessor's
-terminal `error in`; the accessor wizard's label is `error in (no error)`.
+A private ACCESSOR called from outside, not tested before: LabVIEW refuses it like any private method. The caller of
+`Station.lvclass:Read Devices.vi` is at state 0 ("SubVI 'Station.lvclass:Read Devices.vi': This VI cannot ..."); the same
+caller on the public `Read Name.vi` is executable.
+
+Tests: `OoStationFindingsTests`, `LayoutOoStationTests`, `test_layout_write.py`.

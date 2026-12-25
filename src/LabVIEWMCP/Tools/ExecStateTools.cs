@@ -129,21 +129,36 @@ internal sealed class ExecStateTools
         // the toolkit the VIs share stays loaded from one to the next: four Caraya test VIs took
         // 15.5 s, each loading Caraya again (ToolkitHold)
         await using var toolkits = new ToolkitHold();
-        foreach (var p in paths)
+        // each VI stays loaded until the NEXT one is read, so the classes two neighbours share are not
+        // unloaded and loaded again (2026-12-25: 12 Caraya test VIs over ten classes took 25 s)
+        var held = new Queue<IAsyncDisposable>();
+        try
         {
-            string answer;
-            try
+            foreach (var p in paths)
             {
-                if (SingleOverride is null) await toolkits.AddAsync(p, timeoutSeconds, ct);
-                answer = SingleOverride is { } single
-                    ? await single(p)
-                    : await ExecStateOneAsync(p, timeoutSeconds, ct);
+                string answer;
+                try
+                {
+                    if (SingleOverride is null)
+                    {
+                        await toolkits.AddAsync(p, timeoutSeconds, ct);
+                        if (File.Exists(p) && await LabViewCom.HoldAsync(p, timeoutSeconds, ct) is { } hold) held.Enqueue(hold);
+                    }
+                    answer = SingleOverride is { } single
+                        ? await single(p)
+                        : await ExecStateOneAsync(p, timeoutSeconds, ct);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    answer = BatchAnswer.Threw(p, e);
+                }
+                items.Add((p, answer));
+                while (held.Count > 1) await held.Dequeue().DisposeAsync();
             }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                answer = BatchAnswer.Threw(p, e);
-            }
-            items.Add((p, answer));
+        }
+        finally
+        {
+            foreach (var hold in held) await hold.DisposeAsync();
         }
         var batch = Summarise(BatchAnswer.Aggregate(items,
             n => n["ok"]?.GetValue<bool>() == true && n["couldNotOpen"]?.GetValue<bool>() != true));

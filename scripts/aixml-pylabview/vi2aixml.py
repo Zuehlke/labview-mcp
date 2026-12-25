@@ -1588,7 +1588,8 @@ class Reader:
         # subVI calls whose callee's pane changed on disk since this file was saved (issue #136's
         # sibling): {call uid: (target, drift | unresolved, [details])}
         self.subvi_findings = {}
-        # per call node: (Call element, [(slot, name, output, coercion dot, into a variant)]) -
+        # per call node: (Call element, [(slot, name, output, coercion dot, into a variant)],
+        # {the slots whose terminal is an OBJECT}) -
         # the file route of lvai_coercion_dots (--coercion-dots)
         self.call_terms = []
         if vi_path:
@@ -3174,8 +3175,8 @@ class Reader:
                 and self._checked_callee(cpath, exists=False):
             self.subvi_findings[node.get("uid")] = (target, "unresolved", [
                 "its file was not found at %s: the terminals are the caller's copy" % link_target_text(cpath, self.vi_path)])
-        terms = []
-        self.call_terms.append((el, terms))
+        terms, objects = [], set()
+        self.call_terms.append((el, terms, objects))
         gained = []
         if disk is not None:
             # slots the callee GAINED, which the call shows unwired: listed IN SLOT ORDER among
@@ -3227,6 +3228,8 @@ class Reader:
             # the typedef the TERMINAL is, the callee's file first: only such a sink has a .ctl a
             # coerced source can be bound to (issue #232)
             sink_td = disk[i][3] if disk is not None and disk.get(i) is not None else typedef_name(tree)
+            if not out and is_object(inner if inner is not None else tree):
+                objects.add(i)
             terms.append((i, name, bool(out), bool(int(term.findtext("objFlags") or 0) & 0x40000),
                           inner is not None and inner.get("Type") == "LVVariant", sink_td))
             self.term_owner[term.get("uid")] = (el, name, not out)
@@ -5263,6 +5266,14 @@ class Reader:
         return out
 
 
+def is_object(tree):
+    """A class or interface object, or an array of one. A dot on such an INPUT is a child object going
+    to a parent's terminal - the only conversion LabVIEW wires there; the other way is a broken wire."""
+    while tree is not None and tree.get("Type") == "Array":
+        tree = next((c for c in tree if c.tag == "TypeDesc"), None)
+    return tree is not None and tree.get("Type") == "Refnum" and tree.get("RefType") == "UDClassInst"
+
+
 def write_coercion_dots(reader, root, path):
     """Every subVI call's terminals with the coercion dot the FILE holds - the bit LabVIEW writes
     on save and the composer writes as LabVIEW does - and, for an input, what feeds it (a
@@ -5271,13 +5282,15 @@ def write_coercion_dots(reader, root, path):
     stale, and lvai_coercion_dots then asks LabVIEW instead."""
     by_uid = {e.get("uid"): e for e in root.iter() if e.get("uid")}
     calls = []
-    for el, terms in reader.call_terms:
+    for el, terms, objects in reader.call_terms:
         sources = {n: net.split(".")[0] for n, net in aixml2vi.pairs(el.get("inputs")) if net}
         entry = {"uid": el.get("uid"), "subVi": el.get("target") or "?", "terminals": []}
         for slot, name, out, dot, variant, sink_td in terms:
             t = {"terminal": name, "paneSlot": slot, "output": out, "coercionDot": dot}
             if dot and variant:
                 t["intoVariant"] = True
+            if dot and slot in objects:
+                t["intoParentClass"] = True
             if dot and sink_td:
                 t["sinkTypedef"] = sink_td
             src = by_uid.get(sources.get(name)) if not out else None

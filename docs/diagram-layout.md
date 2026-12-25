@@ -4134,3 +4134,21 @@ Two findings of the 52 grafts, both on supplied panels of ATM builds:
   (`Fixtures/layout/atm-graft-error-tunnel-and-register.txt`, `LayoutTunnelOnRegisterTests`);
 - a fan-out whose stored tree names ends the wire no longer has was kept over moved objects. LabVIEW repaired it in a
   26.0 file and DROPPED it in a 17.0 one: eBad, 13 loose ends. It is planned again from the estimates now.
+
+### 8zb. Chains that meet in one array, and a comment's real width, 2026-12-25
+
+Two findings of the object-oriented station (`docs/cold-build-oo-station.md`).
+
+**Bands for chains that join.** `Build Demo Station.vi` makes four devices, each its own chain of class constant,
+Initialize, cast and settings, and collects them in one Build Array for a loop. That array made one data component of
+them, so section 6 saw no bands: columns, 14 data crossings. Where the plain rule finds no bands, a Build Array fed by two
+nodes or more is now cut out with all it feeds (`AfterJoins`), and the chains before it are bands. They win only on FEWER
+crossings, never on a tie; a constant with the one VI it feeds is no chain. 14 -> 4 crossings; 1033 x 482 -> 998 x 908 px,
+within the budget. Over 168 VIs of this project and Cold_10 no other plan changed.
+
+**A comment counted narrower than it is.** The planner takes a short comment as fitted to its text (220 px), which
+LabVIEW's route does with Size to Text. The FILE route wrote only the place and left the composer's 256 px box, which
+reached 13 px over the class constant beside it in `Test Measure Dispatch.vi`. The plan's row says `fit` now and
+`lvbd_layout_write.py` writes the size too.
+
+Tests: `LayoutOoStationTests`, `test_layout_write.py`.

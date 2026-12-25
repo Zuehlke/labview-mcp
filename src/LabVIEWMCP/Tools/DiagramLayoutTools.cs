@@ -1007,6 +1007,7 @@ internal sealed class DiagramLayoutTools
                 };
                 if (plan.Predicted.TryGetValue(o.Key, out var n)) row["n"] = Arr(n.L, n.T, n.W, n.H);
                 if (o.IsSubdiagramLabel) row["sub"] = true;
+                if (o.FitToText) row["fit"] = true;
                 if (ports.TryGetValue(o.Key, out var mine)) row["ports"] = mine;
                 objects.Add(row);
             }

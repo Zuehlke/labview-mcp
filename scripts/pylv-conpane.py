@@ -231,6 +231,15 @@ def read_ddo_order(fp_text):
     return [int(m) for m in re.findall(r'<SL__arrayElement uid="(\d+)" />', block.group(1))]
 
 
+def shown(text):
+    """A heap label as LabVIEW shows it: pylabview hands the CP1252 bytes over as MacRoman characters,
+    so `Heizl\u00fcfter` came out as `Heizl\u00b8fter` and was not found by its name (2026-12-25)."""
+    try:
+        return text.encode("mac_roman").decode("cp1252")
+    except UnicodeError:
+        return text
+
+
 def read_dco_names(fp_text):
     """fPDCO uid -> the terminal's label.
 
@@ -242,7 +251,7 @@ def read_dco_names(fp_text):
         uid = int(m.group(1))
         window = fp_text[m.end():m.end() + 4000]
         label = re.search(r"<partID>16</partID>.*?<text>\"(.*?)\"</text>", window, re.S)
-        names[uid] = label.group(1) if label else "?"
+        names[uid] = shown(label.group(1)) if label else "?"
     return names
 
 
