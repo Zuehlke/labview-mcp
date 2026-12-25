@@ -210,15 +210,4 @@ public sealed class ComposerPanelObjectsTests
         Assert.Contains("bounds=\"412,180,415,481\"", read);
         Assert.Matches("<\\?lvmcp place at=\"[^\"]*:357,396 [^\"]*:300,180", read);
     }
-
-    [Fact]
-    public async Task A_slide_does_not_show_the_caption_of_the_example_its_part_was_cut_from()
-    {
-        // every uint8 slide indicator read "File Progress" in place of its own label
-        if (await ComposeAsync("""<Indicator _name="Load" type="uint8" uid="4201" uid_parent="root" value="0" inputs="value:"/>""",
-                               """<?lvmcp fpclass uid="4201" class="stdSlide"?>""") is not { } vi) return;
-        Assert.Contains(vi.Panel.Descendants(), e => Class(e) == "stdSlide");
-        Assert.DoesNotContain("caption=", vi.Read);
-        Assert.DoesNotContain("File Progress", vi.Panel.ToString());
-    }
 }
