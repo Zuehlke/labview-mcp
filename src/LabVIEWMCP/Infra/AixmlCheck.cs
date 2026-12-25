@@ -1602,6 +1602,11 @@ internal static class AixmlCheck
                         + "on a front-panel Control or Indicator only and ignores it here. Remove it.", uid));
                 continue;
             }
+            if ((string?)el.Attribute(FrontPanelState.LabelVisibleAttribute) is { } shown && shown is not ("true" or "false"))
+                findings.Add(new Finding(Severity.Error, "labelVisibleUnknown",
+                    $"{el.Name.LocalName} '{name}': labelVisible=\"{shown}\" is not \"true\" or \"false\" - the composer "
+                    + "refuses the whole document. labelVisible=\"false\" hides the label; omit it for the default (shown).",
+                    uid));
             CheckDisplayFormat(el, name, uid, findings);
             if (caption is { Length: 0 })
                 findings.Add(new Finding(Severity.Error, "captionEmpty",

@@ -45,7 +45,8 @@ internal static class FrontPanelState
 
     /// <summary>
     /// A diagram CONSTANT's label kept shown through the composer's tidy (aixml2vi.label_shown,
-    /// 2026-12-15): "true" or "false" (the default, hidden).
+    /// 2026-12-15): "true" or "false" (the default, hidden). On a Control or Indicator "true" is the
+    /// default, and "false" hides the label (2026-12-25).
     /// </summary>
     internal const string LabelVisibleAttribute = "labelVisible";
 

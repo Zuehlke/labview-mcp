@@ -3974,6 +3974,18 @@ removed 2026-12-21, refused the whole document for an undeclared one, Error -262
 top-level controls: an element INSIDE a cluster
 has its own record, which AIXML cannot address.
 
+### Hidden label: `labelVisible="false"` (2026-12-25)
+
+`labelVisible="false"` on a Control or Indicator hides its label (bit `0x8` of the label part's
+`objFlags`); `"true"` or no attribute is the default, any other value is refused by the composer and
+named by `lvai_check_aixml` (`labelVisibleUnknown`). On a `Constant` the default is the other way
+round ("The constant tidy is the COMPOSER's"). The reader writes it for every control whose label is
+hidden, except under a shown `caption=`, which says so already. Until this day such a label came back
+in sight after an edit without a word unless a `place` trailer named the control: of 114 hidden labels in 225 of
+NI's examples composed again 19 did (14 VIs), now none. Where a `place`
+trailer names the control too, either of the two (`,h` or the attribute) hides the label; to show it,
+take both away. Only top-level controls: the labels of the fields inside a cluster are not carried.
+
 ### Caption (measured 2026-12-01)
 
 A control's or indicator's caption is authored as attributes:

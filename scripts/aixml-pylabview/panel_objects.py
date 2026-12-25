@@ -678,6 +678,8 @@ def arrange(c, given, move):
                 caption = part(obj, "82")
                 if m.group(5):
                     label.find("objFlags").text = str(flags(label) | HIDDEN)
+                elif id(obj) in getattr(c, "hidden_labels", ()):
+                    pass                    # labelVisible="false" on the element says so too
                 elif caption is None or flags(caption) & HIDDEN:     # a knob's or a tab control's part hides its label
                     label.find("objFlags").text = str(flags(label) & ~HIDDEN)
             dy, dx = body_offset(obj) if not m.group(1) else (0, 0)

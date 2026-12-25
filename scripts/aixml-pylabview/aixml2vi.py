@@ -3129,14 +3129,14 @@ def vi_label(ddo):
 def label_shown(el):
     """labelVisible= on a <Constant>: "true" keeps its label SHOWN when tidy_constants hides every
     other constant's (the house rule) - a constant whose name documents the diagram (Gain, Offset).
-    "false" or absent is the default. Any other value is refused: until 2026-12-15 an attribute the
+    "false" or absent is the default; on a Control or Indicator "true" is, and "false" hides its label. Any other value is refused: until 2026-12-15 an attribute the
     composer did not know - label="visible" in the gap report of 2026-12-14 - was dropped in silence."""
     v = el.get("labelVisible")
     if v is None or v == "false":
         return False
     if v == "true":
         return True
-    raise Unsupported("Constant %r: labelVisible=%r is not \"true\" or \"false\"" % (el.get("_name"), v))
+    raise Unsupported("%s %r: labelVisible=%r is not \"true\" or \"false\"" % (el.tag, el.get("_name"), v))
 
 
 def unescape(s):
@@ -5800,6 +5800,11 @@ class Composer:
         cap = caption_wanted(el)
         if cap is not None:
             set_caption(ddo, cap[0], cap[1], self.alloc)
+        # labelVisible="false": the label part's hidden bit. Until 2026-12-25 a hidden label came back in sight
+        # after an edit unless a `place` trailer named the control: 19 of 114 in 225 of NI's examples
+        if el.get("labelVisible") is not None and not label_shown(el) and _label_parts(ddo)[0] is not None:
+            _set_flag(_label_parts(ddo)[0], FP_HIDDEN_BIT, True)
+            self.hidden_labels = getattr(self, "hidden_labels", set()) | {id(ddo)}
         self._direction(fpdco, is_ind)
         self._direction(ddo, is_ind)
         self._set_default(fpdco, tree, el.get("value"), el)

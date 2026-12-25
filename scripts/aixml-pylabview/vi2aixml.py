@@ -2152,6 +2152,11 @@ class Reader:
                 el.set("caption", escape_description(caption))
             if caption_visible is not None:
                 el.set("captionVisible", caption_visible)
+            # a HIDDEN LABEL; a shown caption says it already
+            own = panel_objects.part(ddo, "16")
+            if own is not None and panel_objects.flags(own) & panel_objects.HIDDEN \
+                    and (caption is None or caption_visible is not None):
+                el.set("labelVisible", "false")
             # DISPLAY FORMAT, the number label's format string (aixml2vi.FORMAT_DEFAULTS): only on
             # a plain numeric, and only when it is not the composer's default; measured 2026-12-01
             fmt = aixml2vi.read_format(ddo, tree)
