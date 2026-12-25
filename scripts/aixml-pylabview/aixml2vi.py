@@ -16976,8 +16976,12 @@ class Composer:
         Convert C to F.vi: 0001 0000 0001 000A FFFF - `Degrees Fahrenheit` at 1 returned,
         `Degrees Celsius` at 10 the parameter; Export Image.vi's five parameters ascend by conIdx
         (one method, Sort.vi, lists 7 before 5 - an order the pane does not carry)."""
-        own = [(con, is_ind) for con, tree, is_ind, _ in self.pane_terms
-               if (tree.get("Label") or "") not in self.XCTL_METHOD_TERMS]
+        def label(tree):        # a BOUND typedef's is on the type inside it
+            inner = tree.find("TypeDesc") if tree.get("Type") == "TypeDef" else None
+            return (tree if inner is None else inner).get("Label") or ""
+        # with the display and container state counted as parameters LabVIEW takes the whole XControl for
+        # not fully defined, and every VI holding one is broken (Convert C to F.vi, 2026-12-25)
+        own = [(con, is_ind) for con, tree, is_ind, _ in self.pane_terms if label(tree) not in self.XCTL_METHOD_TERMS]
         outs = sorted(c for c, ind in own if ind)
         ret = outs[0] if len(outs) == 1 else 0xFFFF
         params = sorted(c for c, ind in own if not ind or (ind and len(outs) > 1))

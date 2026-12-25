@@ -5098,6 +5098,13 @@ The reader's own export of an unedited NI example did not compose again until th
   165 of 525 DQMH VIs lost the link on a constant and 82 on a control or indicator. A typedef with a typedef as
   a FIELD (`Module Data--cluster.ctl`) is still left to LabVIEW's Replace (`typedefNotBound`).
 
+## Leave the bound state typedefs out of an XControl method's signature (2026-12-24)
+
+- **An XControl method's signature (`VIMS`) leaves out the states LabVIEW hands it** also where they are BOUND typedefs, whose
+  label is on the type inside the TypeDef: composed again, NI's Convert C to F.vi named five parameters and no return value
+  for its one of each. The method itself loaded executable, but LabVIEW took the whole XControl for "not fully defined" and
+  broke every VI holding one (Run Dual Mode Thermometer XControl.vi, whose own copy was right all along).
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
