@@ -5641,6 +5641,11 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
 - **The unit of a number INSIDE a map, cluster or array is named, not carried** (2026-12-25): `unit=` speaks of a number of its
   own. Two of NI's examples show one (`ug /l`, `degC`) and came back in base units without a word; the export says so now
   (`unit not carried: ...`). The values are right either way.
+## Keep the default value of a fixed-point control (2026-12-25)
+
+- **A control's FIXED-POINT default is read** (2026-12-25): it was decoded inside a cluster only, so NI's Fixed-Point Cast.vi came
+  back with 0 for its five values and no export said so. A default of a type the reader cannot decode (digital data, digital
+  waveform) is now named in a note, as a constant's was.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

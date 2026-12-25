@@ -638,6 +638,10 @@ def _decode_value(tree, hexstr):
         return fmt_float(struct.unpack(">f", b)[0]) if b else "0"
     if t in INT_FMT:
         return str(struct.unpack(INT_FMT[t], b)[0]) if b else "0"
+    if t == "FixedPoint":
+        # decoded inside a cluster only until 2026-12-25: alone, a control's default was lost in silence
+        # and composed as 0 (the five of NI's Fixed-Point Cast.vi)
+        return aixml2vi.fixed_text(tree, b, 0)[0] if b else "0"
     if t == "Boolean":
         return "true" if b and b[0] else "false"
     if t in ("String", "Tag"):
@@ -2553,7 +2557,11 @@ class Reader:
             else:
                 out.extend(raw[i].encode("mac_roman"))
                 i += 1
-        return self.stored_value(tree, snap, out.hex(), what) or ""
+        v = self.stored_value(tree, snap, out.hex(), what)
+        if v is None and any(out):
+            # said, as a constant's is: the copy starts with the type's empty value (2026-12-25)
+            self.notes.append("%s: default value of type %s not decoded" % (what, lvheap.type_key(tree)))
+        return v or ""
 
     @staticmethod
     def _combo_box(el, ddo):
