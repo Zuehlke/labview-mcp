@@ -5168,6 +5168,14 @@ class Composer:
                 self._palette_indicator(ddo)
             self._direction(ddo, is_ind)
         self._set_label(ddo, name)
+        lab, cap = _label_parts(ddo) if ddo.find("partsList") is not None else (None, None)
+        if cap is not None:
+            # the DONOR's caption, shown in the label's place ("File Progress" on a slide, 2026-12-25)
+            ddo.find("partsList").remove(cap)
+            if ddo.find("partsList").get("elements"):
+                ddo.find("partsList").set("elements", str(len(ddo.find("partsList"))))
+            if lab is not None:
+                _set_flag(lab, FP_HIDDEN_BIT, False)
         if tree.find("PhysUnit") is not None:
             self._set_unit_label(ddo, tree)
             nl = _num_label(ddo) if prefix == "fpdco" and format_kind(tree) else None
@@ -5916,7 +5924,7 @@ class Composer:
             self.report.append(CUSTOM_CLASSIC_PART_REPORT + "control|%s|%s" % (name, what))
         # ctl= naming a typedef: composed BOUND (TYPEDEF_BOUND_REPORT), its holder made after layout
         bound = None if custom else self._typedef_binding(el, tree, name, "control",
-                                                          plain_look=force is None and not xctl and look_key is None)
+                                                          plain_look=force in (None, "stdRing") and not xctl and look_key is None)
         if bound is not None:
             self.typedef_binds.append(("fp", fpdco, fpdco.find("ddo"), bound, el.get("ctl") or el.get("arrayctl")))
         self._listbox_rsrc = None

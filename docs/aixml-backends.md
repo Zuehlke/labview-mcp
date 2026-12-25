@@ -5654,6 +5654,10 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
   unbound with a note; one inside a bound cluster kept the whole cluster from being bound (2 examples). The composer binds it
   in the file or refuses - LabVIEW's Replace would put a matrix in the place of one element. All 8 load executable in LabVIEW
   2026 with the originals' 75 values.
+## Compose a ring control bound to its typedef (2026-12-25)
+
+- **A ring control bound to a typedef is composed bound** (2026-12-25, 14 controls in 6 of NI's examples):
+  its holder and body are NI's own shape. A slide of `uint8` no longer shows the caption "File Progress" of the part it was cut from.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
