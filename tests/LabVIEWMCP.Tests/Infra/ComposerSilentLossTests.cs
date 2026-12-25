@@ -327,8 +327,9 @@ public sealed class ComposerSilentLossTests
     [Fact]
     public async Task A_typedef_the_export_cannot_name_is_reported_with_the_reason()
     {
-        if (await ReadExampleAsync(@"Synchronization\Queue\Queue Stack Maze Solver.vi") is not { } read) return;
-        Assert.Matches("typedef not carried: Constant '[^']+' is an instance of [^>]*Square Meaning.ctl, and shares its label with another constant", read);
-        Assert.Matches("typedef not carried: Constant uid [0-9]+ is an instance of [^>]*Position.ctl, and has no label", read);
+        // constants sharing a label were such a reason until the composer's own binding was used for them
+        if (await ReadExampleAsync(@"Mathematics\Linear Algebra\Matrix to a Power.vi") is not { } read) return;
+        Assert.Matches("typedef not carried: [A-Z][a-z]+ '[^']+' is an instance of [^>]*RealMatrix.ctl, an array typedef", read);
+        Assert.DoesNotContain("shares its label", read);
     }
 }

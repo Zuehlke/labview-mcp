@@ -106,7 +106,7 @@ internal static class ControlLook
                                        bool IsConstant = false, bool ArrayElement = false)
     {
         /// <summary>
-        /// Another ctl= constant of the document carries this label. The COMPOSER binds each constant on
+        /// Another ctl= constant of the document carries this label, or it has none. The COMPOSER binds each constant on
         /// its own element, so for it that is nothing; the Replace helper finds a constant by its label
         /// and cannot tell them apart, so one left to it is reported, not replaced.
         /// </summary>
@@ -190,7 +190,7 @@ internal static class ControlLook
                                     : " (an absolute path with every backslash written \\5C, " +
                                       "C:\\5CProject\\5CMode.ctl, or one relative to the LabVIEW folder such as " +
                                       "vi.lib\\5CNXG_controls\\5CString\\5CString Control NI_NXG.ctl).");
-                else if (label.Length == 0)
+                else if (label.Length == 0 && !(constant && keepTypedefCtl))
                     refusal ??= $"A {m.Groups[1].Value} with ctl=\"{ctl}\" has no _name: the control is found by its label.";
                 else if (constant && !keepTypedefCtl && IsArrayType(attrs.GetValueOrDefault("type")))
                     refusal ??= $"Constant '{label}': ctl= on an ARRAY constant is not supported - a .ctl names the " +
@@ -202,7 +202,7 @@ internal static class ControlLook
                     // array (2026-11-30). The composer binds it in the file, a constant's too (2026-12-25)
                     replacements.Add(new Replacement(label, resolved, "ctl", indicator, constant,
                                                      ArrayElement: IsArrayType(attrs.GetValueOrDefault("type"))));
-                var keep = keepTypedefCtl && resolved is not null && label.Length > 0;
+                var keep = keepTypedefCtl && resolved is not null && (label.Length > 0 || constant);
                 return m.Value.Replace(CtlAttr.Match(m.Value).Value, keep ? CtlAttribute(resolved!) : "",
                                        StringComparison.Ordinal);
             }
@@ -240,11 +240,12 @@ internal static class ControlLook
         // of a generated test kept their coercion dots (measured 2026-11-30). Refused by name.
         // ONLY LabVIEW'S REPLACE NEEDS THAT: the composer binds each constant on its own element, and a
         // state machine names one message typedef in every frame - ATM run 44 (2026-12-25) had five
-        // VIs refused at once. With the composer binding, sharers are marked and go through.
+        // VIs refused at once. With the composer binding, sharers are marked and go through - and so is
+        // a constant with NO label, as nearly every state constant of NI's examples has none.
         if (keepTypedefCtl)
         {
             var shared = replacements.Where(r => r.IsConstant).GroupBy(r => r.Label, StringComparer.Ordinal)
-                .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+                .Where(g => g.Count() > 1 || g.Key.Length == 0).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
             replacements = [.. replacements.Select(r => r.IsConstant && shared.Contains(r.Label) ? r with { SharedLabel = true } : r)];
         }
         else if (refusal is null && replacements.Where(r => r.IsConstant).GroupBy(r => r.Label, StringComparer.Ordinal)
@@ -271,7 +272,7 @@ internal static class ControlLook
         [.. report.Select(r => r?.GetValue<string>() ?? "")
                   .Where(r => r.StartsWith(TypedefBoundPrefix, StringComparison.Ordinal))
                   .Select(r => r[TypedefBoundPrefix.Length..].Split('|', 3))
-                  .Where(p => p.Length == 3 && p[1].Length > 0)
+                  .Where(p => p.Length == 3 && (p[1].Length > 0 || p[0] == "constant"))
                   .Select(p => (p[0] == "constant", p[1], p[2]))];
 
     /// <summary>
@@ -543,10 +544,11 @@ internal static class ControlLook
             step["constantsSharingALabel"] = new JsonArray([.. ambiguous.Select(r => (JsonNode)new JsonObject
                 { ["constant"] = r.Label, ["ctl"] = r.Ctl })]);
             return Fail(step, $"{ambiguous.Count} constant(s) with ctl= were not bound by the composer (its report line " +
-                              "`typedefNotBound constant|<label>|...` says why) and share their label with another: " +
+                              "`typedefNotBound constant|<label>|...` says why) and have no label of their own: " +
                               "LabVIEW's Replace finds a constant by its label only, so nothing was replaced. Give each " +
-                              $"a _name of its own ('{ambiguous[0].Label}', '{ambiguous[0].Label} 2', ...).");
+                              $"a _name of its own ('{Named(ambiguous[0])}', '{Named(ambiguous[0])} 2', ...).");
         }
+        static string Named(Replacement r) => r.Label.Length > 0 ? r.Label : Path.GetFileNameWithoutExtension(r.Ctl);
         if (replacements.Count == 0)
         {
             step["ok"] = true;

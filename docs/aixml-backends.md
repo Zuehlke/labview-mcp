@@ -5611,6 +5611,12 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
 
 - **`IsPersistent` of the tag methods** is `IsPersistant` in VIs of older LabVIEW versions, and the parts were cut from both.
   The document's spelling is written; the other one, wired, had been connected to the method's return value in silence.
+## Keep the typedef of constants that share a label or have none (2026-12-24)
+
+- **Typedef constants that share a label, or have none, keep their typedef** (2026-12-25): the export left their `ctl=` out,
+  because LabVIEW's helper finds a constant by its label, though the composer binds each by element. 55 of NI's examples, state
+  machines mostly: 340 constants named where 37 were, 338 bound in the copy, 46 of 46 that compose load executable in LabVIEW
+  2026. `lvai_generate_vi` refuses two alike no longer; one the composer leaves unbound fails the `controlLook` step by name.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
