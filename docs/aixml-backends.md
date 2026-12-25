@@ -5508,6 +5508,9 @@ The reader's own export of an unedited NI example did not compose again, or lost
 ## Compose the constant e (2026-12-24)
 
 - **The constant e** (`<FixedConst _name="E"/>`, value index 0A) is composed; it read back 2.718281828.
+## Allow a quote in a combo box item (2026-12-24)
+
+- **A combo box item may hold a quote**: the refusal was a precaution, the item comes back whole.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

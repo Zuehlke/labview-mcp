@@ -5180,8 +5180,6 @@ class Composer:
         "values match items" (the donor: two items, no values). Text in the station's code page
         (lv_text), a comma in an item `\\2C` as in a ring."""
         labels = [unescape(x) for x in split_names(items)] if items else []
-        if any('"' in x for x in labels):
-            raise Unsupported("combo box item with a quote is not composable yet")
         base = ddo.find(".//baseListboxItemStrings")
         if base is None or base.find("multiDimArraySizes") is None or base.find("multiDimArrayElems") is None:
             raise Unsupported("the combo box part carries no item list")
