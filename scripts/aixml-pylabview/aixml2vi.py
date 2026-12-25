@@ -9209,9 +9209,10 @@ class Composer:
             types = [wired_type(n, "an input") for _, n in ins]
             concat = el.get("concat") == "true" or any(t == "array" for t, _ in ins)
             if concat:
-                # CONCATENATING: every `array` input is an array of the output's own type, its
-                # DCO flagged 0x10000, the first one 0x810000 (measured on an AIXML-generated
-                # Build Array of two string arrays); an `element` input stays unflagged
+                # CONCATENATING: every `array` input is an array of the output's own type, its DCO
+                # flagged 0x10000. 0x800000 on the FIRST input, an `element` one too, is the node's
+                # concat="true"; without it LabVIEW leaves it out (2026-12-25). It used to go on the
+                # first input whenever that was an array, so a node changed its mode in an edit
                 # a typedef'd array is concatenated as the array it wraps (grow_prop_array.vi)
                 arrays = [typedef_inner(wt) for (tn, _), wt in zip(ins, types) if tn == "array"]
                 # a SUB-ARRAY (Reverse 1D Array's output) concatenates as the array it is a view
@@ -9251,10 +9252,10 @@ class Composer:
             for c in terms[1:]:
                 tl.remove(c)
             for k, (((key, net), (tname, _)), wt) in enumerate(zip(zip(keyed(ins), ins), types)):
-                flags = None
-                if concat and tname == "array":
-                    flags = 0x810000 if k == 0 else 0x10000
-                t = self._term_from(tpl, wt, dco_flags=flags)
+                flags = 0x10000 if concat and tname == "array" else 0
+                if k == 0 and el.get("concat") == "true":
+                    flags |= 0x800000
+                t = self._term_from(tpl, wt, dco_flags=flags or None)
                 tl.append(t)
                 ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
                 self.ends[(el.get("uid"), key)] = (t.get("uid"), diag)

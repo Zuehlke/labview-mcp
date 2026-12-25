@@ -5603,6 +5603,10 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
 
 - **A labelled empty string constant** is exported as `<Constant type="string" value="">` with its name, which a
   `<FixedConst>` cannot carry; Create User Event names the event by it and was refused.
+## Keep Build Array's concatenate mode (2026-12-24)
+
+- **Build Array changed its mode in an edit.** The composer marked the first input as `concat="true"` whenever it was an
+  array and never when it was an element, so `array, element` came back with the attribute and `element, array` lost it.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
