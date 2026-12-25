@@ -13,7 +13,7 @@ public sealed class ReaderInstallationTypedefTests
     [InlineData(@"Object-Oriented Programming\Actors and Interfaces\Nested\Nested Messages\Lookup Value Msg\Send Lookup Value.vi",
         "_name=\"Message Priority [^>]*ctl=\"[^\"]*Message Priority.ctl\"", "typedef not carried")]
     // ctl= on an array names its ELEMENT's typedef: a matrix written so came back with a matrix per element
-    [InlineData(@"Numerics\Numeric Functions.vi", "typedef not carried: Control 'Real Matrix Addend 1'", "Real Matrix[^>]* ctl=")]
+    [InlineData(@"Numerics\Numeric Functions.vi", "_name=\"Real Matrix Addend 1[^>]* arrayctl=\"[^\"]*Real Matrix NI_Silver.ctl", "Real Matrix[^>]* ctl=")]
     public async Task A_typedef_of_the_installation_is_named_or_reported(string example, string expected, string unwanted)
     {
         // NI's `<vilib>|...|X.ctl` links were dropped with no word: 75 bindings in 56 shipping examples
