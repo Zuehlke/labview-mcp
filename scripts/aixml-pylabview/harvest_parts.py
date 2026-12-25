@@ -513,6 +513,13 @@ class Harvester:
             if cname is not None:
                 self.tag_props(b, node, cname, terms, source)
             return
+        if cname is None and rt and node.get("class") == "invokeNode":
+            # a method of a TAG class - NI's XML parser, `{GenClass.XML_Node.DOMUserDefRef}` DUXGetXML
+            cname = aixml2vi.tag_class(rt[0], node.findtext("nodeName")) or aixml2vi.session_class(rt[0])
+            meth = (node.findtext("methName") or "").strip('"')
+            if cname is not None and meth and node.find("ddo") is None:
+                self.save("invoke", "invoke/%s/%s" % (cname, meth_key(meth)), source, node, resolve_types(b, node))
+            return
         if cname is None:
             return
         if node.get("class") == "propNode":

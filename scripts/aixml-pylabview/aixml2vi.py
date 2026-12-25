@@ -8528,6 +8528,14 @@ class Composer:
                     t = next(iter(hit.values()))
             return t
 
+        tag = cls.startswith("GenClass.")
+        if tag:
+            # the reference terminals carry the name of what is wired in (`DOM document out`), as on a
+            # tag class's property node; the parameters keep theirs (NI's XML parser, 2026-12-25)
+            role = next((n for n in ins if find(n, "in") is None), None)
+            if role is not None:
+                names[role + "\x00in"] = names["reference"]
+                names[role + "\x00out"] = names["reference out"]
         unresolved = [n for n, net in outs.items() if net and find(n, "out") is None]
 
         for tname, net in ins.items():
@@ -8573,7 +8581,8 @@ class Composer:
                 tf.text = str((int(tf.text or 0) | 0x8000) if on else (int(tf.text or 0) & ~0x8000))
                 if tf.text == "0":
                     t.remove(tf)
-        node.find("oMId").text = self._om_id(cls)
+        node.find("oMId").text = self._om_id_of(self.parts_type_of(names["reference"], donor_types, tel)) if tag \
+            else self._om_id(cls)
         if target is not None:
             self._make_implicit(node, target, link)
         diag.nodes.append(node)

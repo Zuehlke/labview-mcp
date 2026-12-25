@@ -5500,6 +5500,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
 
 - **A method harvested on a parent class** composes on the subclass: `Get Image` on an XY graph has the methCode every
   graph has. Measured: a 24 bit image, no error.
+## Compose the XML parser's methods (2026-12-24)
+
+- **The XML parser's methods** (`GenClass.XML_Document`, `_Element`, `_Node`: DUXCreateElement, DUXAppendChild,
+  DUXCreateTextNode, DUXGetXML, DUXLoadString, DUXLoadFile, DUXSaveFile, DUXElementGetElementsByTagName) are composed. Their
+  reference terminal carries the name of what is wired in. Measured: `<Data>Data</Data>` built in memory.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
