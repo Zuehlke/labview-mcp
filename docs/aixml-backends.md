@@ -5538,6 +5538,12 @@ The reader's own export of an unedited NI example did not compose again, or lost
 - **An unwired fixed terminal is read whatever else its flags say** (2026-12-25): LabVIEW sets 0x4 or 0x8 beside the role bits on some,
   and `reference:` or `event registration refnum:` was missing from the export of 5 of NI's examples. A Call By Reference slot bound
   to a typedef is named by the label inside it: read `?`, it was left out unwired (2 examples) and refused the document wired (1).
+## Refuse an attribute a structure does not have (2026-12-24)
+
+- **An attribute a structure does not have is refused**, with the ones it takes, as a node's unknown mode is: on
+  `<Structure>`, `<CaseFrame>`, `<Diagram>`, `<Tunnel>`, `<ShiftReg>`, `<Left>`, `<Right>` and `<Condition>`. `timeout=` for
+  `timeoutin=` composed an Event Structure that waits for ever, `indexing=` for `mode=` a plain tunnel, without a word. An
+  EMPTY unknown attribute (`iter=""`) asks for nothing and passes. No export of the 1607 examples nor of 844 cached ones is refused.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

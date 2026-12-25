@@ -6924,6 +6924,37 @@ class Composer:
         PRIM_MODE_BITS.setdefault(_n, {})["aggregate"] = 0x80000
     del _n
 
+    # what a STRUCTURE and the parts of one may carry; the names are the reader's own over NI's 1607
+    # shipping examples and 844 exports of NI's converter. A `label` on a Case or Event Structure
+    # passes here because collect_sublabels says where it belongs
+    LOOP_ATTRS = ("count", "maxin", "maxout", "label")
+    STRUCTURE_ATTRS = {"While Loop": ("count", "label"), "For Loop": LOOP_ATTRS, "Timed Loop": ("count", "label"),
+                       "Case Structure": ("selectin", "label"), "Event Structure": ("timeoutin", "label")}
+    PART_ATTRS = {"CaseFrame": ("selector", "selectout", "label"), "Diagram": ("selector", "label"),
+                  "Tunnel": ("inputs", "outputs", "mode", "cond"), "ShiftReg": (),
+                  "Left": ("inputs", "outputs"), "Right": ("inputs", "outputs"),
+                  "Condition": ("value", "inputs")}
+
+    @classmethod
+    def check_structure_attrs(cls, elements):
+        """Refuse an attribute a structure does not have, as check_attrs does for a node: `timeout=`
+        for `timeoutin=` composed an Event Structure that waits for ever, `indexing=` for `mode=` a
+        plain tunnel, both without a word (2026-12-25). An empty one asks for nothing."""
+        for el in elements:
+            what = unescape(el.get("_name") or "")
+            if el.tag == "Structure":
+                takes = cls.STRUCTURE_ATTRS.get(what, ("label",))
+            elif el.tag in cls.PART_ATTRS:
+                takes, what = cls.PART_ATTRS[el.tag], el.tag
+            else:
+                continue
+            unknown = [a for a, v in el.attrib.items() if v and a not in takes and a != "comment"
+                       and a not in ("_name", "_id", "uid", "uid_parent")]
+            if unknown:
+                raise Unsupported("%s %s has no attribute %s (it takes: %s)" % (
+                    what, el.get("uid"), ", ".join('%s="%s"' % (a, el.get(a)) for a in unknown),
+                    ", ".join(takes) or "none"))
+
     def check_attrs(self, el, extra=()):
         unknown = [a for a in el.attrib if a not in self.NODE_ATTRS and a not in extra and a != "comment"]
         if unknown:
@@ -18695,6 +18726,7 @@ class Composer:
         self.thread_flat_seq_skips(vi)
         elements = []
         labels = []
+        self.check_structure_attrs(vi.iter())       # before flatten, which marks a Condition and a shift register
         for el in self.flatten(vi):
             if el.tag in ("Control", "Indicator", "Constant", "Node", "Structure", "Tunnel", "Condition",
                           "ShiftReg", "Left", "Right", "CaseFrame", "Call", "FixedConst", "Diagram"):
