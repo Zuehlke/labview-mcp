@@ -325,11 +325,12 @@ public sealed class ComposerSilentLossTests
     }
 
     [Fact]
-    public async Task A_typedef_the_export_cannot_name_is_reported_with_the_reason()
+    public async Task A_typedef_of_an_array_is_named_although_its_constants_share_a_label()
     {
-        // constants sharing a label were such a reason until the composer's own binding was used for them
+        // both were reasons to report the typedef instead
         if (await ReadExampleAsync(@"Mathematics\Linear Algebra\Matrix to a Power.vi") is not { } read) return;
-        Assert.Matches("typedef not carried: [A-Z][a-z]+ '[^']+' is an instance of [^>]*RealMatrix.ctl, an array typedef", read);
+        Assert.Matches("arrayctl=\"[^\"]*RealMatrix.ctl\"", read);
+        Assert.DoesNotContain("typedef not carried", read);
         Assert.DoesNotContain("shares its label", read);
     }
 }

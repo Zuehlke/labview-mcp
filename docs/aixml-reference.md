@@ -3192,6 +3192,9 @@ Composed plain and left to LabVIEW's Replace, named as `typedefNotBound control|
 - a `.ctl` that is itself an ARRAY typedef;
 - a typedef holding a typedef of its own as a field (one inside a refnum - a user event's payload - is bound; a
   typedef owned by a library is bound too since 2026-12-24, and was left to Replace before);
+- a typedef holding a typedef whose `.ctl` is not found (any other typedef field, an ARRAY typedef too, is bound with
+  its own link since 2026-12-25; until then every typedef with a typedef as a field was left to Replace, and until
+  2026-12-24 one owned by a library was);
 - an array (on a Control or Indicator `ctl=` names the element);
 - a control with a style or class of its own;
 - a type that is not the terminal's.
@@ -3200,6 +3203,9 @@ Until 2026-12-25 every nested typedef and every array was on that list; both are
 (`docs/typedef-constants.md` §3e).
 
 Not measured: a STRICT typedef. Its body is the composer's look, not the `.ctl`'s.
+
+**A typedef of the WHOLE ARRAY is `arrayctl="<.ctl path>"`** (2026-12-25) on a Control, Indicator or Constant, instead
+of `ctl=`; the composer binds it in the file or refuses.
 
 **On an ARRAY Control or Indicator, `ctl=` names the ELEMENT's typedef** (since 2026-11-30): the
 array's element is replaced (`{LV.Array}` `Array Element` -> `{LV.Control}` `Replace`,

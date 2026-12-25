@@ -5647,6 +5647,14 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
   back with 0 for its five values and no export said so. A default of a type the reader cannot decode (digital data, digital
   waveform) is now named in a note, as a constant's was.
 
+## A typedef of a whole array is named and bound (2026-12-24)
+
+- **A typedef of a whole ARRAY is named and bound** (2026-12-25): `arrayctl="<.ctl path>"` on a Control, Indicator or Constant,
+  because `ctl=` on an array names its element's. 16 instances in 7 of NI's examples (`RealMatrix.ctl` and kin) came back
+  unbound with a note; one inside a bound cluster kept the whole cluster from being bound (2 examples). The composer binds it
+  in the file or refuses - LabVIEW's Replace would put a matrix in the place of one element. All 8 load executable in LabVIEW
+  2026 with the originals' 75 values.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

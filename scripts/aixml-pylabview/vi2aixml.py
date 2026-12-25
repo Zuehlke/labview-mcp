@@ -1145,7 +1145,7 @@ def set_typedef_ctls(root, bundle, vi_file):
         if el is None:
             unbound.append(uid)
             continue
-        if el.get("ctl"):
+        if el.get("ctl") or el.get("arrayctl"):
             continue
         what = "%s %s is an instance of %s" % (el.tag, "'%s'" % el.get("_name") if el.get("_name") else "uid " + uid, path)
         if not os.path.isfile(path):
@@ -1159,7 +1159,7 @@ def set_typedef_ctls(root, bundle, vi_file):
         elif (el.get("type") or "").startswith("array") and uid in itself:
             # NI's RealMatrix.ctl: ctl= on an array names its ELEMENT's typedef, and lvai_generate_vi
             # put a whole matrix in the place of one element (`typeKept: false`, 2026-12-25)
-            lost.append(what + ", an array typedef, which the attribute cannot name (it names the element's)")
+            el.set("arrayctl", path.replace("\\", "\\5C"))
         else:
             el.set("ctl", path.replace("\\", "\\5C"))
     # a typedef INSIDE a control or constant: a bound one carries it in its .ctl, a plain cluster cannot
@@ -1169,7 +1169,7 @@ def set_typedef_ctls(root, bundle, vi_file):
         e = parents.get(at.get(uid))
         while e is not None and e.get("uid") not in exported:
             e = parents.get(e)
-        if e is not None and not exported[e.get("uid")].get("ctl"):
+        if e is not None and not (exported[e.get("uid")].get("ctl") or exported[e.get("uid")].get("arrayctl")):
             el = exported[e.get("uid")]
             lost.append("%s '%s' holds an instance of %s" % (el.tag, el.get("_name") or "uid " + el.get("uid"), links[uid]))
     return list(dict.fromkeys(lost))
