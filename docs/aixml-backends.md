@@ -5480,6 +5480,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
 
 - **Format Into File and Scan From File** take any number of values, as their string siblings do; three or five were refused
   or put on a five-value template with two left over.
+## Type arithmetic on clusters field by field (2026-12-24)
+
+**Eight more small refusals and one silent loss** (2026-12-25), from NI's shipping examples:
+- **Arithmetic on clusters** is typed field by field - with a scalar, another cluster, or an array of clusters - where a
+  node with a cluster operand was refused for its result type. Measured in LabVIEW 2026.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

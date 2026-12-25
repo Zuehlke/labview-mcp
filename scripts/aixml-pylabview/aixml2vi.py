@@ -2596,8 +2596,29 @@ def measure_type(name, types):
 
 def elementwise_type(types):
     """What an ELEMENTWISE primitive makes of these inputs: the array shape of whichever of them is
-    an array, around their joined scalar type. None where the inputs do not say: two array
-    shapes, a cluster, a refnum, scalars that do not join."""
+    an array, around their joined scalar type. A CLUSTER is taken field by field, with a scalar or a
+    second cluster, and keeps its first cluster's names. None where the inputs do not say: two array
+    shapes, a refnum, scalars that do not join."""
+    ts = [_as_array(typedef_inner(t)) for t in types]
+    dims = {len(t.findall("Dimension")) for t in ts if t.get("Type") == "Array"}
+    ts = [typedef_inner(elem_of(t)) if t.get("Type") == "Array" else t for t in ts]
+    clusters = [t for t in ts if t.get("Type") == "Cluster"]
+    if clusters:
+        # `array of points * factor` was the donor's plain double, and the Build Array behind it
+        # refused (NI's PDE Flexible Element_Grid Points.vi, 2026-12-25)
+        out = copy.deepcopy(clusters[0])
+        if len(dims) > 1 or len({len(fields(c)) for c in clusters}) != 1:
+            return None
+        for i, f in enumerate(fields(out)):
+            e = elementwise_type([fields(t)[i] if t.get("Type") == "Cluster" else t for t in ts])
+            if e is None:
+                return None
+            e = copy.deepcopy(e)
+            if f.get("Label") is not None:
+                e.set("Label", f.get("Label"))
+            out[list(out).index(f)] = e
+        out = unlabel(out)
+        return array_type(out, dims.pop()) if dims else out
     shape, leaves = None, []
     for t in types:
         t = _as_array(typedef_inner(t))
