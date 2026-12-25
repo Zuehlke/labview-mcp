@@ -49,6 +49,9 @@ public sealed class ComposerPanelObjectsTests
         Assert.True(run.ExitCode == 0, run.StdErr);
     }
 
+    // an authored window, as nearly every NI export has one: its pane starts at (0, 0)
+    private const string Window = "<?lvmcp window left=\"100\" top=\"100\" width=\"600\" height=\"400\"?>\n";
+
     /// <summary>The front panel composed of a document, and the document read back.</summary>
     private static async Task<(XDocument Panel, string Read)?> ComposeAsync(string elements, string trailers, bool tabs = false)
     {
@@ -69,7 +72,7 @@ public sealed class ComposerPanelObjectsTests
     [Fact]
     public async Task A_free_text_and_a_box_are_composed_where_they_were_and_read_back()
     {
-        if (await ComposeAsync(Controls, """
+        if (await ComposeAsync(Controls, Window + """
             <?lvmcp place at="4201:100,40 4202:100,240,h"?>
             <?lvmcp paneltext z="0" bounds="10,20,60,400" segments="[[&quot;Overview&quot;, &quot;bold&quot;], [&quot;: a &lt; \u00fc\\nsecond line&quot;, &quot;&quot;]]"?>
             <?lvmcp paneltext z="2" bounds="95,180,130,200" text="+" style="size:36"?>
@@ -101,7 +104,7 @@ public sealed class ComposerPanelObjectsTests
     [Fact]
     public async Task A_tab_control_is_its_enum_and_nothing_of_its_pages_is_strewn_over_the_panel()
     {
-        if (await ComposeAsync(Controls + TabControl, TabTrailers) is not { } vi) return;
+        if (await ComposeAsync(Controls + TabControl, Window + TabTrailers) is not { } vi) return;
         Assert.DoesNotContain(vi.Panel.Descendants(), e => Class(e) == "tabControl");
         Assert.All(OnPanel(vi.Panel), o => Assert.Equal("fPDCO", Class(o)));
         Assert.Contains("uint32{One,Two}", vi.Read);
@@ -110,7 +113,7 @@ public sealed class ComposerPanelObjectsTests
     [Fact]
     public async Task On_request_a_tab_control_has_its_pages_with_their_controls_and_texts()
     {
-        if (await ComposeAsync(Controls + TabControl, TabTrailers, tabs: true) is not { } vi) return;
+        if (await ComposeAsync(Controls + TabControl, Window + TabTrailers, tabs: true) is not { } vi) return;
         var tab = Assert.Single(vi.Panel.Descendants(), e => Class(e) == "tabControl");
         var pages = tab.Element("pageList")!.Elements().Select(p => p.Element("zPlaneList")!.Elements().Select(Class).ToArray()).ToArray();
         Assert.Equal(2, pages.Length);
@@ -139,6 +142,19 @@ public sealed class ComposerPanelObjectsTests
             .Single(l => l.StartsWith("<?lvmcp paneltext z=") && l.Contains("Overview")).Split(" bounds=")[1];
         Assert.Equal(Overview(xml), Overview(back));
         Assert.Contains("panel not carried: tab control 'Tab Control': its pages 'Number + Number' (3 controls)", await File.ReadAllTextAsync(xml));
+    }
+
+    [Theory]
+    [InlineData(@"Collections\Map Collection - Word Counting.vi", 12)]
+    [InlineData(@"Application Control\VI Server\To More Specific Class\To More Specific Class.vi", 11)]
+    public async Task A_text_stands_where_the_panel_shows_it(string example, int top)
+    {
+        // these panes start at (46, 0), and the texts at -34 and -35: taken as they are, they were above the window
+        if (AixmlComposer.Locate(out _) is null || ShippingExamples.Find(example) is not { } ni) return;
+        using var tree = new TempTree("lvmcp-panel-");
+        var xml = tree.PathOf("a.xml");
+        await RunAsync(tree, "vi2aixml.py", false, ni, xml);
+        Assert.Contains($"bounds=\"{top},", File.ReadLines(xml).Single(l => l.StartsWith("<?lvmcp paneltext") && l.Contains("Overview")));
     }
 
     [Fact]

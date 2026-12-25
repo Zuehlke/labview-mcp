@@ -4294,6 +4294,59 @@ part, which LabVIEW adds, is left out (no visible difference); a Boolean's `MinB
 recomputed. A two-digit `uint8` element or a long string in an array element is clipped by the
 element width - LabVIEW's helper did the same. Tests: `ComposerTidyAndIconTests`.
 
+### What lies on the front panel beside the controls (2026-12-25)
+
+AIXML has no element for a free text, a line, a box, a tab control's pages or a control's place. Until
+2026-12-25 an edit (export, change, compose) lost all of it without a word. Over the 1607 VIs of NI's LabVIEW
+2026 examples: 1347 free texts in 794 VIs, 368 lines, boxes and pictures in 122, 88 groups in 43, 62 tab
+controls with 215 pages in 58 (none inside another, none a typedef), splitter bars in 4.
+
+The reader writes them after `</VI>` and the pylabview composer builds them again:
+
+```xml
+</VI>
+<?lvmcp place at="4201:100,40 4202:100,240,h"?>
+<?lvmcp paneltext z="0" bounds="10,20,60,400" segments="[[&quot;Overview&quot;, &quot;bold&quot;], [&quot;: what it does&quot;, &quot;&quot;]]"?>
+<?lvmcp paneltext z="2" bounds="95,180,130,200" text="+" style="size:36"?>
+<?lvmcp panelshape z="4" bounds="80,10,140,420" image="-303" flags="1" colours=",00B3B3B3"?>
+```
+
+- **`place`**: `<uid>:<top>,<left>` per control, front to back, `,h` where its label is hidden (`s0:` is the first
+  `subpanel` trailer). The point is the top left of the control's BODY, not of its label. Written only where the
+  panel has a text, shape or tab control; without it the controls stand in the composer's columns as before. A
+  control the edit adds has no entry: it goes below everything else.
+- **`paneltext`**: `text` with one `style`, or `segments`, a JSON list of [text, style]. A style is any of
+  `bold`, `size:<n>`, `font:<name>`, `color:<8 hex digits>`; `kind:` and `weight:` are font numbers carried as they
+  are. A line break is `\0A` in `text`, `\\n` in `segments`. `bounds` is top, left, bottom, right: the box does not
+  grow with a longer text. `record` and `colours` appear only where they are not the usual ones.
+- **`panelshape`**: a line or box, `image` LabVIEW's own drawing by its negative number.
+- `z` is the place from the front among all of these. A key without `="..."`, a style word or a place that cannot
+  be read refuses the document.
+- Coordinates are the panel's as SHOWN: the pane's own corner and scroll position are added. NI's panes start at
+  (46, 0) in most examples, and their texts at negative tops.
+
+**What is not carried is named**, one line each, `<!-- vi2aixml: panel not carried: ... -->`, and in
+`panelNotCarried` with `panelNote` in the answers of `lvai_convert_vi_to_aixml` and `lvai_convert_vis_to_aixml`:
+an embedded picture, a text or drawing inside a cluster, a group (its members come back as single objects),
+splitter bars (one pane comes back), and a tab control with everything on its pages.
+
+**Tab controls are read, not composed by default.** The export has `<?lvmcp tab uid= size= look= ...?>` and
+`page="<tab uid>:<page>"` on the other trailers, and with the environment variable `AIXML2VI_TABS=1` the composer
+builds the control with its pages. LabVIEW 2026 ENDED while loading the first such copy (NI's Programmatically
+Manipulate a Tab Control.vi). The parts had lost one of the two pictures of the enum's arrow buttons, which was
+corrected; whether that was the cause is not known, because nothing has been loaded since. Until a copy loads, the
+tab control comes back as its enum, as before.
+
+**Checked from the files only:** copies read back give the same trailers. No composed panel with a free text has
+been opened in LabVIEW yet.
+
+**Not carried and not named:** a control's SIZE (it has its part's, so 8 of 49 copies had an overlap the
+original had not) and the place of its label beside its body.
+
+**Clean Up Panel** moves texts and shapes with the controls that are off the pane, as one block, below the
+others (`docs/panel-layout.md`); it is skipped where the `window` trailer names the window, as nearly every NI
+export does.
+
 ### Cluster constants as icons (2026-12-08)
 
 The user switched three cluster constants of a generated ATM main VI to View Cluster as Icon by

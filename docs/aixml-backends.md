@@ -5432,6 +5432,13 @@ The reader's own export of an unedited NI example did not compose again, or lost
   typedef instances the export does not name, with `typedefNote` saying what to do; until then they stood only in a comment
   of the file. Absent when there is none. NI's own exports served from the cache carry no such comment.
 
+## Free texts, lines and boxes of a front panel are carried (2026-12-25)
+
+An edit lost them without a word: 1347 free texts in 794 of NI's 1607 examples. They travel after `</VI>` with the controls'
+places among them (`docs/aixml-reference.md`, "What lies on the front panel beside the controls"). What is not carried is a line
+`panel not carried: ...` there and `panelNotCarried` in the export tools' answers. A tab control still comes back as its enum and
+is named; `AIXML2VI_TABS=1` composes it, which is for measurements only: LabVIEW ended twice while loading such a copy.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

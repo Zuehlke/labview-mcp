@@ -92,11 +92,11 @@ class Panel:
                     self._pane(p.find(half), top + t, left + l)
         elif p.get("class") == "pane":
             self.panes += 1
-            # `origin` is the negated scroll position, (h, v): what is composed is not scrolled, so each
-            # object goes where the panel SHOWS it
+            # `origin` is the negated scroll position, (h, v), and a pane's bounds start at (46, 0) under a
+            # tool bar, with a text at -35 shown at 11: what is composed starts at (0, 0), not scrolled, so
+            # each object goes where the panel SHOWS it. With both added 437 of 442 texts of the examples
+            # whose pane starts elsewhere lie inside their window, without the bounds 136
             h, v = [int(x) for x in (p.findtext("origin") or "0, 0").strip("() ").split(",")[:2]]
-            if self.panes == 1 and p.tag == "paneHierarchy":
-                t, l = 0, 0         # the only pane: its bounds are the window's, whatever corner they name
             self._zlist(p.find("zPlaneList"), None, top + t + v, left + l + h)
 
     def _zlist(self, z, page, top, left, count=None):
@@ -575,13 +575,17 @@ def arrange(c, given, move):
     c.on_page = {}
     if not (given["place"] or given["paneltext"] or given["panelshape"]):
         return
+    # the places are as SHOWN (Panel._pane); an authored window makes the pane start at (0, 0), the skeleton's
+    # own starts under a tool bar
+    pane = c.fp.find("root/paneHierarchy")
+    corner = (0, 0) if c.window_geometry else tuple(-x for x in bounds(pane)[:2])
     tabs = {a.get("uid"): fps[a.get("uid")] for a in given["tab"]
             if a.get("uid") in fps and fps[a.get("uid")].find("ddo").get("class") == TAB_CLASS}
 
     def frame(page, what):
         """(top, left) of the page's tab control, or None where the document has the page no more."""
         if page is None:
-            return 0, 0
+            return corner
         tab = tabs.get(page[0])
         if tab is None or page[1] >= len(tab.find("ddo/pageList")):
             c.report.append("NOTE: %s was on page %d of the tab control %s, which is gone" % (what, page[1] + 1, page[0]))
