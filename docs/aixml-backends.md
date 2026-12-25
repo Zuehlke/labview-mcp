@@ -5524,6 +5524,9 @@ The reader's own export of an unedited NI example did not compose again, or lost
 - **Not A Refnum into Register For Events** unregisters that event of the registration wired in; it was refused for its type,
   and so was every wire from the constant to a node that does not name its own refnum type. Measured: the event fired
   afterwards does not arrive and the Event Structure times out, with the event wired instead it does.
+## Compose a registration refnum of clusters of user events (2026-12-24)
+
+- **A registration refnum of clusters of user events** is composed on a panel, with the code of a single user event.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

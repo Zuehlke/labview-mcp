@@ -1563,7 +1563,8 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         for item in split_type(me.group(1)):
             t, lab = split_field(item)
             kid = type_tree(t, lab, _top=False)
-            if kid.get("RefType") != "UserEvent":
+            # ... or a CLUSTER of them, which carries the same code (NI's Actor Framework examples, 2026-12-25)
+            if any(f.get("RefType") != "UserEvent" for f in (fields(kid) or [kid] if kid.get("Type") == "Cluster" else [kid])):
                 raise Unsupported("type %r: only user events are composable in an event registration" % aixml_type)
             for k, v in (("ref.CField0", "0x0001"), ("ref.CField2", "0x0000"), ("ref.CField4", "0x03E8")):
                 kid.set(k, v)
