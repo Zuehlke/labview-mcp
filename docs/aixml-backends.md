@@ -5113,6 +5113,15 @@ The reader's own export of an unedited NI example did not compose again until th
   load and took the .ctl's value. The copy read back equal; only the value LabVIEW loads showed it. Constants kept
   theirs, and so did controls bound to a .ctl of the file route, whose `Flag1` is 0.
 
+## A typedef with a typedef as a field (2026-12-24)
+
+  165 of 525 DQMH VIs lost the link on a constant and 82 on a control or indicator.
+- **A typedef with a typedef as a FIELD is bound in the file, with the inner link** (`Module Data--cluster.ctl`; until
+  2026-12-25 it was composed plain and left to LabVIEW's Replace, `typedefNotBound`). LabVIEW saves the inner one as a
+  `typeDef` holder of its own inside the outer's body, and its `TDCC` record in LIfp/LIbd carries `TypedLinkFlags`
+  2048 where every holder it names is such an inner one (0 as soon as one is not), as does the `VICC` in LIvi: so in all
+  525 DQMH VIs. An array typedef inside, or a nested `.ctl` that is not found, is still left to Replace.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
