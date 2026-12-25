@@ -1073,6 +1073,17 @@ def refuse_bad_tunnel_ids(vi):
             % ", ".join("%r (uid %s)" % (i or "", u) for u, i in bad[:5]))
 
 
+def refuse_containers_without_uid(vi):
+    """A structure, frame or shift register with something nested in it and no `uid`. What is nested
+    names it as uid_parent, so nothing can be placed: a <ShiftReg> ended in a bare StopIteration in
+    add_shiftreg (ATM run 42, 2026-12-25), a loop or frame in a message about a net crossing a
+    boundary. lvai_check_aixml says the same as containerWithoutUid."""
+    bad = [e for e in vi.iter() if e is not vi and len(e) and not e.get("uid")]
+    if bad:
+        raise Unsupported("%s: no uid, and other elements are nested in it - give it one" % ", ".join(
+            "<%s%s>" % (e.tag, " " + e.get("_name") if e.get("_name") else "") for e in bad[:5]))
+
+
 def split_top(s, sep=","):
     """Split at `sep` outside braces and brackets."""
     out, depth, cur = [], 0, []
@@ -16564,6 +16575,7 @@ class Composer:
         self.doc = vi
         normalise_property_access(vi)
         refuse_bad_tunnel_ids(vi)
+        refuse_containers_without_uid(vi)
         self.vi_name = unescape(vi.get("_name") or "Composed.vi")
         # the reader's connector pane PATTERN, after </VI> where NI's service ignores it: a
         # recomposed subVI keeps the pattern its callers were linked against (vi2aixml.py)

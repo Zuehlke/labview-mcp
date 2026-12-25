@@ -23,13 +23,15 @@ namespace LabVIEWMcp.Infra;
 /// </summary>
 internal static class ClassMemberListing
 {
-    internal sealed record Result(string Action, string? ClassPath, string? Note)
+    internal sealed record Result(string Action, string? ClassPath, string? Note, string? Scope = null)
     {
         internal JsonObject Fact() => new()
         {
             ["action"] = Action,
             ["classPath"] = ClassPath,
             ["note"] = Note,
+            // an override listed with the scope of the method it overrides
+            ["scope"] = Scope,
         };
     }
 
@@ -89,6 +91,11 @@ internal static class ClassMemberListing
                 $"{Path.GetFileName(classPath)} does not list {Path.GetFileName(vi)}, so the VI reads " +
                 "'library does not claim to own this VI'.");
 
+        // AN OVERRIDE CARRIES ITS PARENT'S SCOPE. Listed with none it is public, and LabVIEW loads it broken
+        // beside a protected or community parent method (2026-12-25, docs/cold-build-oo-station.md)
+        var name = Path.GetFileName(vi);
+        var inherited = ClassLineage.InheritedScope(classPath, name) is { } s and (3 or 4) ? s : (int?)null;
+
         // LabVIEW's own byte style kept - BOM and line endings (LvTextFile)
         try
         {
@@ -99,9 +106,11 @@ internal static class ClassMemberListing
             var close = text.LastIndexOf("</LVClass>", StringComparison.Ordinal);
             if (close < 0) return new Result("classUnreadable", classPath, "No </LVClass> closing tag.");
             var item = $"\t<Item Name=\"{Escape(Path.GetFileName(vi))}\" Type=\"VI\" URL=\"{Escape(Url(classPath, vi))}\"/>{style.Newline}";
-            LvTextFile.Write(classPath, text[..close] + item + text[close..], style);
+            var listing = text[..close] + item + text[close..];
+            if (inherited is { } scope) listing = OwnerXmlEdit.SetScope(listing, [name], scope, classMembers: true);
+            LvTextFile.Write(classPath, listing, style);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
         {
             return new Result("classNotWritable", classPath,
                 $"The class file could not be written, so it does not list the VI: {e.Message}");
@@ -109,7 +118,8 @@ internal static class ClassMemberListing
         return new Result("listed", classPath,
             "The composed method was listed in its class (one <Item> written into the .lvclass). " +
             "Write it with no project holding the class open: LabVIEW's next save of a class it " +
-            "holds would drop the entry, and the VI then reads 'library does not claim to own this VI'.");
+            "holds would drop the entry, and the VI then reads 'library does not claim to own this VI'.",
+            inherited switch { 3 => "protected", 4 => "community", _ => null });
     }
 
     /// <summary>The member URL LabVIEW writes: relative to the .lvclass taken as a FOLDER.</summary>
@@ -120,7 +130,7 @@ internal static class ClassMemberListing
         return "../" + relative.Replace('\\', '/');
     }
 
-    private static string? FindClass(string vi, string classFile)
+    internal static string? FindClass(string vi, string classFile)
     {
         var dir = Path.GetDirectoryName(vi);
         for (var level = 0; dir is not null && level <= LevelsUp; level++, dir = Path.GetDirectoryName(dir))

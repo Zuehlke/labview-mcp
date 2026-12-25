@@ -626,9 +626,21 @@ internal static class AixmlCheck
     {
         foreach (var element in root.Descendants())
         {
-            if (element.Attribute("inputs") is null && element.Attribute("outputs") is null) continue;
             if ((string?)element.Attribute("uid") is { Length: > 0 }) continue;
             var name = element.Attribute("_name")?.Value ?? element.Attribute("_id")?.Value ?? "";
+            if (element.Attribute("inputs") is null && element.Attribute("outputs") is null)
+            {
+                // A structure, frame or shift register: what is nested in it names it as uid_parent.
+                // ATM run 42 (2026-12-25): a <ShiftReg> without one ended the composer in a bare
+                // StopIteration; a loop, frame or Event Structure without one was refused with a
+                // message about a NET that crosses a boundary or has no source.
+                if (element.HasElements)
+                    findings.Add(new Finding(Severity.Error, "containerWithoutUid",
+                        $"<{element.Name.LocalName}{(name.Length > 0 ? $" {name}" : "")}> has no uid, and " +
+                        $"{element.Elements().Count()} element(s) are nested in it (first " +
+                        $"<{element.Elements().First().Name.LocalName}>). They name it as uid_parent: give it a uid."));
+                continue;
+            }
             findings.Add(new Finding(Severity.Error, "wireEndWithoutUid",
                 $"<{element.Name.LocalName}{(name.Length > 0 ? $" {name}" : "")}> carries inputs or " +
                 "outputs and has no uid. A net is named uid.terminal, so nothing can wire to it: " +

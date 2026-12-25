@@ -93,7 +93,9 @@ PRIVATE. Existing code is not moved into or out of a library unasked.
   names alike, by position, so only the export settles it. `lvai_add_to_library` `scope: "private"`
   sets it on each new item and verifies `NI.LibItem.Scope` 2 in the saved `.lvlib`
   (`verify.scopeWrong`). Measured on `experiments\library-2026-11-11`: `Internal Helper.vi` came out
-  with the property, `Public Api.vi` (no scope asked) without.
+  with the property, `Public Api.vi` (no scope asked) without. An item that a VI outside the library calls is refused
+  since 2026-12-25 (`hasCallers`, nothing written): it had come out private and its callers broken
+  (`docs/cold-build-oo-station.md` §3). The nearest project is searched when `projectPath` is not named.
 - **Folders** come from `lvai_move_to_folder`, which handles a plain `.lvlib` and creates the folder
   - `lvai_add_to_library`'s `folder` refuses one that does not exist yet.
 - **A folder is named by a unique NAME or by its PATH** (since 2026-12-15, docs/lvclass-creation.md

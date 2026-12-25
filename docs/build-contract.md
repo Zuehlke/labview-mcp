@@ -440,6 +440,9 @@ agent's call was refused or did harm. Since the lock the graft runs alone by its
 scaffold and grafts on `ready: true`, in one go and with one report:
 - `ready` = every contract VI that the builder's VIs reach through `calls`, through other VIs too, exists, is
   no stub and has the promised pane. The builder's own VIs and VIs nobody of its calls do not count;
+- DYNAMIC DISPATCH counts (2026-12-25): overrides of a called method in the contract, and the same-named method of a
+  class above an override (`Call Parent Class Method`). The hierarchy is read from the `.lvclass` files at every look;
+  a same-named member whose class does not exist yet counts as an override. `reachedAs` says why such a VI is waited for;
 - a call waits up to 40 s inside the server and looks at the files once a second. It reads no LabVIEW and is
   no call into it, so it never holds up the project lock;
 - `notReady` names each open VI with its builder and `stub`, `notBuilt`, `unreadable` or `differs`.
@@ -492,6 +495,11 @@ edit of a `.lvproj` and the listing of a composed method have the file for that 
 side by side, also into one project (accessors of 8 classes: 7.5 s before and after). It holds between
 processes, so for `--call` and for a second server too. After 5 minutes the answer is `ownerBusy`, nothing done.
 A project, class or library that is being written at that moment is read some milliseconds later instead of failing.
+
+**Creating takes the turn too (2026-12-25, `docs/cold-build-oo-station.md` §3).** Before, creations at once into a
+`.lvproj` that did not exist yet lost entries although all answered `ok`, and one class created twice at once answered
+`ok` twice, one overwriting the other. Now 12 at once were listed in 8 of 8 rounds, and the second creation answers
+`alreadyExists`.
 
 **LabVIEW's route of `lvai_create_class`, `lvai_create_interface` and `lvai_create_accessors` runs alone too.** It
 opens a throwaway `<name>-loadcheck.lvproj` and later closes the ACTIVE project. Two classes, an interface and a run of

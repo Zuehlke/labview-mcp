@@ -1456,12 +1456,8 @@ internal sealed class TypedefTools
         {
             if (!int.TryParse((string?)terminal.Attribute("TypeID"), out var id) || id < 0 || id >= flat.Count)
                 continue;
-            var type = flat[id];
-            if ((string?)type.Attribute("Type") != "TypeDef") continue;
-            var ctl = type.Elements("Label").Select(l => (string?)l.Attribute("Text"))
-                .LastOrDefault(t => t is not null && t.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase));
-            if (ctl is null) continue;
-            found.Add(new PaneTypedef(FlatDefaults.FromPyLabview((string?)type.Element("TypeDesc")?.Attribute("Label")) ?? "", ctl));
+            if (PaneDispatch.TypedefOf(flat[id], flat) is { } typedef)
+                found.Add(new PaneTypedef(typedef.Terminal, typedef.Typedef));
         }
         return found;
     }

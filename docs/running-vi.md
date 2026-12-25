@@ -230,6 +230,10 @@ What it gives up, against the switch it replaces:
   not recorded. After an odd failure around a press, ask and run again before changing the VI.
 - **It needs the panel window, in front.** `start` opens the panel; a scenario takes the
   foreground for each press. A person typing during a scenario can take the key.
+- **Not on a locked screen.** Windows' lock screen is then the window in front and stays there, so presses are lost
+  while the answer still says `ok: true`. `SignalLatchedTests` failed four times out of four on 2026-12-25: three times
+  1 of 3 presses was made, once 3 were posted and the VI counted fewer. The lock screen was recorded in front for the
+  last three. A failed interactive test says nothing until the screen is unlocked.
 - **The press is not confirmed.** The tool knows the key was posted, not that the VI handled it:
   the `aixml-backends.md` measurement lost one press in its first five runs and none in the next
   fifteen. Follow a press with an expectation of what it should cause.
@@ -350,3 +354,11 @@ it before the run would edit the user's VI in memory and leave it modified" - an
 `lvai_run_vi_and_read_values` takes `expectJson`: the values the run must produce, checked in the
 same call by the same rules as a `read` step's `expect` here, plus arrays element by element and
 clusters as objects. `ok` turns false and `firstFailure` names the path. `docs/wiring-check.md` §2.
+
+## The close box: post `SC_CLOSE`, never `WM_CLOSE` (measured 2026-12-25)
+
+The tool has no action for the close box. To test a `Panel Close?` frame from outside, post what a click on the X sends:
+`WM_SYSCOMMAND` (0x112) with `SC_CLOSE` (0xF060) to the panel window. `WM_CLOSE` (0x10) closes the panel whatever the VI's
+`Discard?` says: the window was gone 14 to 27 ms after it in four VIs whose filter node discards the event, while the same
+VI (`Discard?` TRUE, loop goes on) kept its window with `SC_CLOSE`. It showed up as an ATM that seemed to lose its goodbye
+text (`docs/cold-build-atm-pc-oo-42.md`); the diagram was right.

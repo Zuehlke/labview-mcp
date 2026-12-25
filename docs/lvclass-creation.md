@@ -2688,6 +2688,8 @@ or LabVIEW's add has).
 
 ## 11. A new class, a new interface and the accessors written in the FILES (2026-12-24)
 
+Twelve classes created at once took 1.1 s against 7 s one after another (`docs/cold-build-oo-station.md` §2).
+
 `lvai_create_class`, `lvai_create_interface` and `lvai_create_accessors` need no LabVIEW and no project any
 more. `route` omitted is the file route; what it does not fit goes to NI's provider and the answer says why
 (`fileRouteSkipped`); `"file"` refuses instead (`fileRouteRefused`), `"labview"` is the provider only. §0 to §5

@@ -57,15 +57,33 @@ internal static class OwnerTurn
         ["lvai_set_owner_icon"] = "ownerPath",
     };
 
+    /// <summary>
+    /// The tools that CREATE a class, and the argument with its name; the folder is `directory`. The same
+    /// class created twice at once answered `ok` twice, 4 of 4 times, one file over the other (2026-12-25):
+    /// both had looked for the file before either wrote it. The second now waits and finds it.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> Creating = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["lvai_create_class"] = "className",
+        ["lvai_create_interface"] = "interfaceName",
+    };
+
     /// <summary>The files this async flow has.</summary>
     private static readonly AsyncLocal<ImmutableHashSet<string>?> Held = new();
 
     /// <summary>The owner a call edits, or null.</summary>
     internal static string? OwnerOf(string tool, IDictionary<string, JsonElement>? arguments)
     {
-        if (arguments is null || !Editing.TryGetValue(tool, out var name) || !arguments.TryGetValue(name, out var value)
-            || value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: > 0 } path) return null;
-        try { return Key(path); }
+        if (arguments is null) return null;
+        string? Text(string argument) => arguments.TryGetValue(argument, out var value)
+            && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
+        try
+        {
+            if (Creating.TryGetValue(tool, out var named))
+                return Text("directory") is { } folder && Text(named) is { } created
+                    ? Key(Path.Combine(folder, created + ".lvclass")) : null;
+            return Editing.TryGetValue(tool, out var name) && Text(name) is { } path ? Key(path) : null;
+        }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException) { return null; }
     }
 

@@ -42,7 +42,8 @@ internal sealed class BuildContractTools
         by its path.
         mode=callees (during a parallel build, no LabVIEW): `ready` once every VI that
         `forBuilder`'s VIs call, directly or through other contract VIs, is REAL - no stub, pane
-        as promised. Waits up to 40 s by itself, else `notReady` names what is missing; call
+        as promised. Overrides of a method they call, and the method an override calls as its
+        parent's, count too (`reachedAs`). Waits up to 40 s by itself, else `notReady` names what is missing; call
         again. The main-VI builder asks it after its scaffold and grafts on `ready`.
         """)]
     public async Task<string> CheckBuildContractAsync(
@@ -569,20 +570,35 @@ internal sealed class BuildContractTools
         if (!doc.BuilderNames.Contains(builder, StringComparer.OrdinalIgnoreCase))
             return NoSuchBuilder(doc, contractPath, builder);
 
-        var callees = BuildContract.CalleesOf(doc, builder);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var until = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 0, LongestCalleeWaitSeconds));
         // a VI is read again only when its file changed: a poll costs a look at the files
         var seen = new Dictionary<int, (DateTime Written, JsonObject Entry)>();
         List<JsonObject> open;
+        List<BuildContract.Vi> callees;
         while (true)
         {
             open = [];
+            // asked again on every look: a class made meanwhile says which methods are overrides
+            var classes = new Dictionary<int, (string? File, IReadOnlyList<string> Above)>();
+            var reachedAs = new Dictionary<int, string>();
+            callees = BuildContract.CalleesOf(doc, builder, ClassOf, reachedAs);
+            (string? File, IReadOnlyList<string> Above) ClassOf(BuildContract.Vi vi)
+            {
+                if (classes.TryGetValue(vi.Index, out var known)) return known;
+                var file = ClassMemberListing.FindClass(vi.FullPath, vi.Owner!.Split(':')[^1]);
+                return classes[vi.Index] = (file, file is null ? [] : ClassLineage.Above(file));
+            }
+            void Open(BuildContract.Vi vi, JsonObject entry)
+            {
+                if (reachedAs.TryGetValue(vi.Index, out var why)) entry["reachedAs"] = why;
+                open.Add(entry);
+            }
             foreach (var vi in callees)
             {
                 if (!File.Exists(vi.FullPath) || BuildContract.IsStubFile(vi.FullPath))
                 {
-                    open.Add(new JsonObject
+                    Open(vi, new JsonObject
                     {
                         ["vi"] = vi.Path,
                         ["builder"] = vi.Builder,
@@ -596,7 +612,7 @@ internal sealed class BuildContractTools
                 if (last.Entry["status"]!.GetValue<string>() is "match" or "exists") continue;
                 var entry = last.Entry.DeepClone().AsObject();
                 entry["builder"] = vi.Builder;
-                open.Add(entry);
+                Open(vi, entry);
                 // read in the middle of its builder's write: look again next time
                 if (entry["status"]!.GetValue<string>() == "unreadable") seen.Remove(vi.Index);
             }

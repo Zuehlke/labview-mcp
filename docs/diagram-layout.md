@@ -3456,6 +3456,7 @@ A model with little context reads `ok` and stops. So every answer that wrote a V
 | `skipped` | asked for, but no step ran (read `savingStepsSkipped`) |
 | `openVI` | `openVI` skips the clean-ups |
 | `dqmhMain` | a DQMH Main.vi, left as Delacor drew it on purpose |
+| `endedEarlier` | the call failed at a step before the layout, which the note names: fix that and generate again (before 2026-12-25 this said `skipped`) |
 | `convertOnly` | the client's own `lvai_convert_aixml_to_vi`; the server's tools that convert inside a pipeline are not marked |
 
 Report-only: `ok` is never changed. Both VI agents read it and lay out a deliverable that is not

@@ -219,7 +219,7 @@ internal sealed class MemberScopeTools
     private static bool IsVi(string name) =>
         name.EndsWith(".vi", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".vim", StringComparison.OrdinalIgnoreCase);
 
-    private static string? NearestProject(string path)
+    internal static string? NearestProject(string path)
     {
         if (AixmlTools.NearestProjectFolder(path) is not { } folder) return null;
         var projects = Directory.GetFiles(folder, "*.lvproj");
@@ -249,7 +249,7 @@ internal sealed class MemberScopeTools
     }
 
     /// <summary>Every member file of an owner, those of the classes and libraries it lists included.</summary>
-    private static List<string> Contents(string ownerPath)
+    internal static List<string> Contents(string ownerPath)
     {
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var open = new Queue<string>([ownerPath]);

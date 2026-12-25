@@ -1180,8 +1180,12 @@ internal sealed class ClassTools
                     ["dynamicDispatchFrom"] = dispatch[i].From,
                     // null = the file was not read; [] = read, and no pane terminal is a typedef
                     ["paneTypedefs"] = paneFacts[i] is { } facts
-                        ? new JsonArray([.. facts.Typedefs.Select(t => (JsonNode)new JsonObject
-                            { ["terminal"] = t.Terminal, ["typedef"] = t.Typedef })])
+                        ? new JsonArray([.. facts.Typedefs.Select(t =>
+                        {
+                            var one = new JsonObject { ["terminal"] = t.Terminal, ["typedef"] = t.Typedef };
+                            if (t.ArrayElement) one["arrayElement"] = true;   // the array's ELEMENT is the typedef
+                            return (JsonNode)one;
+                        })])
                         : null,
                 });
 
@@ -1288,7 +1292,7 @@ internal sealed class ClassTools
     /// after the provider run, and the parent needs no entry at all now that it is opened from its
     /// path rather than searched for among an open project's classes.
     /// </summary>
-    private static string? EnsureUserProject(string? projectPath, string classPath,
+    internal static string? EnsureUserProject(string? projectPath, string classPath,
                                              string? parentClassPath, string lvVersion)
     {
         if (projectPath is not { Length: > 0 }) return null;
@@ -1297,7 +1301,7 @@ internal sealed class ClassTools
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         // An EMPTY project, not one listing the class: LabVIEW opens a modal search dialog for a
         // project item whose file is not there yet, and a modal dialog stops every call.
-        if (!File.Exists(full)) LvTextFile.WriteNew(full, LvClass.Project([], lvVersion));
+        CreateProjectIfMissing(full, () => LvClass.Project([], lvVersion));
 
         // The parent is listed for the READER's benefit - a hierarchy the project does not show is
         // confusing - not because anything in the run needs it there. NOT a parent from the
@@ -1319,6 +1323,20 @@ internal sealed class ClassTools
         }
 
         return full;
+    }
+
+    /// <summary>
+    /// A new .lvproj, looked for and written in ONE turn (<see cref="OwnerTurn"/>). Until 2026-12-25 the look
+    /// came first and the write had no turn: of 12 classes created at once into a project that did not exist
+    /// yet, one call wrote the empty project over the entries others had made, and all 12 answered `ok`.
+    /// </summary>
+    internal static bool CreateProjectIfMissing(string full, Func<string> content)
+    {
+        if (File.Exists(full)) return false;
+        using var turn = OwnerTurn.Hold(full);
+        if (File.Exists(full)) return false;
+        LvTextFile.WriteNew(full, content());
+        return true;
     }
 
     /// <summary>
@@ -1380,9 +1398,8 @@ internal sealed class ClassTools
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         var url = LvClass.RelativeUrl(full, classPath);
 
-        if (!File.Exists(full))
+        if (CreateProjectIfMissing(full, () => LvClass.Project(ParentEntry(full), lvVersion)))
         {
-            LvTextFile.WriteNew(full, LvClass.Project(ParentEntry(full), lvVersion));
             return (full, false, new JsonObject
             {
                 ["step"] = "project",

@@ -280,7 +280,7 @@ the main GUI (`cleanUpPanel` false for the main VI) - NI's Arrange FP PORTED and
 file (columns and rows from the connector pane, `error in`/`error out` on the
 bottom row; LabVIEW's route for a VI it holds, `fileRouteSkipped`; `docs/panel-layout.md`). `ok: false` with `failedAtStep: connectorPane`
 still wrote the VI. **Every answer that wrote a VI says `laidOut` at the TOP**: `false`
-carries `notLaidOut.reason` - `layoutFailed`, `notAsked`, `skipped`, `openVI`, `dqmhMain`, and
+carries `notLaidOut.reason` - `layoutFailed`, `notAsked`, `skipped`, `openVI`, `dqmhMain`, `endedEarlier` (failed before the layout), and
 `convertOnly` on a client's own `lvai_convert_aixml_to_vi` - while `ok` stays as it was. A user's
 diagram with the composer's tidy and none of our layout showed why: a failed layout and a skipped
 one were visible only inside a step. `docs/diagram-layout.md` §8n. `docs/bulk-operations.md`, `docs/diagram-layout.md`.

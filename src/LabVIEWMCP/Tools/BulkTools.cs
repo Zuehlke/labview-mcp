@@ -690,6 +690,12 @@ internal sealed class BulkTools
         else if (step is not null && !IsTrue(step["ok"]))
             (reason, note) = ("layoutFailed", (step["note"]?.GetValue<string>() ?? "") +
                               " Lay it out with lvai_layout_diagram.");
+        // the call ended before its layout step - a VI written and not executable, above all. "skipped" sent
+        // the reader to a savingStepsSkipped that was not there (2026-12-25)
+        else if (step is null && o["failedAtStep"] is JsonValue at && at.TryGetValue<string>(out var ended)
+                 && (o["steps"] as JsonArray)?.OfType<JsonObject>().Any(s => StepName(s) == "savingStepsSkipped") != true)
+            (reason, note) = ("endedEarlier", $"The call ended at step '{ended}', before the layout. Fix that and generate " +
+                              "again; the VI is laid out then.");
         else if (step is null && openVI)
             (reason, note) = ("openVI", "openVI skips the layout. Lay it out with lvai_layout_diagram.");
         else if (step is null && !layoutAsked)
@@ -1626,7 +1632,7 @@ internal sealed class BulkTools
 
             var total = Stopwatch.StartNew();
             var answers = new JsonNode?[requests.Count];
-            int generated = 0, failed = 0, paneFailed = 0, removed = 0;
+            int generated = 0, failed = 0, paneFailed = 0, broken = 0, removed = 0;
 
             // ENTRIES RUN IN THE ORDER GIVEN. On NI's former service a pane repair closed the project
             // and unloaded the callees of every later entry, so pattern entries ran last; the pattern
@@ -1705,6 +1711,8 @@ internal sealed class BulkTools
                 // those words. It counts as generated here and keeps its own answer.
                 var wrote = CountsAsGenerated(parsed as JsonObject);
                 if (wrote) generated++; else failed++;
+                var written = WroteTheFile(parsed as JsonObject);
+                if (written && !wrote) broken++;
                 // WRITTEN IS NOT OK (2026-12-15): such an entry read `ok: true` over its own answer's
                 // `ok: false`, and so did the batch - measurePane says it gates `ok`, and it did not
                 var entryOk = EntryOk(parsed as JsonObject);
@@ -1724,7 +1732,8 @@ internal sealed class BulkTools
                     ["vi"] = request.Vi,
                     ["aixml"] = entryOk && !keepAixml ? null : request.Aixml,
                     ["ok"] = entryOk,
-                    ["written"] = wrote,
+                    // the file, not the verdict: a VI composed and NOT EXECUTABLE is on disk too
+                    ["written"] = written,
                     ["answer"] = parsed,
                 };
             }
@@ -1747,7 +1756,9 @@ internal sealed class BulkTools
                     ? $"{generated} VI(s) generated{(schedule is null ? " in order" : "")}. " + (keepAixml
                         ? "The AIXML sources were kept."
                         : $"{removed} AIXML source(s) deleted - the .vi is the artefact.")
-                    : $"{failed} of {requests.Count} did NOT generate; their AIXML was kept and is " +
+                    : (broken == 0 ? $"{failed} of {requests.Count} did NOT generate; their AIXML was kept and is "
+                       : $"{failed} of {requests.Count} FAILED - {broken} of them were WRITTEN but are not executable " +
+                         "(`written: true`); their AIXML was kept and is ") +
                       "named in `results`. Each entry carries the same answer lvai_generate_vi " +
                       "would have given, so read that rather than this summary.",
             });
@@ -1771,6 +1782,18 @@ internal sealed class BulkTools
         answer?["ok"]?.GetValue<bool>() is true
         || (answer?["failedAtStep"]?.GetValue<string>() == "connectorPane"
             && answer["viExistsNow"]?.GetValue<bool>() is true);
+
+    /// <summary>
+    /// Whether THIS run put the file on disk, whatever became of it. A VI the composer wrote and LabVIEW reads
+    /// as not executable answered `written: false` beside its own "THE VI WAS WRITTEN" (2026-12-25). Read from
+    /// the convert step - no error code and no refusal - never from `viExistsNow`, which an earlier run's file sets.
+    /// </summary>
+    internal static bool WroteTheFile(JsonObject? answer) =>
+        CountsAsGenerated(answer)
+        || (IsTrue(answer?["viExistsNow"])
+            && (answer!["steps"] as JsonArray)?.OfType<JsonObject>().LastOrDefault(s => StepName(s) == "convert") is { } convert
+            && convert["errorCode"] is JsonValue code && code.TryGetValue<int>(out var number) && number == 0
+            && (convert["answer"] as JsonObject)?["errorKind"] is null);
 
     /// <summary>
     /// An entry's `ok`: written AND its own answer ok. A VI written with a pane that failed its

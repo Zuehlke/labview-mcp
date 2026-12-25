@@ -832,21 +832,53 @@ internal static class BuildContract
     /// Every contract VI that <paramref name="builder"/>'s VIs reach through `calls`, through other
     /// VIs too, without the builder's own. A call that names no entry (a palette VI) or several is
     /// left out: `plan` reports it.
+    ///
+    /// DYNAMIC DISPATCH (2026-12-25): a call names ONE method, and what runs is an override of it, or the method
+    /// an override passes on to with Call Parent Class Method. `calls` names neither, so `ready` came while they
+    /// were still stubs. With <paramref name="classOf"/> - a member's class file and the classes above it, from
+    /// the files - both are reached too, and <paramref name="reachedAs"/> says why. A same-named member whose
+    /// class does not exist yet counts: nothing shows that it is no override.
     /// </summary>
-    internal static List<Vi> CalleesOf(Document doc, string builder)
+    internal static List<Vi> CalleesOf(Document doc, string builder, Func<Vi, (string? File, IReadOnlyList<string> Above)>? classOf = null,
+                                       IDictionary<int, string>? reachedAs = null)
     {
         var byQualified = QualifiedIndex(doc);
         bool Own(Vi v) => string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase);
         var found = new Dictionary<int, Vi>();
         var open = new Queue<Vi>(doc.Vis.Where(Own));
         // a test agent waits for what it tests, and for all that reaches
-        foreach (var subject in SubjectsOf(doc, builder))
-            if (found.TryAdd(subject.Index, subject)) open.Enqueue(subject);
+        foreach (var subject in SubjectsOf(doc, builder)) Called(subject);
         while (open.TryDequeue(out var caller))
+        {
             foreach (var call in caller.Calls)
-                if (Resolve(doc, byQualified, call) is { Count: 1 } hit && found.TryAdd(hit[0].Index, hit[0]))
-                    open.Enqueue(hit[0]);
+                if (Resolve(doc, byQualified, call) is { Count: 1 } hit) Called(hit[0]);
+            foreach (var parent in Namesakes(caller))
+                if (Is(classOf!(parent).File, classOf(caller).Above) && found.TryAdd(parent.Index, parent))
+                {
+                    reachedAs?.TryAdd(parent.Index, $"the method {caller.QualifiedName} overrides");
+                    open.Enqueue(parent);
+                }
+        }
         return [.. found.Values.Where(v => !Own(v)).OrderBy(v => v.Index)];
+
+        void Called(Vi vi)
+        {
+            if (found.TryAdd(vi.Index, vi)) open.Enqueue(vi);
+            foreach (var child in Namesakes(vi))
+            {
+                var its = classOf!(child);
+                if (its.File is not null && !Is(classOf(vi).File, its.Above)) continue;
+                if (!found.TryAdd(child.Index, child)) continue;
+                reachedAs?.TryAdd(child.Index, its.File is null
+                    ? $"may override {vi.QualifiedName}: its class file does not exist yet"
+                    : $"an override of {vi.QualifiedName}");
+                open.Enqueue(child);
+            }
+        }
+        IEnumerable<Vi> Namesakes(Vi vi) => classOf is null || !vi.IsClassMember ? [] : doc.Vis.Where(v =>
+            v.Index != vi.Index && v.IsClassMember && string.Equals(v.FileName, vi.FileName, StringComparison.OrdinalIgnoreCase));
+        static bool Is(string? file, IReadOnlyList<string> above) =>
+            file is not null && above.Contains(file, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>The entries whose path is <paramref name="path"/>, relative to the contract or absolute.</summary>
