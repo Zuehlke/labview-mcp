@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's .
 import aixml2vi  # noqa: E402
 import linkcache  # noqa: E402
 import lvheap  # noqa: E402
+import panel_objects  # noqa: E402
 
 TYPE_TO_AIXML = {v[0]: k for k, v in aixml2vi.SCALARS.items()}
 TYPE_TO_AIXML["MeasureData.TimeStamp"] = "timestamp"
@@ -5539,6 +5540,12 @@ def main(argv):
     text = ET.tostring(root, encoding="unicode")
     for line in lost_typedefs:
         text += "\n<!-- vi2aixml: typedef not carried: %s -->" % html.escape(line, quote=False).replace("--", "- -")
+    panel = panel_objects.Panel(reader.b.fp)
+    names = {it.el.get("uid"): label_text(it.el) for it in panel.items if it.kind in ("control", "tab")}
+    for line in panel_objects.not_carried(panel, names):
+        # what the front panel shows beside its controls and AIXML has no element for: until
+        # 2026-12-25 an edit lost it without a word
+        text += "\n<!-- vi2aixml: panel not carried: %s -->" % html.escape(line, quote=False).replace("--", "- -")
     pane = getattr(reader, "pane_id", None)
     if pane is not None:
         # the connector pane PATTERN, which AIXML has no attribute for: it is part of a subVI's

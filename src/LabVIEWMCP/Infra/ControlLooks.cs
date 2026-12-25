@@ -49,9 +49,10 @@ internal static class ControlLooks
 
     internal static string Known => string.Join(", ", Names.Keys.Order(StringComparer.Ordinal));
 
-    /// <summary>The reader's note for a look no look= names (vi2aixml._look) or a typedef binding no ctl=
-    /// names (vi2aixml.set_typedef_ctls), as an XML comment.</summary>
-    private static readonly Regex NotCarried = new(@"<!--\s*vi2aixml:\s*(?<what>look|typedef) not carried:\s*(?<line>.*?)\s*-->",
+    /// <summary>The reader's note for a look no look= names (vi2aixml._look), a typedef binding no ctl=
+    /// names (vi2aixml.set_typedef_ctls), or what the panel shows beside its controls and no trailer
+    /// carries (panel_objects.not_carried), as an XML comment.</summary>
+    private static readonly Regex NotCarried = new(@"<!--\s*vi2aixml:\s*(?<what>look|typedef|panel) not carried:\s*(?<line>.*?)\s*-->",
                                                    RegexOptions.Compiled | RegexOptions.Singleline);
 
     /// <summary>
@@ -70,13 +71,14 @@ internal static class ControlLooks
     }
 
     /// <summary>
-    /// The fields an answer that read a VI carries for what the export lost: <c>lookNotCarried</c>, and
-    /// <c>typedefNotCarried</c> for a typedef instance that would come back as a plain copy of its type -
-    /// both nothing where the export carries everything.
+    /// The fields an answer that read a VI carries for what the export lost: <c>lookNotCarried</c>,
+    /// <c>typedefNotCarried</c> for a typedef instance that would come back as a plain copy of its type, and
+    /// <c>panelNotCarried</c> for a tab control, picture, splitter ... - nothing where the export carries everything.
     /// </summary>
     internal static IEnumerable<(string Key, JsonNode? Value)> NotCarriedFields(string aixmlPath, bool notes)
     {
-        foreach (var (what, note) in new[] { ("look", NotCarriedNote), ("typedef", TypedefNotCarriedNote) })
+        foreach (var (what, note) in new[] { ("look", NotCarriedNote), ("typedef", TypedefNotCarriedNote),
+                                            ("panel", PanelNotCarriedNote) })
         {
             if (NotCarriedIn(aixmlPath, what) is not { } lines) continue;
             yield return ($"{what}NotCarried", lines);
@@ -89,6 +91,10 @@ internal static class ControlLooks
         "copy of the type there, which no longer follows the .ctl. Edit such a VI in place (pylv_route), or " +
         "bind them again afterwards: lvai_bind_pane_typedef for the pane, lvai_bind_typedef_constants or " +
         "lvai_swap_subvis constantsJson for constants, each with a label of its own.";
+
+    internal const string PanelNotCarriedNote =
+        "The front panel shows these beside its controls, and the export does not carry them: a VI composed " +
+        "from it has lost them. Edit such a VI in place (pylv_route), or tell the user what goes.";
 
     internal const string NotCarriedNote =
         "These controls' palette look is not in the export: composed again they come back as the default " +
