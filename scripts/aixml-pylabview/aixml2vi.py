@@ -379,6 +379,34 @@ _CUSTOM_PARTS = {}
 CUSTOM_PARTS_FORMAT = "f1"
 
 
+def _publish(new, target):
+    """Put a finished cut in the shared cache in ONE step. Several composers cut the same .ctl at once
+    (parallel agents, lvai_generate_vis); written in place, 31 of 150 reads by six processes found an
+    empty file ("no element found", 2026-12-25). The first cut is moved in and every later one is equal
+    and left alone: replacing it would lock a reader out for a moment (Windows). Only a file that
+    DIFFERS - half written by an older version - is replaced."""
+    data = open(new, "rb").read()
+    fresh = "%s.%d.%s.tmp" % (target, os.getpid(), os.urandom(4).hex())
+    for attempt in range(40):
+        there = os.path.exists(target)
+        try:
+            if there:
+                with open(target, "rb") as f:
+                    if f.read() == data:
+                        return
+            with open(fresh, "wb") as f:
+                f.write(data)
+            (os.replace if there else os.rename)(fresh, target)
+            return
+        except (FileExistsError, PermissionError):      # another process was first, or has it open
+            if attempt == 39:
+                raise
+            time.sleep(0.02)
+        finally:
+            if os.path.exists(fresh):
+                os.remove(fresh)
+
+
 def custom_control_parts(path):
     """(overlay folder, class key, [part keys], None) for the front-panel object of a .ctl, cut off
     the file on first use and cached by path and CONTENT (issue #273) - or (None, None, [], why not)."""
@@ -409,9 +437,13 @@ def custom_control_parts(path):
                 ind = "ind" if int(fpdco.findtext("objFlags") or 0) & 1 else "ctl"
                 part = "fpdco/%s/%s/%s" % (cls, ind, lvheap.type_key(types[0]))
                 os.makedirs(root, exist_ok=True)
-                h = harvest_parts.Harvester(root, replace=True, clean=True)
+                cut = os.path.join(tmp, "cut")
+                os.makedirs(cut)
+                h = harvest_parts.Harvester(cut, replace=True, clean=True)
                 h.bundle = b
                 h.save("fpdco", part, lvheap.portable_source(path), fpdco, types)
+                for name in os.listdir(cut):
+                    _publish(os.path.join(cut, name), os.path.join(root, name))
                 result = (root, cls, [part], None)
     except Exception as ex:      # an unreadable .ctl is left to LabVIEW's Replace, never a failed VI
         result = (None, None, [], "%s: %s" % (type(ex).__name__, str(ex)[:200]))
@@ -3680,6 +3712,58 @@ class Composer:
             e.insert(0, f)
         f.text = str(v)
 
+    @staticmethod
+    def _palette_indicator(ddo):
+        """What LabVIEW does to a palette's CONTROL when it becomes an indicator, beyond the direction
+        bit - for a palette with no indicator of its own (Fuse and Silver enum, ring and time stamp,
+        Silver path). Measured 2026-12-25 on ten .ctl files dropped and turned by LabVIEW 2026
+        (issue #259's comment; docs/custom-controls.md): the increment arrows (parts 2, 3) and the
+        browse button (8019) are hidden, the field takes the palette's indicator colour, and on
+        Silver it grows over the place they leave. A Fuse field keeps the arrows' gap in 2026; the
+        report's picture of 2020 has it flush with the label, as the palette's other indicators
+        are, so it is drawn flush here. A picture ring stays white, a menu ring and a combo box
+        have nothing to hide."""
+        parts = {}
+        for q in ddo.find("partsList"):
+            parts.setdefault(q.findtext("partID"), []).append(q)
+        one = lambda pid: parts.get(pid, [None])[0]
+        hidden = [q for q in (one("2"), one("3"), one("8019")) if q is not None]
+        for q in hidden:
+            f = q.find("objFlags")
+            if f is not None:
+                f.text = str(int(f.text) | 8)
+        for q in parts.get("66", []) if one("8019") is not None else []:
+            if q.find("annexDDOFlag") is not None:
+                q.remove(q.find("annexDDOFlag"))        # the path's, gone in LabVIEW's save too
+        cls, frame = ddo.get("class"), one("9")
+        text = one("12") if cls == "stdRing" else one("11") if cls == "stdPath" else one("10")
+        if not hidden or text is None or frame is None:
+            return
+        silver = text.findtext("bgColor") == "00FAFAFA"
+        fuse = frame.findtext("fgColor") == "00A8ABAE" and frame.findtext("bgColor") == "00FFFFFF"
+        if silver:
+            for q in (text, one("10")):
+                for c in ((q.find("bgColor"), q.find("textRec/bgColor")) if q is not None else ()):
+                    if c is not None and c.text == "00FAFAFA":
+                        c.text = "00D2D2D2"
+            fields = parts.get("119", [])
+        elif fuse:
+            frame.find("bgColor").text = "00E8EBED"
+            fields = [frame]
+        else:
+            return          # another palette: its colours and frame are not known
+        if not fields:
+            return
+        box = lambda q: lvheap.parse_bounds(q.findtext("bounds"))
+        left = right = 0
+        if one("2") is not None:
+            left = min(box(q)[1] for q in fields) - box(one("2"))[1]
+        if silver and one("8019") is not None:
+            right = box(one("8019"))[3] + (-1 if cls == "stdPath" else 1) - max(box(q)[3] for q in fields)
+        for q in fields + [text]:
+            y1, x1, y2, x2 = box(q)
+            q.find("bounds").text = "(%d, %d, %d, %d)" % (y1, x1 - left, y2, x2 + right)
+
     def _typed_donor(self, holder, donor_types, keep):
         """Type every TypeID in `holder` that is NOT under one of the `keep` subtrees with the
         donor's own type, in order - the index display of an array, say."""
@@ -4180,6 +4264,8 @@ class Composer:
             # an LED indicator flipped to a control was measured working (a plain boolean control
             # has its own part since 2026-10-13, NI's push button); a field of a cluster follows
             # the cluster's direction
+            if is_ind and key.startswith("fpdco/%s" % CUSTOM_PREFIX) and "/ctl/" in key:
+                self._palette_indicator(ddo)
             self._direction(ddo, is_ind)
         self._set_label(ddo, name)
         if tree.find("PhysUnit") is not None:
