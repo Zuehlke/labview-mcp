@@ -3693,6 +3693,24 @@ def class_private_data(tree, search_dirs, resolver=None):
     return _CLASS_DATA[key]
 
 
+def link_lib_version(owner):
+    """The version attributes of a link record for a member of the library file `owner` (None: no library)."""
+    text = None
+    if owner:
+        try:
+            root = ET.parse(resolve.materialize(owner) or owner).getroot()
+            text = next((p.text for p in root.iter("Property") if p.get("Name") == "NI.Lib.Version"), None)
+        except (OSError, ET.ParseError):
+            pass
+    n = ([int(x) & 0xFFFF for x in re.findall(r"\d+", text or "")] + [0, 0, 0, 0])[:4]
+    full = n[0] << 48 | n[1] << 32 | n[2] << 16 | n[3]
+    # a full number up to 31 (0.0.0.14) would be written in the compact form, as another version
+    version = n[0] if 0 < n[0] <= 31 and not any(n[1:]) else full if full > 31 else 1
+    # the full form holds two more fields of four bytes; left empty, the whole link block is unreadable
+    return dict({"VILinkLibVersion": str(version)},
+                **({"VILinkFieldB": "00000000", "VILinkFieldC": "00000000"} if version > 31 else {}))
+
+
 class Composer:
     def __init__(self, parts_dir):
         self.parts = Parts(parts_dir)
@@ -3753,6 +3771,7 @@ class Composer:
         self.tidy_icons = 0          # cluster constants viewed as an icon
         self.tcpi = {}             # .lvclass path -> {"qual", "lib_ref", "uids": [adapted input term uid]}
         self.class_props = {}        # .lvclass path -> {"qual", "lib_ref", "items": [(VI name, propItem uid, accessor key)]}
+        self._lib_versions = {}      # library file -> the version attributes of a link to its member
         self.prop_accessors = {}     # accessor VI path -> resolver result + "pane" (its VIVI in LIvi)
         self.target_major = None     # --lv-version: the LabVIEW major to write for (25 for 2025)
         self.bound_type_ids = set()  # flat ids of typedefs bound in the file (retarget_version)
@@ -5051,12 +5070,14 @@ class Composer:
             self.resolver = resolve.Resolver()
         for key, (path, td, fp_uids, bd_uids) in links.items():
             held = [bool(uids) and all(str(u) in self.nested_holders for u in uids) for uids in (fp_uids, bd_uids)]
-            nested_attrs = dict(attrs, TypedLinkFlags="2048")
             ref = self.resolver.ref(path, getattr(self, "caller_file", None))
             qual = [l.get("Text") or "" for l in td.findall("Label")]
+            nested = {"TypedLinkFlags": "2048"}
+            own_attrs = dict(attrs, **self._link_lib_version(
+                resolve.typedef_owner(qual, path, self.resolver, self.search_dirs)))
             own = copy.deepcopy(td)          # the TypeDef as the .ctl defines it, its own label
             cons = self.types.use(self.types.register(own))
-            rec = ET.SubElement(lvin, "VICC", dict(nested_attrs if any(held) else attrs))
+            rec = ET.SubElement(lvin, "VICC", dict(own_attrs, **(nested if any(held) else {})))
             q = ET.SubElement(rec, "LinkSaveQualName")
             for x in qual:
                 ET.SubElement(q, "String").text = x
@@ -5065,7 +5086,7 @@ class Composer:
             for holder, uids, inside in ((fphp, fp_uids, held[0]), (bdhp, bd_uids, held[1])):
                 if not uids:
                     continue
-                rec = ET.SubElement(holder, "TDCC", dict(nested_attrs if inside else attrs))
+                rec = ET.SubElement(holder, "TDCC", dict(own_attrs, **(nested if inside else {})))
                 q = ET.SubElement(rec, "LinkSaveQualName")
                 for x in qual:
                     ET.SubElement(q, "String").text = x
@@ -9190,22 +9211,10 @@ class Composer:
         that number (the compact form of the link record); 1 for a VI outside any library. So in all 331
         member links of 206 VIs LabVIEW saved. With 1 on the polymorphic calls into NI's 14.0.0.0 libraries
         Equation Explorer.vi loaded broken, its wires on terminals of other types, and with this version
-        alone changed executable (2026-12-25)."""
-        known = self._lib_versions = getattr(self, "_lib_versions", {})
-        if owner and owner not in known:
-            try:
-                root = ET.parse(resolve.materialize(owner) or owner).getroot()
-                text = next((p.text for p in root.iter("Property") if p.get("Name") == "NI.Lib.Version"), None)
-            except (OSError, ET.ParseError):
-                text = None
-            n = ([int(x) & 0xFFFF for x in re.findall(r"\d+", text or "")] + [0, 0, 0, 0])[:4]
-            full = n[0] << 48 | n[1] << 32 | n[2] << 16 | n[3]
-            # a full number up to 31 (0.0.0.14) would be written in the compact form, as another version
-            known[owner] = str(n[0] if 0 < n[0] <= 31 and not any(n[1:]) else full if full > 31 else 1)
-        version = known.get(owner, "1")
-        # the full form holds two more fields of four bytes; left empty, the whole link block is unreadable
-        return dict({"VILinkLibVersion": version},
-                    **({"VILinkFieldB": "00000000", "VILinkFieldC": "00000000"} if int(version) > 31 else {}))
+        alone changed executable (2026-12-25). The typedef links VICC and TDCC carry it too."""
+        if owner not in self._lib_versions:
+            self._lib_versions[owner] = link_lib_version(owner)
+        return self._lib_versions[owner]
 
     def _class_in_library(self, res):
         """A class member named WITHOUT its library (`Heater.lvclass:Read Setpoint.vi` for a class

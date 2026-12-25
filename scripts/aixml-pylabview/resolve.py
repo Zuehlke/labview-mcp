@@ -471,6 +471,19 @@ def libraries_of(vi):
     return []
 
 
+def typedef_owner(qual, ctl, resolver=None, dirs=None):
+    """The library or class file that owns the typedef `ctl`, whose qualified name is `qual`; None for a loose
+    one. Beside the .ctl or in a folder above it, else as a Call's owner is found."""
+    if len(qual) < 2:
+        return None
+    d = os.path.dirname(os.path.abspath(ctl))
+    for _ in range(8):
+        if exists(os.path.join(d, qual[-2])):
+            return os.path.join(d, qual[-2])
+        d = os.path.dirname(d)
+    return next(iter(resolver._owner_files(qual[-2], dirs)), None) if resolver is not None else None
+
+
 class Resolver:
     def __init__(self, lv_root=None, addons_root=None):
         self.lv_root = lv_root or _CONFIGURED["lv_root"] or labview_root()

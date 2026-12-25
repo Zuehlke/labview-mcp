@@ -5156,6 +5156,11 @@ The reader's own export of an unedited NI example did not compose again until th
   "wired" flag of unwired inputs, the order of the links and a fixed instance changed nothing (2026-12-25). Checked on
   the 331 `VIVI`/`VIPV` links to members in 206 VIs LabVIEW saved: all equal the library's version. Two fields of
   the record are written only in the full form (any other version) and are zeros there.
+- **So does a link to a library's typedef** (`VICC`, `TDCC`), where the composer wrote 1 as well: in LabVIEW's files 172 of
+  172 and 170 of 170 such records hold the owning library's version (217 VIs of the installation, 2026-12-25); in
+  NI's examples 10 `TDCC` hold 12 for a library of 14.0.0.0, as some `IUVI` do, their `VICC` the current one. Class
+  links (`APILinkLibVersion`) were right already, all of 416 measured. An XControl's `XCXI` and `HXCI` hold 1 whatever
+  version the `.xctl` has (45 `XCXI` with another version, such as 2.0.0.0), and stay 1.
 
 ## Select the named instance where an automatic polymorphic selector would take another one (2026-12-24)
 
