@@ -49,23 +49,46 @@ internal static class ControlLooks
 
     internal static string Known => string.Join(", ", Names.Keys.Order(StringComparer.Ordinal));
 
-    /// <summary>The reader's note for a look no look= names (vi2aixml._look), as an XML comment.</summary>
-    private static readonly Regex NotCarried = new(@"<!--\s*vi2aixml:\s*look not carried:\s*(.*?)\s*-->",
+    /// <summary>The reader's note for a look no look= names (vi2aixml._look) or a typedef binding no ctl=
+    /// names (vi2aixml.set_typedef_ctls), as an XML comment.</summary>
+    private static readonly Regex NotCarried = new(@"<!--\s*vi2aixml:\s*(?<what>look|typedef) not carried:\s*(?<line>.*?)\s*-->",
                                                    RegexOptions.Compiled | RegexOptions.Singleline);
 
     /// <summary>
     /// <c>lookNotCarried</c> for an answer that read a VI: one line per control whose palette look
     /// the export does not carry, so a regeneration would change it - null when there is none.
     /// </summary>
-    internal static JsonArray? NotCarriedIn(string aixmlPath)
+    internal static JsonArray? NotCarriedIn(string aixmlPath, string what = "look")
     {
         string text;
         try { text = File.ReadAllText(aixmlPath); }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
-        var lines = NotCarried.Matches(text).Select(m => (JsonNode)m.Groups[1].Value).ToArray();
+        var lines = NotCarried.Matches(text).Where(m => m.Groups["what"].Value == what)
+            .Select(m => (JsonNode)System.Net.WebUtility.HtmlDecode(m.Groups["line"].Value)).ToArray();
         return lines.Length == 0 ? null : new JsonArray(lines);
     }
+
+    /// <summary>
+    /// The fields an answer that read a VI carries for what the export lost: <c>lookNotCarried</c>, and
+    /// <c>typedefNotCarried</c> for a typedef instance that would come back as a plain copy of its type -
+    /// both nothing where the export carries everything.
+    /// </summary>
+    internal static IEnumerable<(string Key, JsonNode? Value)> NotCarriedFields(string aixmlPath, bool notes)
+    {
+        foreach (var (what, note) in new[] { ("look", NotCarriedNote), ("typedef", TypedefNotCarriedNote) })
+        {
+            if (NotCarriedIn(aixmlPath, what) is not { } lines) continue;
+            yield return ($"{what}NotCarried", lines);
+            if (notes) yield return ($"{what}Note", JsonValue.Create(note));
+        }
+    }
+
+    internal const string TypedefNotCarriedNote =
+        "These are typedef instances the export does not name with ctl=: a VI composed from it holds a plain " +
+        "copy of the type there, which no longer follows the .ctl. Edit such a VI in place (pylv_route), or " +
+        "bind them again afterwards: lvai_bind_pane_typedef for the pane, lvai_bind_typedef_constants or " +
+        "lvai_swap_subvis constantsJson for constants, each with a label of its own.";
 
     internal const string NotCarriedNote =
         "These controls' palette look is not in the export: composed again they come back as the default " +

@@ -134,8 +134,9 @@ internal sealed class AixmlTools
                                              ok ? "No Error" : outcome.Result.Message);
                     row["exportBy"] = outcome.ServedFrom == AixmlBackend.Grpc ? "NI's converter (cached)" : "vi2aixml.py";
                     row["cacheNote"] = outcome.Note;
-                    if (ok && ControlLooks.NotCarriedIn(outputs[i]) is { } notCarried)
-                        row["lookNotCarried"] = notCarried;
+                    if (ok)
+                        foreach (var (key, value) in ControlLooks.NotCarriedFields(outputs[i], notes: false))
+                            row[key] = value;
                     rowsRead[i] = row;
                 });
             stopwatch.Stop();
@@ -919,11 +920,9 @@ internal sealed class AixmlTools
         // own, then a fresh read that is cached under the reader's key (CachedReader).
         var read = await CachedReader.ReadAsync(setup, viPath, aixmlPath, timeoutSeconds, ct,
                                                 refresh, roots);
-        var notCarried = read.Result.Written ? ControlLooks.NotCarriedIn(aixmlPath) : null;
         return ComposerAnswer(read.Result, choice,
             [.. await FileFactsAsync(aixmlPath, returnContent, maxContentChars, ct),
-             .. (notCarried is null ? Array.Empty<(string, JsonNode?)>()
-                 : [("lookNotCarried", notCarried), ("lookNote", JsonValue.Create(ControlLooks.NotCarriedNote))]),
+             .. (read.Result.Written ? ControlLooks.NotCarriedFields(aixmlPath, notes: true) : []),
              ("fromCache", JsonValue.Create(read.ServedFrom is not null)),
              ("exportBy", JsonValue.Create(read.ServedFrom == AixmlBackend.Grpc
                  ? "NI's converter (from the cache)" : "vi2aixml.py, the pylabview reader")),
