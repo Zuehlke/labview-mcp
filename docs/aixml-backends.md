@@ -5036,6 +5036,15 @@ Array wire`.
 int32. It was refused as `an integer case on a NumFloat64 wire`. **The caseSel TERMINAL must be
 typed int32**: with the double on it and a range among the frames (`1..3`, `8..`) LabVIEW dies on
 load - `Fatal insanities(0x00020000)`, DAbort 0x1A7102DF, `fpsane.cpp(560)`.
+## Give a wire of two classes their nearest common ancestor (2026-12-24)
+
+## A wire of two classes (fixed 2026-12-25)
+
+A Case Structure's output tunnel, Build Array and Select fed by objects of different classes give
+their nearest common ANCESTOR, `LabVIEW Object` when they share no other. Measured in LabVIEW 2026
+on siblings B and C of A: a method of B behind each of the three is `Wire: Class conflict`, one of A
+runs, and LabVIEW's own save types all three A. The composer gave the wire the class of the first
+object it saw, so a node typed by that wire was built on the wrong class.
 
 **Merged with the operand rules of 2026-12-25** (2026-12-27): a comparison stays with `compared_type`,
 which knows clusters, and an enum or a typedef among the operands with `adapt_operands`; only an integer

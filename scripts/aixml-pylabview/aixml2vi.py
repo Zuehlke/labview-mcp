@@ -6954,7 +6954,7 @@ class Composer:
                 # the VI loaded broken.
                 continue
             if wired:
-                joined[i] = numeric_join(wired)
+                joined[i] = self.join_types(wired)
         if name in self.ELEMENTWISE:
             # an ARITHMETIC primitive with a cluster of numbers on an input returns that cluster,
             # whatever the part's donor grouped together: Divide's donor had x and x/y in
@@ -8677,8 +8677,8 @@ class Composer:
                 rest = [typedef_inner(wt) for (tn, _), wt in zip(ins, types) if tn != "array"]
                 if ndim > 1 and any(r.get("Type") != "Array" or len(r.findall("Dimension")) != ndim - 1 for r in rest):
                     raise Unsupported("Build Array %s: an element of a %dD concatenation must be %dD" % (el.get("uid"), ndim, ndim - 1))
-                et = numeric_join([unlabel(elem_of(a)) for a in arrays] +
-                                  [unlabel(elem_of(r)) if ndim > 1 else r for r in rest])
+                et = self.join_types([unlabel(elem_of(a)) for a in arrays] +
+                                     [unlabel(elem_of(r)) if ndim > 1 else r for r in rest])
             else:
                 ndim = 1
                 # Build Array of N-D arrays WITHOUT concatenating stacks them: one dimension more
@@ -8686,9 +8686,9 @@ class Composer:
                 inner = [typedef_inner(t) for t in types]
                 if inner and all(t.get("Type") == "Array" for t in inner) and                         len({len(t.findall("Dimension")) for t in inner}) == 1:
                     ndim = len(inner[0].findall("Dimension")) + 1
-                    et = numeric_join([unlabel(elem_of(t)) for t in inner])
+                    et = self.join_types([unlabel(elem_of(t)) for t in inner])
                 else:
-                    et = numeric_join(types) if types else type_tree("double")
+                    et = self.join_types(types) if types else type_tree("double")
             atype = ET.Element("TypeDesc", {"Type": "Array", "Format": "inline"})
             for _ in range(ndim):
                 ET.SubElement(atype, "Dimension", {"Flags": "0x00FF", "FixedSize": "0xFFFFFF"})
@@ -13360,6 +13360,45 @@ class Composer:
             record(fphp, "DDPI", owner, self._lit(b"\x07\x00"), 0, heap_tail, cache=c["dd"])
 
     @staticmethod
+    def _object_level(tree):
+        """(array dimensions, the class refnum's TypeDesc) of an object or an array of them, else None."""
+        dims, t = 0, typedef_inner(tree)
+        while t.get("Type") in ("Array", "SubArray"):
+            dims, t = dims + len(t.findall("Dimension")), typedef_inner(elem_of(t))
+        return (dims, t) if t.get("Type") == "Refnum" and t.get("RefType") == "UDClassInst" and t.findall("Item") else None
+
+    def join_classes(self, trees):
+        """The type LabVIEW gives a wire fed by objects of SEVERAL classes - a Case Structure's
+        output tunnel, Build Array, Select: their nearest common ANCESTOR, LabVIEW Object when they
+        share no other. Measured in LabVIEW 2026 on siblings B and C of A, 2026-12-25: a method of
+        B behind each of the three is "Wire: Class conflict", one of A runs. Until then the wire had
+        the first one's class. None when these are no objects, or a class file is not found."""
+        levels = [self._object_level(t) for t in trees]
+        if not levels or any(l is None for l in levels) or len({l[0] for l in levels}) != 1:
+            return None
+        quals = [[i.get("Text") for i in l[1].findall("Item")] for l in levels]
+        if all(q == quals[0] for q in quals):
+            return trees[0]
+        if self.resolver is None:
+            self.resolver = resolve.Resolver()
+        lines = []
+        for q in quals:
+            line = [q]
+            if q != ["LabVIEW Object"]:
+                files = self.resolver._owner_files(q[-1], self.search_dirs)
+                if not files:
+                    return None
+                line += [self._file_class_qual(p) for p in self.resolver.class_parents(files[0])]
+            lines.append(line)
+        shared = next((q for q in lines[0] if all(any(q[-1].lower() == p[-1].lower() for p in l) for l in lines[1:])),
+                      ["LabVIEW Object"])
+        out = class_ref_type(":".join(shared))
+        return array_type(out, levels[0][0]) if levels[0][0] else out
+
+    def join_types(self, trees):
+        return self.join_classes(trees) or numeric_join(trees)
+
+    @staticmethod
     def _class_items(tree):
         if tree is None or tree.get("Type") != "Refnum" or tree.get("RefType") != "UDClassInst":
             return None
@@ -13966,6 +14005,8 @@ class Composer:
         tree = next((self.net_type[n] for n in nets if n in self.net_type), None)
         if tree is None:
             raise Unsupported("case tunnel %s: no typed wire reaches it" % outer_el.get("_id"))
+        if d == "out":
+            tree = self.join_classes([self.net_type[n] for n in nets if n in self.net_type]) or tree
         lvheap.set_typeids(wrap, [self.heap_tid(tree) for _ in lvheap.typeid_elements(wrap)])
         # cond="true" on an OUTPUT tunnel is the selTun's 0x300000 bits: LabVIEW exports NI's case
         # tunnel (objFlags 0x300801) with it and an AIXML-generated one without cond (0x801)
@@ -18058,7 +18099,9 @@ class Composer:
             if e.tag == "Tunnel" and is_case(e.get("uid_parent")) and e.get("_id", "").startswith("Out"):
                 halves = case_halves.get((e.get("uid_parent"), e.get("_id")), {}).values()
                 ins = [x for h in halves for x in pairs(h.get("inputs")) if x[1]]
-                return ins[:1] if any(n in self.net_type for _, n in ins) else ins
+                typed = [self.net_type[n] for _, n in ins if n in self.net_type]
+                # an OBJECT waits for every frame: the tunnel's class is theirs together
+                return ins[:1] if typed and not any(self._object_level(t) for t in typed) else ins
             return pairs(e.get("inputs"))
         while pending:
             # a frame's selector value (selectout) is typed as soon as the selector's wire is
@@ -18074,7 +18117,10 @@ class Composer:
             ready = [e for e in pending if all(net in self.net_type or net is None
                                                for _, net in inputs_of(e))]
             if not ready:
-                ready = pending[:1]
+                # an object's case tunnel whose other frame hangs on the tunnel itself (a loop's
+                # register) goes by the frames that are typed
+                ready = [e for e in pending if e.tag == "Tunnel" and is_case(e.get("uid_parent"))
+                         and any(n in self.net_type for _, n in inputs_of(e))][:1] or pending[:1]
             for e in ready:
                 nm = unescape(e.get("_name") or "")
                 if e.tag == "Node" and nm in self.AGG_NODES:
