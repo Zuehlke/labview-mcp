@@ -916,8 +916,6 @@ Same shape, with `maxin` / `maxout` alongside `count`.
 builds an array; WITHOUT `mode` the tunnel carries the LAST value (the IDE does the opposite), and
 the type's default when the loop runs zero times. A shift register's `Right` output net is read
 outside the loop directly - no `Out` tunnel; its spelling is under "Shift registers" below.
-A PARALLEL loop (`<?lvmcp parallel uid="<loop uid>" workers="8"?>` after `</VI>`) takes `workersin="<net>"`, the P
-terminal: how many instances run. `workersout="<loop uid>.P"` is the number that does, read inside the loop.
 
 **`maxin` wires `N`. `count` does not — it names the loop's own `i` output net.** This section said
 for two revisions that *nothing* wires `N` and that auto-indexing was the only way; that was wrong,
@@ -936,6 +934,9 @@ NI's own export of `Flush Written TDMS Data.vi` settles it:
 `427.value`, the structure's *own* uid, which is the `i` terminal's net. Confirmed in the other
 direction by generating `maxin="210.value"` from an int32 constant `5`: it validated, generated, and
 the round-trip export preserved it, with no indexing tunnel anywhere on the loop.
+
+A PARALLEL loop (`<?lvmcp parallel uid="<loop uid>" workers="8"?>` after `</VI>`) takes `workersin="<net>"`, the P
+terminal: how many instances run. `workersout="<loop uid>.P"` is the number that does, read inside the loop.
 
 **Re-measured 2026-10-05 for issue #74, which read the export above as "`count` carries `N`".**
 `count="<net of an int32 control>"` with `maxin=""` answered the second row of the table below word
