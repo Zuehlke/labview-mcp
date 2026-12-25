@@ -491,6 +491,7 @@ consistency matters. Widely spaced values leave room to insert elements later.
 |---|---|---|
 | `VI` | root | `_name`, `description` |
 | `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; our extensions `visible`, `disabled`, `caption`, `captionVisible`, `tipStrip`, `format`, `look` (§9) and `ctl` |
+| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; our extensions `unit`, `visible`, `disabled`, `caption`, `captionVisible`, `format`, `look` (§9) and `ctl` |
 | `Indicator` | front-panel output | same, but `inputs` instead of `outputs` |
 | `Constant` | diagram constant | `_name`, `type`, `value`, `outputs` |
 | `FixedConst` | a built-in constant (`PI`, `TAB`, `EOL`), output `value` | `_name`, `outputs` |
@@ -4173,6 +4174,13 @@ read every string as written (the two without: `%#_g`, `%.0f`), and the reader w
 the twelve formats. (d) `Format Composed TD.vi`: the same after the Replace in the table above.
 LabVIEW's log has no line at all for any of these loads, saves and replaces. Fixtures:
 `tests\LabVIEWMCP.Tests\Fixtures\reader\format`.
+
+### Unit (2026-12-25)
+
+`unit="ft"` on a Control, Indicator or Constant whose type has a unit (`double{m}`) is the unit its number is SHOWN and typed
+in; `value` stays in the type's base units. Without it a control shows the base units (`m`; `K` for `Cdeg`) and a constant shows
+none. The reader writes it where the shown unit is another. The composer refuses an empty one and one on a type with no unit; it
+does NOT check that LabVIEW knows the unit or that it fits the type. A unit on a field inside a cluster is not carried.
 
 ### A control's palette look: `look=` (measured 2026-12-08, issue #186)
 

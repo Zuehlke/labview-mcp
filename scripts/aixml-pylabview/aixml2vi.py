@@ -917,6 +917,67 @@ def read_format(ddo, tree):
     # instead of failing whole
     return None if not text or text == FORMAT_DEFAULTS[kind] or format_problem(text) else text
 
+
+
+def _unit_label(ddo):
+    """The unit label (partID 65) of a numeric record, of a typedef holder's body or of an array's
+    element, with the record it belongs to; (None, None) for any other."""
+    owner = typedef_body(ddo) if ddo.get("class") == "typeDef" else ddo
+    if owner is not None and owner.get("class") == "indArr":
+        owner = owner.find("ddo")
+    parts = owner.find("partsList") if owner is not None else None
+    for p in (parts if parts is not None else []):
+        if p.get("class") == "label" and p.findtext("partID") == "65":
+            return p, owner
+    return None, None
+
+
+def set_unit_label(ddo, text):
+    """Show `text` as a numeric's unit label, the record grown to hold it."""
+    part, owner = _unit_label(ddo)
+    txt = part.find("textRec/text") if part is not None else None
+    if txt is None:
+        return False
+    txt.text = '"%s"' % lv_text(text)
+    flags = part.find("objFlags")
+    if flags is not None:
+        flags.text = str(int(flags.text or 0) & ~8)
+    t, l, b, _ = lvheap.parse_bounds(part.findtext("bounds"))
+    r = l + int(-(-text_width(text) // 1)) + 4
+    part.find("bounds").text = lvheap.fmt_bounds((t, l, b, r))
+    ot, ol, ob, o_r = lvheap.parse_bounds(owner.findtext("bounds"))
+    owner.find("bounds").text = lvheap.fmt_bounds((ot, ol, ob, max(o_r, ol + r)))
+    return True
+
+
+def unit_wanted(el, tree):
+    """unit= on a Control, Indicator or Constant: the unit its number is SHOWN in (`ft`, `degC`), None
+    without it. The value stays in the SI base units of the type. Whether LabVIEW knows the unit and
+    whether it fits the type is not checked here."""
+    text = el.get("unit")
+    if text is None:
+        return None
+    text = unescape(text)
+    if not text.strip() or tree is None or next(tree.iter("PhysUnit"), None) is None:
+        raise Unsupported("%s %r: unit=%r - it needs a text and a number with a unit, such as double{m}"
+                          % (el.tag, unescape(el.get("_name") or ""), text))
+    return text
+
+
+def read_unit(ddo, tree, constant=False):
+    """The shown unit as AIXML's unit=, None where the composer writes the same without it: the base
+    units on a panel, none on a constant."""
+    part, _ = _unit_label(ddo)
+    if part is None or int(part.findtext("objFlags") or 0) & 8:
+        return None
+    t = part.findtext("textRec/text") or ""
+    text = lvheap.pylv_to_text(t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t)
+    unit = next((u for u in tree.iter() if u.find("PhysUnit") is not None), None) if tree is not None else None
+    if not text.strip() or unit is None or (not constant and text == unit_label_text(unit)):
+        return None
+    return text
+
+
 COMBO_BOX_STYLES = ("Combo Box", "ComboBox")
 # A control's LOOK, `look=` (issue #186, 2026-12-08): WHICH palette object of its class it is. A
 # Boolean or a ring is one object class whatever the palette showed (stdBool, stdRing), and the
@@ -5092,6 +5153,10 @@ class Composer:
         self._set_label(ddo, name)
         if tree.find("PhysUnit") is not None:
             self._set_unit_label(ddo, tree)
+            nl = _num_label(ddo) if prefix == "fpdco" and format_kind(tree) else None
+            if nl is not None and nl.find("format") is not None:
+                # the donor's own format (%.2f): a new control has the default, like one without a unit
+                nl.find("format").text = '"%s"' % FORMAT_DEFAULTS[format_kind(tree)]
         # the object's own type is retyped; what it holds inside (a waveform control's t0, dt and
         # Y, a timestamp's boolean part) keeps the donor's - all of them retyped, pylabview
         # could not even parse the waveform's numeric parts
@@ -5888,6 +5953,9 @@ class Composer:
         fmt = format_wanted(el, tree)
         if fmt is not None:
             set_format(ddo, fmt, name)
+        unit = unit_wanted(el, tree)
+        if unit is not None and not set_unit_label(ddo, unit):
+            raise Unsupported("%s %r: unit= on a control whose part has no unit label" % (el.tag, name))
         old = int(ddo.get("uid"))
         ddo.set("uid", str(self.claim(el.get("uid"))))
         self.used_uids.discard(old)
@@ -6285,6 +6353,9 @@ class Composer:
         else:
             self._add_missing_label(ddo, name, label_shown(el))
             self._fit_const(ddo, name, tree, el.get("value"))
+        unit = unit_wanted(el, tree)
+        if unit is not None and not set_unit_label(ddo, unit):
+            raise Unsupported("Constant %r: unit= on a constant whose part has no unit label" % name)
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": term.get("uid")}))
         diag.srn_terms.append(term)
         self.ends[(el.get("uid"), "value")] = (term.get("uid"), diag)

@@ -2221,6 +2221,9 @@ class Reader:
             fmt = aixml2vi.read_format(ddo, tree)
             if fmt is not None:
                 el.set("format", escape_description(fmt))
+            unit = aixml2vi.read_unit(ddo, tree)
+            if unit is not None:
+                el.set("unit", escape_description(unit))
             el.set("uid", ddo.get("uid"))
             el.set("uid_parent", "?")
             dd = fpdco.findtext("DefaultData")
@@ -2661,6 +2664,9 @@ class Reader:
                       and p.findtext("partID") == "16"), None) if ddo.find("partsList") is not None else None
         if name and shown is not None and not int(shown.findtext("objFlags") or 0) & 8:
             el.set("labelVisible", "true")
+        unit = aixml2vi.read_unit(ddo, tree, constant=True)
+        if unit is not None:
+            el.set("unit", escape_description(unit))
         # a plain ring constant only: a TYPEDEF'd one is written as its number in NI's export (59
         # of 59 over the shipping examples), unlike a typedef'd ring CONTROL
         if ddo.get("class") == "stdRing" and t is not None and "{" not in t:
