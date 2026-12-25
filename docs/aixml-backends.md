@@ -5057,6 +5057,15 @@ selectors above, `Interleave 1D Arrays` of strings, `And` / `Exclusive Or` of a 
   Structure), `InputCnt` (Build Array), `TermVis` (subVI), and the application's method `Save All`. Codes and types were
   harvested from those installed VIs (`harvest_parts.py --props`), none is inferred.
 
+## Read and compose a polymorphic VI as one (2026-12-24)
+
+- **A polymorphic VI stays polymorphic.** Its panel is 0 x 0, which the reader wrote as `width="-17"` (the scroll bars
+  taken off) and the composer refused. Allowing the size alone would have written an ORDINARY VI with loose calls, so
+  the reader now writes `<?lvmcp polymorph uids= id= menu= selector=?>` after `</VI>` - the instances in menu order, the
+  PolyVI type's number, the names in the menu (`CPST`) and in the selector (`CPSP`) - and the composer writes instrument
+  type `Polymorph` with them. Such a document holds the instances' `Call`s and nothing else, or it is refused. Any
+  other panel below 1 px keeps its place and drops its size.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

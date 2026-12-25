@@ -217,6 +217,10 @@ def window_trailer(win, behavior):
     """The `<?lvmcp window ...?>` trailer text for a read window and behavior, or "" when both are
     the composer's defaults - so an export of a composed VI that asked for neither carries none."""
     parts = []
+    if win and min(win.get("width", 1), win.get("height", 1)) < 1:
+        # a panel LabVIEW never laid out (a polymorphic VI's is 0 x 0, read as -17 with the scroll bars taken
+        # off): it has a place and no size, and one below 1 px is refused
+        win = {k: v for k, v in win.items() if k not in ("width", "height")}
     if win and win != skeleton_window():
         for k in ("left", "top", "width", "height"):
             if k in win:
@@ -226,6 +230,10 @@ def window_trailer(win, behavior):
     if behavior:
         parts.append('behavior="%s"' % behavior)
     return "<?lvmcp window %s?>" % " ".join(parts) if parts else ""
+
+
+# LVSR Execution2: what the dialog of a polymorphic VI sets (its reader's trailer carries them)
+POLYMORPH_FLAGS = ("AllowPolyTypeAdapt", "ShowPolySelector", "DrawInstanceIcon")
 
 
 def set_panel_window(fp, main, geo):
@@ -16969,6 +16977,10 @@ class Composer:
             if k.strip().isdigit() and v:
                 self.pane_flags_given[int(k)] = int(v, 16)
         # the reader's EXECUTION settings (reentrancy, priority, subroutine) - AIXML has none
+        self.polymorph = None
+        me = re.search(r'<\?lvmcp\s+polymorph\s+([^?]*)\?>', tail[1]) if len(tail) == 2 else None
+        if me:
+            self.polymorph = {k: html.unescape(v) for k, v in re.findall(r'(\w+)="([^"]*)"', me.group(1))}
         self.exec_given = {}
         me = re.search(r'<\?lvmcp\s+exec\s+([^?]*)\?>', tail[1]) if len(tail) == 2 else None
         if me:
@@ -17414,6 +17426,8 @@ class Composer:
                 self.wiring_faults.append("%s: a %s wire (net %r) cannot feed a %s terminal"
                                           % (what, class_text(wire_class(src)), net,
                                              class_text(wire_class(want))))
+        if self.polymorph:      # the instances in a polymorphic VI are never wired
+            self.wiring_faults = []
         if self.wiring_faults and self.validating:
             raise Unsupported("wiring: " + "; ".join(self.wiring_faults))
         for name, (taken, count) in sorted(getattr(self.resolver, "ties", {}).items()):
@@ -17800,6 +17814,57 @@ class Composer:
                     pid = annex.find("partID")
                     annex.insert(list(annex).index(pid) + 1 if pid is not None else 0, h)
 
+    def _order_instances(self):
+        """A polymorphic VI's calls in the order its trailer names - what every caller's preferredInstIndex
+        counts by - and, where the trailers give no size, the 0 x 0 panel LabVIEW gives such a VI."""
+        root = self.bd.find("root/nodeList")
+        calls = {e.get("uid"): e for e in root if e.get("class") == "iUse"}
+        asked = [u for u in self.polymorph.get("uids", "").split(",") if u]
+        composed = {el.get("uid"): node.get("uid") for node, el in self.diagrams["root"].placed if el.tag == "Call"}
+        order = [composed.get(u) for u in asked]
+        others = [e for e in self._by_uid.values() if e.tag not in ("Call", "FreeLabel")]
+        if None in order or set(order) != set(calls) or others:
+            raise Unsupported("<?lvmcp polymorph?>: a polymorphic VI holds its instances' Calls and nothing else, and "
+                              "`uids` names each of them once, in menu order")
+        for e in calls.values():
+            root.remove(e)
+        for u in order:
+            root.append(calls[u])
+        if "width" not in self.window_geometry:
+            set_panel_window(self.fp, self.main, {"width": 0, "height": 0, "scrollBars": True})
+            self.fp.find("pBounds").text = "(0, 0, 0, 0)"
+
+    def write_polymorphic(self, m, out_dir, base):
+        """The records that make a VI POLYMORPHIC, as LabVIEW saves them: instrument type Polymorph, a pane of
+        type PolyVI, the menu names in CPST and the selector names in CPSP (`<?lvmcp polymorph?>`)."""
+        given = self.polymorph
+        kind = ET.Element("TypeDesc", {"Type": "PolyVI", "Prop1": given.get("id") or "0", "Format": "inline"})
+        m.find("CONP/Section/TypeDesc").set("TypeID", str(self.types.use(self.types.register(kind))))
+        m.find("LVSR/Section/Instrument").set("Type", "Polymorph")
+        for k in POLYMORPH_FLAGS:
+            m.find("LVSR/Section/Execution2").set(k, given.get(k, "0"))
+        n = len([u for u in given["uids"].split(",") if u])
+        # a file without names has neither block; one of NI's has a name more than it has instances
+        at = list(m).index(m.find("CPC2"))
+        if given.get("menu"):
+            menu = json.loads(given["menu"])
+            if len(menu) < n:
+                raise Unsupported("<?lvmcp polymorph?>: %d menu names for %d instances" % (len(menu), n))
+            cpst = ET.Element("CPST")
+            sec = ET.SubElement(cpst, "Section", {"Index": "0", "Format": "inline"})
+            for s in menu:
+                ET.SubElement(sec, "String").text = s
+            m.insert(at, cpst)
+            at += 1
+        if given.get("selector"):
+            fn = base + "_CPSP.bin"
+            cpsp = ET.Element("CPSP")
+            ET.SubElement(cpsp, "Section", {"Index": "0", "Format": "bin", "File": fn})
+            with open(os.path.join(out_dir, fn), "wb") as f:
+                f.write(bytes.fromhex(given["selector"]))
+            m.insert(at, cpsp)
+        self.report.append("polymorphic VI of %d instances" % n)
+
     def write(self, out_dir, base):
         os.makedirs(out_dir, exist_ok=True)
         for f in os.listdir(self.skel):
@@ -17868,6 +17933,8 @@ class Composer:
             win = set_panel_window(self.fp, self.main, self.window_geometry)
             self.report.append("panel window left %(left)d top %(top)d width %(width)d height %(height)d "
                                "scrollBars %(scrollBars)s" % win)
+        if getattr(self, "polymorph", None):
+            self._order_instances()
         fit_heap_text(self.fp)
         fit_heap_text(self.bd)
         escape_heap_control_chars(self.fp)
@@ -17961,6 +18028,8 @@ class Composer:
         self.write_links()
         m.find("CONP/Section/TypeDesc").set("TypeID", "1")
         m.find("CPC2/Section/TypeDesc").set("TypeID", "2")
+        if getattr(self, "polymorph", None):
+            self.write_polymorphic(m, out_dir, base)
         vctp = m.find("VCTP")
         vctp.remove(vctp.find("Section"))
         vctp.append(self.types.vctp_section(out_dir, base))

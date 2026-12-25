@@ -1339,6 +1339,28 @@ def mechanical_action(obj_flags):
 
 
 # the front panel window behavior from LVSR Flags12 (aixml2vi.WINDOW_BEHAVIORS); None for default
+def polymorph_trailer(b, selector):
+    """`<?lvmcp polymorph ...?>`: the instances' uids in menu order (the root nodeList, by which a caller's
+    preferredInstIndex counts), their menu (CPST) and selector (CPSP) names, the PolyVI type's own number and
+    the flags of the polymorphic VI's dialog."""
+    def attr(k, v):
+        return ' %s="%s"' % (k, html.escape(v, quote=True).replace("?", "&#63;"))
+    calls = {e.get("uid") for e in b.bd.iter() if e.get("class") == "iUse"}     # nodeList may only name them
+    uids = [e.get("uid") for e in b.bd.iterfind("root/nodeList/SL__arrayElement") if e.get("uid") in calls]
+    menu = [s.text or "" for s in b.main.iterfind("CPST/Section/String")]
+    kind = b.flat[b.flat_of_consolidated(int(b.main.find("CONP/Section/TypeDesc").get("TypeID")))]
+    out = "<?lvmcp polymorph" + attr("uids", ",".join(uids)) + attr("id", kind.get("Prop1") or "")
+    if menu:
+        out += attr("menu", json.dumps(menu, ensure_ascii=True))
+    if selector:
+        out += attr("selector", selector)
+    ex2 = b.main.find("LVSR/Section/Execution2")
+    for k in aixml2vi.POLYMORPH_FLAGS:
+        if ex2 is not None and ex2.get(k) == "1":
+            out += attr(k, "1")
+    return out + "?>"
+
+
 def window_behavior(flags12):
     if flags12 is None:
         return None
@@ -1579,6 +1601,12 @@ class Reader:
         self.notes = []
         # the libraries the VI itself belongs to (LIBN), outermost first: a link record saved
         # RELATIVE to them (LinkSaveFlag 2) names its target without them
+        # a polymorphic VI's selector names, read while the extracted files are there (polymorph_trailer)
+        names = self.b.main.find("CPSP/Section")
+        self.selector_names = ""
+        if names is not None and names.get("File"):
+            with open(os.path.join(self.b.dir, names.get("File")), "rb") as f:
+                self.selector_names = f.read().hex()
         self.caller_libs = [l.text.strip() for l in self.b.main.findall("LIBN/Section/Library") if (l.text or "").strip()]
         # linked typedefs as their .ctl files define them NOW, not as this file's copy (issue
         # #136); only with the file itself - a bundle read alone has no place to resolve from
@@ -5467,6 +5495,10 @@ def main(argv):
     # Actor Framework members were "one is reentrant, one is not" (the in-place census, 2026-11-07)
     exe = reader.b.main.find("LVSR/Section/Execution")
     ins = reader.b.main.find("LVSR/Section/Instrument")
+    if ins is not None and ins.get("Type") == "Polymorph":
+        # a POLYMORPHIC VI is no more than its instances in order, and AIXML does not say that it IS one:
+        # composed again it was an ordinary VI with loose calls (2026-12-25; aixml2vi.write_polymorphic)
+        text += "\n" + polymorph_trailer(reader.b, reader.selector_names)
     if exe is not None:
         keep = [(k, exe.get(k)) for k in EXEC_KEPT if exe.get(k) is not None]
         if ins is not None and ins.get("InStBit4") is not None:
