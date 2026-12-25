@@ -5545,6 +5545,14 @@ The reader's own export of an unedited NI example did not compose again, or lost
   `timeoutin=` composed an Event Structure that waits for ever, `indexing=` for `mode=` a plain tunnel, without a word. An
   EMPTY unknown attribute (`iter=""`) asks for nothing and passes. No export of the 1607 examples nor of 844 cached ones is refused.
 
+## A Feedback Node's enable terminal and P of a parallel loop (2026-12-24)
+
+- **A Feedback Node's Enable Terminal and P of a parallel For Loop are read and composed** (2026-12-25): `enable:` among the
+  node's inputs, `workersin=` / `workersout=` on the loop. Three of NI's examples were refused for them ("touches an unread
+  terminal"). Run in LabVIEW 2026: with `enable` False from the fourth iteration on, 100, 102, 104, 106 stays 106 where the
+  node without it goes on to 110; P wired to 3 answers 3 instances. `error in` of a property node was missing from one export
+  as well (a third flag bit, 0x100, beside its role).
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

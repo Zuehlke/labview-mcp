@@ -1013,10 +1013,10 @@ def _ctl_typedef(path, chain=()):
 
 
 def fixed_role(dco):
-    """The role bits of a node's fixed terminal (hGrowCItem) - without 0x4 and 0x8, which LabVIEW sets on a
+    """The role bits of a node's fixed terminal (hGrowCItem) - without 0x4, 0x8 and 0x100, which LabVIEW sets on a
     few that nothing is wired to: compared whole, such a terminal was not read (2026-12-25: 5 of NI's
     examples lost `reference:` or `event registration refnum:`)."""
-    return int(dco.findtext("objFlags") or 0) & ~0xC
+    return int(dco.findtext("objFlags") or 0) & ~0x10C
 
 
 def typedef_name(tree):
@@ -1432,7 +1432,7 @@ def window_behavior(flags12):
 
 
 EXEC_KEPT = ("IsReentrant", "PooledReentrancy", "IsSubroutine", "Priority", "PrefExecSyst", "SaveParallel")
-INTERNAL_TERMS = {"#cond", "#count", "#maxin", "#maxout", "#selectin", "#selectout", "#timeoutin"}
+INTERNAL_TERMS = {"#cond", "#count", "#maxin", "#maxout", "#selectin", "#selectout", "#timeoutin", "#workersin", "#workersout"}
 IGNORED, MISSING = object(), object()     # term_owner sentinels: an end AIXML has no terminal for
 
 
@@ -3540,6 +3540,11 @@ class Reader:
                 self.term_owner[term.get("uid")] = (el, "#maxin", True)
                 for t in inner_terms.get(d.get("uid"), []):
                     self.term_owner[t.get("uid")] = (el, "#maxout", False)
+            elif dc == "parForWorkers":
+                # P of a parallel For Loop, how many instances to run: `workersin="<net>"`
+                self.term_owner[term.get("uid")] = (el, "#workersin", True)
+                for t in inner_terms.get(d.get("uid"), []):
+                    self.term_owner[t.get("uid")] = (el, "#workersout", False)
             elif dc == "rSR":
                 sr.append((term, d))
         by_dco = {t.find("dco").get("uid"): t for t in node.find("termList") if t.find("dco") is not None}
@@ -5213,6 +5218,9 @@ class Reader:
                     init = self.fb_inits.get(d.get("uid"))
                     if init is not None:
                         self.term_owner[init.get("uid")] = (el, "initializer", True)
+                elif d is not None and d.get("class") == "conditionalFeedbackDCO":
+                    # the Enable Terminal, shown on request: False keeps the value of the last call
+                    self.term_owner[t.get("uid")] = (el, "enable", True)
         return el
 
     def expr(self, node, parent_uid):
@@ -5357,7 +5365,9 @@ class Reader:
             src_el, src_term, _ = srcs[0]
             if src_term in INTERNAL_TERMS:
                 net = "%s.value" % src_el.get("uid")
-                if net in (src_el.get("count"), src_el.get("maxout")):
+                if src_term == "#workersout":
+                    net = "%s.P" % src_el.get("uid")
+                elif net in (src_el.get("count"), src_el.get("maxout")):
                     # a For Loop whose `i` AND inner `N` are both wired: one name for both nets fed
                     # every reader of `i` the count - NI's 3D Scatter Graph.vi plotted N/N instead of
                     # i/N once edited, executable and silent (12 of 697 examples, 2026-12-24)
@@ -5366,8 +5376,8 @@ class Reader:
                     src_el.set("count", net)
                 elif src_term == "#maxout":
                     src_el.set("maxout", net)
-                elif src_term == "#selectout":
-                    src_el.set("selectout", net)
+                elif src_term in ("#selectout", "#workersout"):
+                    src_el.set(src_term[1:], net)
             else:
                 net = "%s.%s" % (src_el.get("uid"), escape(src_term))
                 # two outputs of one name (Index Array's element, element) must not share a net
@@ -5394,8 +5404,8 @@ class Reader:
                         el.set("maxin", net)
                     elif term == "#selectin":
                         el.set("selectin", net)
-                    elif term == "#timeoutin":
-                        el.set("timeoutin", net)
+                    elif term in ("#timeoutin", "#workersin"):
+                        el.set(term[1:], net)
                     elif term == "#cond":
                         el.set("cond", net)
                     else:
@@ -5421,8 +5431,8 @@ class Reader:
             for el, term, sink in ends:
                 if term == "#selectin":
                     el.set("selectin", net)
-                elif term == "#timeoutin":
-                    el.set("timeoutin", net)
+                elif term in ("#timeoutin", "#workersin"):
+                    el.set(term[1:], net)
                 elif term == "#maxin":
                     el.set("maxin", net)
                 elif term == "#cond":

@@ -54,7 +54,7 @@ internal static class AixmlShorthand
         new(StringComparer.Ordinal) { "Control", "Constant", "FixedConst", "Tunnel", "Left", "Right" };
 
     /// <summary>Attributes holding ONE net (or an inline expression on one), beside <c>inputs</c>.</summary>
-    private static readonly string[] SingleNetAttributes = ["selectin", "cond", "count", "maxin", "timeoutin"];
+    private static readonly string[] SingleNetAttributes = ["selectin", "cond", "count", "maxin", "timeoutin", "workersin"];
 
     /// <summary>
     /// May <paramref name="term"/> of this node repeat, so that a reference cannot say which repeat

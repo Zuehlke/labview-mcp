@@ -916,6 +916,8 @@ Same shape, with `maxin` / `maxout` alongside `count`.
 builds an array; WITHOUT `mode` the tunnel carries the LAST value (the IDE does the opposite), and
 the type's default when the loop runs zero times. A shift register's `Right` output net is read
 outside the loop directly - no `Out` tunnel; its spelling is under "Shift registers" below.
+A PARALLEL loop (`<?lvmcp parallel uid="<loop uid>" workers="8"?>` after `</VI>`) takes `workersin="<net>"`, the P
+terminal: how many instances run. `workersout="<loop uid>.P"` is the number that does, read inside the loop.
 
 **`maxin` wires `N`. `count` does not — it names the loop's own `i` output net.** This section said
 for two revisions that *nothing* wires `N` and that auto-indexing was the only way; that was wrong,
@@ -1738,6 +1740,7 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Compound Arithmetic` | `value`, `value`, `value` (78/107) | `result` |
 | `Generate User Event` | `user event`, `event data cluster`, `error in`, `priority (normal)` | `user event out`, `error out` |
 | `Feedback Node` | `initializer` (in a loop: from AROUND it with no tunnel = read at every start of the loop; from inside = on the VI's first call), `next value`; `delay="5"` returns the value of five iterations ago, and `initializer` may then be an array of five, oldest first | `previous value` |
+| `Feedback Node` | `initializer`, `next value`, `enable` (Boolean, shows the Enable Terminal: `False` keeps the node's value) | `previous value` |
 | `Decrement` | `x` | `x-1` |
 | `Create User Event` | `user event datatype`, `error in` | `user event`, `error out` |
 | `To More Specific Class` | `reference`, `error in`, `target class` | `specific class reference`, `error out` |

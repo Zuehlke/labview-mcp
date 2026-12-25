@@ -1029,7 +1029,7 @@ internal sealed class AfOverrideTools
         {
             foreach (var net in Pairs(e.Attribute("inputs")?.Value).Select(p => p.Net))
                 if (net.Length > 0) read.Add(net);
-            foreach (var name in new[] { "cond", "selectin", "timeoutin" })
+            foreach (var name in new[] { "cond", "selectin", "timeoutin", "workersin" })
                 if (e.Attribute(name)?.Value is { Length: > 0 } v) read.Add(v);
         }
         int nodes = 0, series = 0;

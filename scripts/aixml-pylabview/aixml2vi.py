@@ -6928,7 +6928,7 @@ class Composer:
     # shipping examples and 844 exports of NI's converter. A `label` on a Case or Event Structure
     # passes here because collect_sublabels says where it belongs
     LOOP_ATTRS = ("count", "maxin", "maxout", "label")
-    STRUCTURE_ATTRS = {"While Loop": ("count", "label"), "For Loop": LOOP_ATTRS, "Timed Loop": ("count", "label"),
+    STRUCTURE_ATTRS = {"While Loop": ("count", "label"), "For Loop": LOOP_ATTRS + ("workersin", "workersout"), "Timed Loop": ("count", "label"),
                        "Case Structure": ("selectin", "label"), "Event Structure": ("timeoutin", "label")}
     PART_ATTRS = {"CaseFrame": ("selector", "selectout", "label"), "Diagram": ("selector", "label"),
                   "Tunnel": ("inputs", "outputs", "mode", "cond"), "ShiftReg": (),
@@ -9384,6 +9384,24 @@ class Composer:
         keys = {"initializer": "initFeedback", "previous value": "leftFeedback", "next value": "rightFeedback"}
         for k, cls in keys.items():
             self.ends[(el.get("uid"), k)] = (terms[cls].get("uid"), diag)
+        if "enable" in ins:
+            # the ENABLE TERMINAL: a second terminal of the slave, Boolean, between the previous value and
+            # an initializer that stays on the node (NI's Feedback Node - Enable Terminal.vi, 2026-12-25)
+            t = ET.SubElement(slave.find("termList"), "SL__arrayElement", {"class": "term", "uid": str(self.alloc())})
+            ET.SubElement(t, "objFlags").text = str(0x140 | (0x8000 if ins["enable"] else 0))
+            d = ET.SubElement(t, "dco", {"class": "conditionalFeedbackDCO", "uid": str(self.alloc())})
+            ET.SubElement(d, "typeDesc").text = "TypeID(%d)" % self.heap_tid(type_tree("bool"))
+            ET.SubElement(d, "termBounds").text = "(12, 0, 24, 32)"
+            ET.SubElement(d, "termHotPoint").text = "(-16, 0)"
+            slave.find("termList").set("elements", "2")
+            self.ends[(el.get("uid"), "enable")] = (t.get("uid"), diag)
+            if in_loop is None or not ins.get("initializer"):
+                b = terms["initFeedback"].find("dco/termBounds")
+                top, left, bottom, right = lvheap.parse_bounds(b.text)
+                b.text = "(%d, %d, %d, %d)" % (top + 12, left, bottom + 12, right)
+                for n in (hidden, slave):
+                    top, left, bottom, right = lvheap.parse_bounds(n.find("bounds").text)
+                    n.find("bounds").text = "(%d, %d, %d, %d)" % (top, left, bottom + 12, right)
         if not ins.get("initializer"):
             t = terms["initFeedback"]
             t.find("objFlags").text = str(int(t.findtext("objFlags") or 0) & ~0x8000)
@@ -10031,6 +10049,13 @@ class Composer:
         workers = getattr(self, "parallel_loops", {}).get(el.get("uid"))
         if workers is not None:
             self._parallel_for(el, loop, inner, lmax_inner, workers)
+            self.ends[(el.get("uid"), "P")] = (loop.find("termList")[-1].get("uid"), parent)
+            self.ends[(el.get("uid"), "Pin")] = (loop.find("termList")[-1].findall("dco/termList/SL__arrayElement")[0].get("uid"), inner)
+            if el.get("workersout"):
+                self.net_type[el.get("workersout")] = ET.Element("TypeDesc", {"Type": "NumInt32", "Prop1": "0", "Format": "inline"})
+        elif el.get("workersin") or el.get("workersout"):
+            raise Unsupported('For Loop %s: workersin and workersout are P, which only a parallel loop has - write '
+                              '<?lvmcp parallel uid="%s" workers="N"?> after </VI>' % (el.get("uid"), el.get("uid")))
         parent.nodes.append(loop)
         parent.z.insert(0, ET.Element("SL__arrayElement", {"uid": loop.get("uid")}))
         parent.placed.append((loop, el))
@@ -10052,7 +10077,8 @@ class Composer:
     def _parallel_for(self, el, loop, inner, lmax_inner, workers):
         """`<?lvmcp parallel uid=".." workers="N"?>` after </VI> - OUR extension, NI's AIXML has no
         spelling for it and its export drops it - enables loop iteration parallelism with N generated instances
-        and the P terminal left unwired (LabVIEW then uses the CPU count, capped at N). The shape
+        and the P terminal wired by `workersin="<net>"`, or left unwired (LabVIEW then uses the CPU
+        count, capped at N). The shape
         is NI's own, read off its Parallel For Loop examples (2026-10-27): a `parForWorkers` DCO
         on the loop's border whose termList is [inner, outer], the inner terminal on the loop
         diagram's sRN (objFlags 0x20000), `<ParForWorkers uid=DCO/>` after the
@@ -17591,7 +17617,9 @@ class Composer:
             srcs = [(el.get("count"), (uid, "count"))] if el.get("count") else []
             if el.get("maxout"):
                 srcs.append((el.get("maxout"), (uid, "maxout")))
-            sinks = [(el.get("maxin"), (uid, "N"))] if el.get("maxin") else []
+            if el.get("workersout"):
+                srcs.append((el.get("workersout"), (uid, "Pin")))
+            sinks = [(el.get(k), (uid, t)) for k, t in (("maxin", "N"), ("workersin", "P")) if el.get(k)]
             return srcs, sinks
         return [], []
 

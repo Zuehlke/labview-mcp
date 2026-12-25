@@ -367,7 +367,7 @@ public sealed class AixmlShorthandTests
         var root = XElement.Parse(xml);
         var read = root.DescendantsAndSelf()
             .SelectMany(e => AixmlShorthand.NetsIn((string?)e.Attribute("inputs"))
-                .Concat(new[] { "selectin", "cond", "count", "maxin", "timeoutin" }
+                .Concat(new[] { "selectin", "cond", "count", "maxin", "timeoutin", "workersin" }
                     .Select(a => (string?)e.Attribute(a) ?? "")))
             .Where(n => n.Length > 0)
             .ToHashSet(StringComparer.Ordinal);
