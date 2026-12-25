@@ -5594,6 +5594,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
 
 - **A visible graph of dynamic data came back HIDDEN**: its part was cut from a hidden one (so were two waveform
   controls'), and nothing cleared the donor's state. `visible` and `disabled` come from the document alone now.
+## Keep the name of a constant whose part has no label (2026-12-24)
+
+**A constant whose part has no label part keeps its name** (2026-12-25): a set, or an array of refnums, was cut from an
+unlabelled constant, and its `_name` was dropped in silence (NI's Set Collection - Word Counting.vi). It now gets the
+labelled set constant's label part, hidden unless `labelVisible="true"`.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

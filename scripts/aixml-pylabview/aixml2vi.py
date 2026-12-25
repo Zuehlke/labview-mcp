@@ -6279,6 +6279,7 @@ class Composer:
                 # 2026-12-13), and it stayed expanded until LabVIEW's box was measured (2026-12-17)
                 self._cluster_icon_look(ddo, typedef=bound is not None)
         else:
+            self._add_missing_label(ddo, name, label_shown(el))
             self._fit_const(ddo, name, tree, el.get("value"))
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": term.get("uid")}))
         diag.srn_terms.append(term)
@@ -6443,6 +6444,28 @@ class Composer:
                 q[1] += grow
                 q[3] += grow
             p.find("bounds").text = fb(tuple(q))
+
+    def _add_missing_label(self, ddo, name, shown):
+        """A constant whose part was cut from an UNLABELLED one - a set of strings, an array of queues
+        - has no label part, and its name was dropped in silence (NI's Set Collection - Word
+        Counting.vi, 2026-12-25). It gets the labelled set constant's, above the value."""
+        parts = ddo.find("partsList")
+        if not name or parts is None or _label_parts(ddo)[0] is not None:
+            return
+        donor = next(d for d in self.parts.get("const/Class0185/Set")[0].iter("ddo") if d.get("class") == "Class0185")
+        lab = copy.deepcopy(_label_parts(donor)[0])
+        lvheap.renumber(lab, self.alloc)
+        t, l, b, r = lvheap.parse_bounds(lab.findtext("bounds"))
+        rows = b - t if shown else 0
+        lab.find("bounds").text = lvheap.fmt_bounds((rows - (b - t), 0, rows, r - l))
+        for p in parts:
+            if p.find("bounds") is not None:
+                _shift_bounds(p.find("bounds"), rows, 0)
+        parts.insert(0, lab)
+        parts.set("elements", str(len(parts)))
+        t, l, b, r = lvheap.parse_bounds(ddo.findtext("bounds"))
+        ddo.find("bounds").text = lvheap.fmt_bounds((t, l, b + rows, r))
+        self._set_label(ddo, name)
 
     def _fit_inline(self, ddo, name):
         """A diagram constant whose label sits LEFT of its value - a Boolean, an enum, a ring, a
