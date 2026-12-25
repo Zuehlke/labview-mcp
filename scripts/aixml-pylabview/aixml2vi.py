@@ -3745,6 +3745,7 @@ class Composer:
         self.search_dirs = []        # where a <Call> target is looked for; the output dir first
         self.resolver = None         # built on the first <Call> that needs the installation
         self.links = {}              # callee path -> {"name", "flat", "cons", "offsets": [uid]}
+        self.poly_links = {}         # polymorphic VI path -> the same, its instance being in links
         self.dyn_links = {}          # dynamic-dispatch callee path -> resolver result + dynLink uids
         self.class_consts = {}       # .lvclass path -> {"qual", "lib_ref", "uids": [ddo uid]}
         self.tidy_consts = []        # (diagram constant ddo, 1D array element count or None, label shown)
@@ -9329,6 +9330,39 @@ class Composer:
         raise Unsupported("Call %s: %s is a polymorphic VI - say which instance to call with the attribute "
                           "instance=\"...\" beside target=, one of: %s" % (el.get("uid"), target, ", ".join(names)))
 
+    def _polymorphic(self, el, instance, linked):
+        """The polymorphic VI a Call with `instance=` goes through: its link, its type, and the instance's place
+        in it - or None, and the instance is called directly. Read off LabVIEW's saves (2026-12-25): the place is
+        the instance's in the polymorphic VI's root nodeList (all 45 and 59 fixed calls of two samples of NI's VIs)."""
+        target = unescape(el.get("target") or "")
+        if not el.get("instance") or target == instance:
+            return None
+
+        def no(why):
+            self.report.append("NOTE: Call %s calls %r directly, not through %r: %s" % (el.get("uid"), instance, target, why))
+            return None
+        beside = os.path.join(os.path.dirname(linked["path"]), target.split(":")[-1])
+        if target.split(":")[:-1] == instance.split(":")[:-1] and resolve.exists(beside):
+            # the pair from ONE place: the name alone can find a namesake nearer to the caller
+            res = dict(linked, path=beside, qual=list(linked["qual"][:-1]) + [target.split(":")[-1]],
+                       path_ref=self.resolver.ref(beside, getattr(self, "caller_file", None)))
+        else:
+            res = self.resolver.resolve(target, self.search_dirs, getattr(self, "caller_file", None))
+        if "error" in res:
+            return no(res["error"])
+        poly = lvheap.Bundle(_extract_callee(res["path"]))
+        conp = poly.main.find("CONP/Section/TypeDesc")
+        kind = poly.tree(poly.flat_of_consolidated(int(conp.get("TypeID")))) if conp is not None else None
+        if kind is None or kind.get("Type") != "PolyVI" or poly.bd is None:
+            return no("it is no polymorphic VI")
+        name_of = {int(o.text, 16): rec.findall("LinkSaveQualName/String")[-1].text
+                   for rec in poly.main.iterfind("LIbd/Section/BDHP/IUVI") for o in rec.findall("LinkOffsetList/Offset")}
+        names = [name_of.get(int(e.get("uid") or 0)) for e in poly.bd.iterfind("root/nodeList/SL__arrayElement")]
+        names = [n for n in names if n]
+        if instance.split(":")[-1] not in names:
+            return no("it is none of its instances")
+        return self._class_in_library(self._library_qualified(res, poly)), kind, names.index(instance.split(":")[-1])
+
     def add_call(self, el):
         """A subVI call, composed from the CALLEE'S OWN FILE - no LabVIEW, no gRPC.
 
@@ -9342,7 +9376,7 @@ class Composer:
         latter naming the node by uid in LinkOffsetList - with a path relative to the CALLER
         FILE: ["", "<name>.vi"] for a sibling, TpVal 1."""
         # A polymorphic call names its parent in `target` and the member it adapted to in
-        # `instance`; calling the instance directly is the same diagram with the choice fixed.
+        # `instance`: the node is built from the INSTANCE's pane and links both (_polymorphic).
         target = unescape(el.get("instance") or el.get("target") or "")
         if target.lower().endswith(".xnode") and el.get("uid") in getattr(self, "xnode_given", {}) \
                 and os.environ.get("AIXML2VI_TRY_XNODE") == "1":
@@ -9598,6 +9632,26 @@ class Composer:
         else:
             link = self.links.setdefault(path, dict(res, pane=pane, offsets=[]))
             link["offsets"].append(int(node.get("uid")))
+            poly = self._polymorphic(el, target, res)
+            if poly is not None:
+                res, kind, index = poly
+                node.set("class", "polyIUse")
+                node.find("objFlags").text = "640"
+                for t in tl:
+                    t.find("dco").set("class", "polyIUseDCO")
+                both = ET.Element("TypeDesc", {"Type": "Cluster"})
+                both.extend([copy.deepcopy(kind), copy.deepcopy(pane)])
+                node.find("connectorTM").text = "TypeID(%d)" % self.heap_tid(both)
+                if el.get("adapt") == "true" or index:        # absent = the first instance, fixed
+                    pref = ET.Element("preferredInstIndex")
+                    pref.text = "FF" if el.get("adapt") == "true" else "%02X" % index
+                    node.insert(list(node).index(node.find("connectorTM")) + 1, pref)
+                for part in node.iter("label"):
+                    if part.find("textRec/text") is not None:
+                        part.find("textRec/text").text = '"%s"' % unescape(el.get("target")).split(":")[-1]
+                        break
+                link = self.poly_links.setdefault(res["path"], dict(res, pane=kind, offsets=[]))
+                link["offsets"].append(int(node.get("uid")))
         diag.nodes.append(node)
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
         diag.placed.append((node, el))
@@ -11497,16 +11551,17 @@ class Composer:
             for c in comps:
                 ET.SubElement(pr, "String").text = c or None
             return pr
-        for path, link in self.links.items():
+        for link, in_vi, in_bd in [(k, "VIVI", "IUVI") for k in self.links.values()] + \
+                                  [(k, "VIPV", "PUPV") for k in self.poly_links.values()]:
             cons = self.types.use(self.types.register(link["pane"]))
-            for tag, holder in (("VIVI", lvin), ("IUVI", bdhp)):
+            for tag, holder in ((in_vi, lvin), (in_bd, bdhp)):
                 rec = ET.SubElement(holder, tag, dict(attrs, LinkSaveFlag=link.get("save_flag", "0")))
                 qual = ET.SubElement(rec, "LinkSaveQualName")
                 for q in link["qual"]:
                     ET.SubElement(qual, "String").text = q
                 path_ref(rec, "LinkSavePathRef", *link["path_ref"])
-                ET.SubElement(rec, "TypeDesc", {"TypeID": str(cons) if tag == "VIVI" else "0"})
-                if tag == "IUVI":
+                ET.SubElement(rec, "TypeDesc", {"TypeID": str(cons) if tag == in_vi else "0"})
+                if tag == in_bd:
                     ol = ET.SubElement(rec, "LinkOffsetList")
                     for uid in link["offsets"]:
                         ET.SubElement(ol, "Offset").text = "0x%04X" % uid
@@ -11515,7 +11570,8 @@ class Composer:
                         path_ref(rec, "VILSPathRef", *link["lib_ref"])
                     else:
                         ET.SubElement(rec, "VILSPathRef", {"Ident": "PTH0", "TpVal": "0", "ZeroFill": "True"})
-                    ET.SubElement(rec, "IUseStr")
+                    if tag == "IUVI":
+                        ET.SubElement(rec, "IUseStr")
         for path, link in self.prop_accessors.items():
             # a class property row's accessor: VIVI only, its pane typed (NI's SFTP List Directory.vi)
             rec = ET.SubElement(lvin, "VIVI", dict(attrs))

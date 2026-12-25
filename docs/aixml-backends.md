@@ -5136,6 +5136,16 @@ The reader's own export of an unedited NI example did not compose again until th
 - **A `Call` of a polymorphic VI without `instance`** was refused as `has no input 'X' on its pane (has: )`. The refusal
   names the attribute and lists the instances, spelled as `instance=` takes them.
 
+## Keep a call of a polymorphic VI polymorphic (2026-12-24)
+
+- **A call of a polymorphic VI stays one.** With `instance=` the composer called the instance itself, so 20 of 525 DQMH
+  VIs lost the choice on every `Enqueue Message`, `Search and Replace Pattern` and `Trim Whitespace`. LabVIEW saves the
+  node as `polyIUse` on the INSTANCE's pane, its connectorTM a cluster of the PolyVI type and that pane, and links both:
+  `VIVI`/`IUVI` to the instance, `VIPV`/`PUPV` to the polymorphic VI. `preferredInstIndex` is `FF` for automatic
+  (`adapt="true"`), else the instance's place in hex, counted in the polymorphic VI's root `nodeList` (not in its link
+  records); absent is the first one. Where the polymorphic VI is not found, the instance is still called directly and
+  the report says so. The selector ring LabVIEW can show under the node (`instanceSelector`) is not carried.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
