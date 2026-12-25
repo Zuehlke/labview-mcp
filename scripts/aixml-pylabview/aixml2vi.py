@@ -9860,10 +9860,8 @@ class Composer:
 
     def _delete_from_array_2d(self, el):
         """A 2D Delete From Array as NI's export writes it - dimensions="2", `index (row)` and
-        `index (col)`, one of them `disabled` - on the one 1D template there is. Deleting ROWS is what
-        that template does on a 2D array (it composed and loaded executable), so the row index becomes
-        `index` and the disabled column index goes. Deleting COLUMNS needs both index terminals
-        (_delete_columns), and composed as rows it was a different VI. -> True for columns."""
+        `index (col)`, one of them `disabled` - on the one 1D template there is, which _second_index
+        then gives the other index. -> "row" or "col", what is deleted."""
         ins = pairs(el.get("inputs"))
         names = [unescape(t) for t, _ in ins]
         on = [n for n in names if n in ("index (row)", "index (col)")]
@@ -9882,23 +9880,27 @@ class Composer:
             kept.append("%s:%s" % ("index" if n in on else t, net or ""))
         el.set("inputs", ",".join(kept))
         del el.attrib["dimensions"]
-        return on == ["index (col)"]
+        return "col" if on == ["index (col)"] else "row"
 
-    def _delete_columns(self, node, tl, by_key):
-        """The template's one index becomes two, as LabVIEW saves NI's Read Tab-Delimited File.vi: the
-        disabled ROW index first (flags 0x210000, nothing wired), the COLUMN index (0x400000) below it."""
-        col = by_key["index"]
-        row = copy.deepcopy(col)
-        lvheap.renumber(row, self.alloc)
-        row.attrib.pop("aixml", None)
-        row.find("dco/objFlags").text = str(0x210000)
-        row.find("objFlags").text = str(int(row.findtext("objFlags")) & ~0x8000)
-        col.find("dco/objFlags").text = str(0x400000)
-        tl.insert(list(tl).index(col), row)
-        dl = node.find("dcoList")
-        dl.insert(0, ET.Element("SL__arrayElement", {"uid": row.find("dco").get("uid")}))
+    def _second_index(self, node, tl, by_key, what):
+        """The template's one index becomes two, the ROW above the COLUMN and the one not deleted by
+        disabled (0x10000, nothing wired): rows as LabVIEW saves NI's Customizing Shortcut Menus.vi (0x200000,
+        0x410000), columns as its Read Tab-Delimited File.vi (0x210000, 0x400000). Rows kept the template's
+        one index until 2026-12-25, which an export then read as a 1D node's."""
+        used = by_key["index"]
+        off = copy.deepcopy(used)
+        lvheap.renumber(off, self.alloc)
+        off.attrib.pop("aixml", None)
+        off.find("objFlags").text = str(int(off.findtext("objFlags")) & ~0x8000)
+        row, col = (used, off) if what == "row" else (off, used)
+        row.find("dco/objFlags").text = str(0x200000 | (0x10000 if row is off else 0))
+        col.find("dco/objFlags").text = str(0x400000 | (0x10000 if col is off else 0))
+        dl, at = node.find("dcoList"), list(tl).index(used)
+        k = next((i for i, d in enumerate(dl) if d.get("uid") == used.find("dco").get("uid")), 0)
+        tl.insert(at if row is off else at + 1, off)
+        dl.insert(k if row is off else k + 1, ET.Element("SL__arrayElement", {"uid": off.find("dco").get("uid")}))
         dl.set("elements", str(len(dl)))
-        top, left, bottom, right = lvheap.parse_bounds(col.find("dco/termBounds").text)
+        top, left, bottom, right = lvheap.parse_bounds(used.find("dco/termBounds").text)
         pitch = bottom - top
         col.find("dco/termBounds").text = lvheap.fmt_bounds((bottom, left, bottom + pitch, right))
         out = by_key["deleted portion"].find("dco/termBounds")
@@ -9906,7 +9908,7 @@ class Composer:
         out.text = lvheap.fmt_bounds((b[0], b[1], b[2] + pitch, b[3]))
         b = lvheap.parse_bounds(node.find("bounds").text)
         node.find("bounds").text = lvheap.fmt_bounds((b[0], b[1], b[2] + pitch, b[3]))
-        by_key["~row"] = row        # a key no document can name: typed like the template's index
+        by_key["~off"] = off        # a key no document can name: typed like the template's index
 
     def _grow_scan_args(self, node, tl, by_key, count):
         """Scan From String's arguments 2..count, each a copy of the template's first: the input
@@ -9941,7 +9943,7 @@ class Composer:
         The template must have the element's terminals; a growable node (Merge Errors,
         Concatenate Strings, Compound Arithmetic) gets more inputs by cloning one."""
         name = unescape(el.get("_name"))
-        columns = name == "Delete From Array" and el.get("dimensions") and self._delete_from_array_2d(el)
+        deletes = self._delete_from_array_2d(el) if name == "Delete From Array" and el.get("dimensions") else None
         dims_node = name in ("Array Subset", "Replace Array Subset")
         self.check_attrs(el, ("operation", "inversions") if name == "Compound Arithmetic" else
                          ("dimensions",) if dims_node else ())
@@ -10015,8 +10017,8 @@ class Composer:
             self._clone_replace_chunks(node, tl, by_key, chunks)
         if args > 1:
             self._grow_scan_args(node, tl, by_key, args)
-        if columns:
-            self._delete_columns(node, tl, by_key)
+        if deletes:
+            self._second_index(node, tl, by_key, deletes)
         # the template's repeated inputs, per kind, before any is cloned or removed: their
         # stacking is re-laid below (_restack_growable)
         grown = {}

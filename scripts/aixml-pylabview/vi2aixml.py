@@ -4783,7 +4783,9 @@ class Reader:
         at = self.tid_tree(src)
         # a TYPEDEF'd array counts its own dimensions (interpolate_color.vi's 2D colour table)
         at = aixml2vi.typedef_inner(at) if at is not None else None
-        n = len(at.findall("Dimension")) if at is not None and at.get("Type") == "Array" else 1
+        # an array fed by a node that hands on a SUB-ARRAY is typed so: read as 1D, its two indices were
+        # `index` and `disabled index` (TDMS Advanced Ring Buffer.vi, 2026-12-25)
+        n = len(at.findall("Dimension")) if at is not None and at.get("Type") in ("Array", "SubArray") else 1
         if n > 1:
             el.set("dimensions", str(n))
         self.term_owner[src.get("uid")] = (el, "array", True)

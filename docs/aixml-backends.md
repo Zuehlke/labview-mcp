@@ -5662,6 +5662,11 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
 
 - **A comment attached to a shift register, a tunnel or a node of an In Place Element Structure stays attached** (2026-12-25, 5 of
   NI's examples): it came back as a free label. The object named is the DCO on the structure's border, as in NI's files.
+## Give Delete From Array both indices on a 2D array (2026-12-25)
+
+- **Delete From Array on ROWS of a 2D array has both index terminals** (2026-12-25), as NI's Customizing Shortcut Menus.vi: row
+  0x200000, disabled column 0x410000. It kept the 1D template's one index, which loaded but was read back as a 1D node.
+  An Index Array whose input is typed `SubArray` (fed by a node that hands one on) is read with its dimensions.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
