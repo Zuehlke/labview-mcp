@@ -88,14 +88,14 @@ public class OwnerDescriptionToolsTests
     }
 
     private static JsonObject Classify(Copy copy, string wanted, IReadOnlyList<LvValuesXml.Value>? values,
-                                       Action? save = null)
+                                       Action? save = null, bool agentsAtWork = false)
     {
         var before = FileStamps.Take([copy.Root]);
         save?.Invoke();
         var after = FileStamps.Take([copy.Root]);
         return (JsonObject)JsonNode.Parse(OwnerDescriptionTools.Classify(
             copy.Class, isClass: true, wanted, values, helperError: null, before, after,
-            helperVi: "h.vi", generated: false, steps: []))!;
+            helperVi: "h.vi", generated: false, steps: [], agentsAtWork: agentsAtWork))!;
     }
 
     private static List<LvValuesXml.Value> Clean(string before, string after) =>
@@ -168,6 +168,15 @@ public class OwnerDescriptionToolsTests
         Assert.True(answer["verified"]!.GetValue<bool>());
         Assert.False(answer["ok"]!.GetValue<bool>());
         Assert.Single(answer["otherFilesChanged"]!.AsArray());
+
+        // the same with other agents at work: theirs, reported, and no failure (ATM run 43)
+        var parallel = Classify(copy, "Newer.", Clean("New.", "Newer."), agentsAtWork: true, save: () =>
+        {
+            File.WriteAllText(copy.Class, File.ReadAllText(copy.Class).Replace("New.", "Newer."));
+            File.WriteAllText(Path.Combine(copy.Root, "Third.vi"), "x");
+        });
+        Assert.True(parallel["ok"]!.GetValue<bool>());
+        Assert.Single(parallel["otherFilesChanged"]!.AsArray());
     }
 
     [Fact]

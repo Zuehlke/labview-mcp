@@ -238,7 +238,7 @@ internal sealed class KnowledgeTools
                               Math.Clamp(limit <= 0 ? DefaultLimit : limit, 1, MaxLimit), AixmlLabel);
 
         if (string.IsNullOrWhiteSpace(section))
-            return Essentials + Environment.NewLine + Environment.NewLine + Toc(sections);
+            return Essentials + Environment.NewLine + Environment.NewLine + Skeletons() + Toc(sections);
 
         if (section.Trim().Equals("all", StringComparison.OrdinalIgnoreCase))
             return document;
@@ -1491,6 +1491,18 @@ internal sealed class KnowledgeTools
     internal static List<string> ParseTerms(string raw)
         => [.. raw.Split([',', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries |
                                             StringSplitOptions.TrimEntries)];
+
+    /// <summary>
+    /// Where the whole VIs to copy lie, as a path an agent can Read: beside the exe, so it holds for a plugin
+    /// too. Until 2026-12-25 only the two VI agents were told of them, and a class agent searched the
+    /// repository by shell for four minutes instead (ATM run 43).
+    /// </summary>
+    private static string Skeletons() =>
+        StatusTools.ScriptsDirectory() is { } scripts
+        && Path.Combine(scripts, "aixml-skeletons", "README.md") is var index && File.Exists(index)
+            ? $"WHOLE VIs TO COPY, generated and run: Read {index} (one small index), then the one file that fits - " +
+              "before any node lookup." + Environment.NewLine + Environment.NewLine
+            : "";
 
     private static string Toc(List<(string Heading, string Body)> sections)
     {

@@ -145,6 +145,8 @@ internal sealed class BulkTools
         bool measureDiagram = true, bool? cleanUpDiagram = null,
         bool? cleanUpPanel = null, string? icon = null, string? controlStyle = null)
     {
+        // until the verdict is in, a caller waiting for this VI goes on waiting (ViVerdicts)
+        using var generating = ViVerdicts.Generating([viPath]);
         var choice = AixmlBackend.Current;
         // WHAT THE AUTHOR LEFT OUT - uid_parent, self-named outputs - is written back into a copy
         // FIRST, so every step below reads the full document (AixmlShorthand). A file that leaves
@@ -1630,6 +1632,8 @@ internal sealed class BulkTools
             try { requests = GenerationRequest.ParseAll(pairsJson); }
             catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message); }
 
+            // to the END of the batch: the verdict on a class member is read last of all
+            using var generating = ViVerdicts.Generating(requests.Select(r => r.Vi));
             var total = Stopwatch.StartNew();
             var answers = new JsonNode?[requests.Count];
             int generated = 0, failed = 0, paneFailed = 0, broken = 0, removed = 0;

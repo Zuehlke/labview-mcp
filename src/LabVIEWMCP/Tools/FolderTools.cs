@@ -151,9 +151,12 @@ internal sealed class FolderTools
             }, timeoutSeconds, ct);
             var after = FileStamps.Take([directory]);
 
-            return OwnerDescriptionTools.WithRoute(
-                Classify(owner, plan, values, helperError, before, after, helperVi!, generated, steps),
-                OwnerDescriptionTools.LabViewRoute, route is null ? "ownerInMemory" : null);
+            var answer = Classify(owner, plan, values, helperError, before, after, helperVi!, generated, steps,
+                                  OwnerMemoryGuard.AgentsAtWork);
+            answer = await new OwnerMemoryGuard().WithoutProjectAsync(answer, owner, route, projectPath,
+                check => WriteFile(owner, plan, check), timeoutSeconds, ct);
+            if (JsonNode.Parse(answer)?["route"] is not null) return answer;   // written into the file after all
+            return OwnerDescriptionTools.WithRoute(answer, OwnerDescriptionTools.LabViewRoute, route is null ? "ownerInMemory" : null);
         }));
 
     /// <summary>
@@ -343,7 +346,8 @@ internal sealed class FolderTools
     /// <summary>The verdict: the helper's stages first, then the SAVED owner file.</summary>
     internal static string Classify(
         OwnerFile ownerBefore, MovePlan plan, IReadOnlyList<LvValuesXml.Value>? values, string? helperError,
-        FileStamps before, FileStamps after, string helperVi, bool generated, JsonArray steps)
+        FileStamps before, FileStamps after, string helperVi, bool generated, JsonArray steps,
+        bool agentsAtWork = false)
     {
         var path = ownerBefore.Path;
         if (values is null || values.Count == 0)
@@ -425,7 +429,7 @@ internal sealed class FolderTools
 
         return Json.Document(new JsonObject
         {
-            ["ok"] = verified && others.Count == 0,
+            ["ok"] = verified && (others.Count == 0 || agentsAtWork),
             ["verified"] = verified,
             ["ownerPath"] = path,
             ["folder"] = plan.Folder,
@@ -446,6 +450,7 @@ internal sealed class FolderTools
                 ? others.Count == 0
                     ? "Verified from the saved owner: every item sits in the folder, no member was lost, " +
                       "and no other file under the owner's folder changed."
+                    : agentsAtWork ? OwnerDescriptionTools.OthersByAgents
                     : "The items are in the folder, but other files under the owner's folder changed " +
                       "during the call - read otherFilesChanged."
                 : "The helper reported no error, but the saved owner does not show every item in the " +

@@ -54,7 +54,7 @@ internal sealed class ViDescriptionTools
         batch before LabVIEW (`textNotCp1252`, naming each character). An empty VI description is
         refused; only .vi files. A VI with unsaved changes is left alone (`viHasUnsavedChanges`).
         Verified per VI from the saved file (text read back, `iconUnchanged`); `otherFilesChanged`
-        lists any other file that changed. Entries are independent; `results` has one per VI.
+        lists other files that changed, usually another agent's. Entries are independent; `results` has one per VI.
         """)]
     public async Task<string> SetViDescriptionsAsync(
         [Description("""
@@ -120,10 +120,11 @@ internal sealed class ViDescriptionTools
             var targets = entries.Select(e => e.ViPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var others = after.ChangedSince(before).Where(p => !targets.Contains(p)).ToList();
             var allOk = results.All(r => r?["ok"]?.GetValue<bool>() is true);
+            var agentsAtWork = OwnerMemoryGuard.AgentsAtWork;
 
             return Json.Document(new JsonObject
             {
-                ["ok"] = allOk && others.Count == 0,
+                ["ok"] = allOk && (others.Count == 0 || agentsAtWork),
                 ["count"] = entries.Count,
                 ["verifiedCount"] = results.Count(r => r?["verified"]?.GetValue<bool>() is true),
                 ["results"] = results,
@@ -135,6 +136,7 @@ internal sealed class ViDescriptionTools
                 ["note"] = allOk
                     ? others.Count == 0
                         ? "Every description is in its saved file and no icon changed."
+                        : agentsAtWork ? OwnerDescriptionTools.OthersByAgents
                         : "Every description is on disk, but other files under the VIs' folders changed " +
                           "during the call - read otherFilesChanged."
                     : "At least one VI was not verified - read each result's errorKind and note.",
@@ -174,7 +176,9 @@ internal sealed class ViDescriptionTools
 
         return Json.Document(new JsonObject
         {
-            ["ok"] = allOk && others.Count == 0,
+            // this route writes each named VI by a copy over it and nothing else, so another file that
+            // changed is another call's
+            ["ok"] = allOk,
             ["route"] = FileRoute,
             ["count"] = entries.Count,
             ["verifiedCount"] = results.Count(r => r?["verified"]?.GetValue<bool>() is true),
@@ -185,8 +189,8 @@ internal sealed class ViDescriptionTools
             ["note"] = allOk
                 ? others.Count == 0
                     ? "Every text is in its file, no icon changed, and each file kept its version."
-                    : "Every text is on disk, but other files under the VIs' folders changed " +
-                      "during the call - read otherFilesChanged."
+                    : "Every text is in its file and verified. Other files under the VIs' folders changed during " +
+                      "the call (otherFilesChanged) - not through this call, which writes only the VIs it names."
                 : "At least one VI was not written or not verified - read each result's errorKind and note.",
         });
     }

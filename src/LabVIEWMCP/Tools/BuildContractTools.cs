@@ -41,8 +41,8 @@ internal sealed class BuildContractTools
         pane is that VI's difference, and a qualified name two entries share is refused - name it
         by its path.
         mode=callees (during a parallel build, no LabVIEW): `ready` once every VI that
-        `forBuilder`'s VIs call, directly or through other contract VIs, is REAL - no stub, pane
-        as promised. Overrides of a method they call, and the method an override calls as its
+        `forBuilder`'s VIs call, directly or through other contract VIs, is REAL - no stub, not
+        broken, not being generated, pane as promised. Overrides of a method they call, and the method an override calls as its
         parent's, count too (`reachedAs`). Waits up to 40 s by itself, else `notReady` names what is missing; call
         again. The main-VI builder asks it after its scaffold and grafts on `ready`.
         """)]
@@ -651,6 +651,12 @@ internal sealed class BuildContractTools
                     });
                     continue;
                 }
+                // real, and not usable: only the tool that wrote it knows (ATM run 43, ViVerdicts)
+                if (ViVerdicts.Against(vi.FullPath) is { } against)
+                {
+                    Open(vi, new JsonObject { ["vi"] = vi.Path, ["builder"] = vi.Builder, ["status"] = against });
+                    continue;
+                }
                 var written = File.GetLastWriteTimeUtc(vi.FullPath);
                 if (!seen.TryGetValue(vi.Index, out var last) || last.Written != written)
                     seen[vi.Index] = last = (written, await CompareAsync(vi, LongestCalleeWaitSeconds, ct));
@@ -681,7 +687,9 @@ internal sealed class BuildContractTools
                 ? "Every VI yours reach is real and has the contract's pane: go on (graft, run). Its builder may still " +
                   "be testing it; one it writes again keeps its link."
                 : "Not yet: do not graft and do not run. Call again with the same arguments - each call waits by " +
-                  "itself, so no sleep. When `notReady` is the same after 5 calls, or says `differs`, report it.",
+                  "itself, so no sleep. When `notReady` is the same after 5 calls, or says `differs`, report it. " +
+                  "`broken`: its builder has written it and LabVIEW cannot run it; lvai_exec_state on it reads it " +
+                  "again when its cause is repaired in another VI.",
         });
     }
 

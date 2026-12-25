@@ -445,7 +445,15 @@ scaffold and grafts on `ready: true`, in one go and with one report:
   a same-named member whose class does not exist yet counts as an override. `reachedAs` says why such a VI is waited for;
 - a call waits up to 40 s inside the server and looks at the files once a second. It reads no LabVIEW and is
   no call into it, so it never holds up the project lock;
-- `notReady` names each open VI with its builder and `stub`, `notBuilt`, `unreadable` or `differs`.
+- `notReady` names each open VI with its builder and `stub`, `notBuilt`, `generating`, `broken`, `unreadable` or
+  `differs`;
+- `generating` and `broken` are what the FILE does not say (`ViVerdicts`, 2026-12-25). In ATM run 43 `ready` came for a
+  method that had been written with an undefined Formula Node function: no stub, the right pane, not executable. 13
+  test cases failed in two suites and a driver run was refused, all repeated 42 s later. Now a VI is `generating` from
+  the start of its lvai_generate_vi (or the whole lvai_generate_vis batch) to the answer, and `broken` while LabVIEW's
+  last reading of that very file was not executable. A new version of the file makes it unknown again, and a
+  reading that it runs (lvai_exec_state too) drops the verdict - so a VI broken only through ANOTHER VI is
+  released by asking for its state once that one is repaired. A VI written without our tools has no verdict.
 
 **What it does not say.** `ready` is about the pane, not the behaviour: a callee's builder may still find a
 fault and write it again. The caller keeps its link then (§9). While the main builder's project is open that
@@ -459,13 +467,13 @@ helper calls must be in the main VI's `calls`, or `ready` does not wait for it.
 | step | result |
 |---|---|
 | `callees`, callee a stub, 2 s allowed | `ready: false`, `stub`, after 2.0 s |
-| `callees` waiting while the callee is generated | `ready: true` after 1.3 s, 0.9 s BEFORE that generate ended |
+| `callees` waiting while the callee is generated | `ready: true` after 1.3 s, 0.9 s BEFORE that generate ended (until 2026-12-25; it waits for the end now) |
 | graft sent together with a run of the callee | both `ok`, 6.7 s, `execState 1` |
 | the callee written again, the main builder's project still open | `staleInMemory`, nothing written |
 | the project closed, the callee written again | `ok`; the grafted VI is executable and answers with the NEW callee |
 
-`ready` can come before the generating call has ended, because the VI is composed before its layout and
-checks. The graft then waits for that call through the lock.
+Until 2026-12-25 `ready` could come before the generating call had ended, because the VI is composed before its
+layout and checks. That is how run 43's broken method got through.
 
 **A prompt copied from ATM run 28 or older** still says "two phases, STOP, wait for GRAFT NOW", and an agent
 follows it. Write the graft into the one prompt: scaffold, `mode=callees`, graft, bind, checks, close, report.

@@ -179,6 +179,91 @@ public sealed class ContractVerifyTests : IDisposable
         Assert.Equal("differs", Assert.Single(Res.Arr(answer, "notReady"))!["status"]!.GetValue<string>());
     }
 
+    private async Task<(BuildContractTools Tools, Func<Task<string>> Ask, string Leaf)> RealChainAsync()
+    {
+        var contract = await ChainContractAsync();
+        var tools = new BuildContractTools();
+        Assert.True(Res.Bool(await tools.GenerateContractStubsAsync(contract), "ok"));
+        MakeReal(Path.Combine(_dir, "Mid", "Mid.vi"));
+        var leaf = Path.Combine(_dir, "Leaf", "Leaf.vi");
+        MakeReal(leaf);
+        return (tools, () => tools.CheckBuildContractAsync(contract, "callees", timeoutSeconds: 0, forBuilder: "main"), leaf);
+    }
+
+    private static string Status(string answer) =>
+        Assert.Single(Res.Arr(answer, "notReady"))!["status"]!.GetValue<string>();
+
+    /// <summary>ATM run 43: no stub, the right pane, and an undefined function in a Formula Node.</summary>
+    [Fact]
+    public async Task A_callee_LabVIEW_cannot_run_is_not_ready_until_it_is_written_again()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var (_, ask, leaf) = await RealChainAsync();
+        Assert.True(Res.Bool(await ask(), "ready"));
+
+        ViVerdicts.Read(leaf, broken: true, ViVerdicts.WrittenOf(leaf));
+        var broken = await ask();
+        Assert.False(Res.Bool(broken, "ready"), broken);
+        Assert.Equal("broken", Status(broken));
+
+        File.SetLastWriteTimeUtc(leaf, DateTime.UtcNow.AddSeconds(5));
+        Assert.True(Res.Bool(await ask(), "ready"));
+    }
+
+    /// <summary>Broken only through another VI: that one repaired, a reading that this one runs is enough.</summary>
+    [Fact]
+    public async Task A_reading_that_it_runs_releases_a_broken_callee()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var (_, ask, leaf) = await RealChainAsync();
+        ViVerdicts.Read(leaf, broken: true, ViVerdicts.WrittenOf(leaf));
+        Assert.False(Res.Bool(await ask(), "ready"));
+        ViVerdicts.Read(leaf, broken: false, ViVerdicts.WrittenOf(leaf));
+        Assert.True(Res.Bool(await ask(), "ready"));
+    }
+
+    /// <summary>The file is there before the verdict on it: until the generation ends nobody goes on.</summary>
+    [Fact]
+    public async Task A_callee_being_generated_is_not_ready_and_a_verdict_read_meanwhile_stays_with_the_file()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var (_, ask, leaf) = await RealChainAsync();
+        using (ViVerdicts.Generating([leaf]))
+        {
+            Assert.Equal("generating", Status(await ask()));
+            ViVerdicts.Read(leaf, broken: true, ViVerdicts.WrittenOf(leaf));
+            File.SetLastWriteTimeUtc(leaf, DateTime.UtcNow.AddSeconds(5));   // the icon step writes it once more
+        }
+        Assert.Equal("broken", Status(await ask()));
+
+        using (ViVerdicts.Generating([leaf])) File.SetLastWriteTimeUtc(leaf, DateTime.UtcNow.AddSeconds(9));
+        Assert.True(Res.Bool(await ask(), "ready"));      // the repair, read as running or not read at all
+    }
+
+    [Fact]
+    public void A_generation_of_a_process_that_is_gone_holds_nobody_up()
+    {
+        var vi = Path.Combine(_dir, "Left.vi");
+        File.WriteAllText(vi, "x");
+        SharedState.Update<ViVerdicts.Known>("vi-verdicts", was => new((was?.Broken) ?? [],
+            [.. was?.Work ?? [], new ViVerdicts.Work("gone", vi, int.MaxValue - 3, DateTime.UtcNow)]));
+        Assert.Null(ViVerdicts.Against(vi));
+    }
+
+    /// <summary>The batch and the single call, two at once for one VI: the first to end does not release it.</summary>
+    [Fact]
+    public void The_last_generation_to_end_releases_the_VI()
+    {
+        var vi = Path.Combine(_dir, "Twice.vi");
+        File.WriteAllText(vi, "x");
+        var batch = ViVerdicts.Generating([vi]);
+        using (ViVerdicts.Generating([vi])) { }
+        Assert.Equal("generating", ViVerdicts.Against(vi));
+        batch.Dispose();
+        batch.Dispose();
+        Assert.Null(ViVerdicts.Against(vi));
+    }
+
     [Theory]
     [InlineData(null, "badArguments")]
     [InlineData("nobody", "noSuchBuilder")]

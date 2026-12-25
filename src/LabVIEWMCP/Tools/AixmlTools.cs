@@ -817,6 +817,7 @@ internal sealed class AixmlTools
         // leaves a dialog behind), so with no LabVIEW running the state is reported unmeasured.
         int? execState = null;
         string? execNote = null;
+        var written = ViVerdicts.WrittenOf(viPath);
         // A VI LabVIEW CANNOT OPEN is a verdict, not a missing measurement: LabVIEW was reached and
         // refused the file. It answered `ok: null` with the reason only in executableNote until
         // 2026-10-12 - the user's bug report, a composed test calling eight class methods that
@@ -836,6 +837,10 @@ internal sealed class AixmlTools
             execNote = $"Not measured ({e.Kind}): {e.Message.TrimEnd('.')}. The VI is written; " +
                        "whether it runs is unknown.";
         }
+
+        // what waits for this VI (lvai_check_build_contract mode=callees) must not take it for done
+        if (openError is not null || execState >= 0)
+            ViVerdicts.Read(viPath, openError is not null || execState == 0, written);
 
         // THE COMPOSER DOES NOT TYPE-CHECK WIRING, so a broken result is where the cause matters
         // most: the composed exec-state helper reads the Error List's lines (Get Errors), only

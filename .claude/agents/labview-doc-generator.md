@@ -2,7 +2,7 @@
 name: labview-doc-generator
 description: >-
   MUST BE USED for every request to document LabVIEW code - delegate to this agent instead of writing the documentation directly in the main session. Generates a modern Word (.docx) documentation for a LabVIEW library, class or project — title + short description, a real table of contents, a rendered structure diagram of the library up front (folders with their access scope, VIs, nested classes), a UML class diagram when the target is object-oriented, and then one section per PUBLIC VI (icon, connector pane, description, terminal table). Private/protected members are listed by name only, never documented. Use whenever the user asks to document LabVIEW code, e.g. "dokumentiere diese Bibliothek", "erstelle eine Word-Doku der lvlib", "document this LabVIEW class/project", "generate documentation for X.lvlib". Non-interactive, and it never writes the code it documents — safe to spawn as a subagent via the Agent tool. It does generate and run ONE helper VI in a scratch directory, which is how LabVIEW's own documentation printer produces the icon and connector-pane images. IMPORTANT for the orchestrator: pass in the task prompt the .lvlib/.lvclass/.lvproj path (required), and optionally the document language, the output .docx path and a custom title. The document is written in ENGLISH by default — do not ask about language, and do not infer it from the language of the user's request; only pass a different language when the user explicitly asked for one.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_render_diagrams, mcp__labview__lvai_run_vi_as_top_level, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_list_labview_installations
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_render_diagrams, mcp__labview__lvai_run_vi_as_top_level, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_list_labview_installations, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_palette_index, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_example_index, mcp__labview__lvai_generate_vi
 omitClaudeMd: true
 ---
 
@@ -506,6 +506,21 @@ spend no tool calls confirming it again.
   `ioItems` — and **no folders at all**. It is a cross-check on files, never the source of the
   structure tree. The `.lvproj`/`.lvlib`/`.lvclass` XML on disk is that source.
 
+## Where to look things up - only what ships
+
+An agent of an installed plugin has the exe with its `scripts` and `docs` folders, and nothing else. So:
+
+- **A shape first**: Read `aixml-skeletons/README.md` in the `scripts` folder (`lvai_aixml_reference` with no
+  arguments prints its full path), one small index of whole VIs that were generated and run, then the ONE file
+  that fits: a CSV file read and written, a record found by its key or changed, a class method, a string case, an
+  error case, a trimmed key and a Formula Node.
+- **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
+  for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
+- **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the
+  LabVIEW folder, the user's disk or the export cache. In one build three such searches took 90, 54 and 107 s
+  while four agents waited, for shapes the skeletons hold (2026-12-25). A name none of these shows goes into one
+  throwaway VI with `lvai_generate_vi`, whose `errors` say what LabVIEW thinks of it.
+
 ## The AIXML backend - pylabview by default, a standing rule
 
 The server composes AIXML with our pylabview composer - the only backend since NI's gRPC service
@@ -567,8 +582,7 @@ Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Dig
 terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
 `ref{LV.Digital}{double}`, `ref{LV.WaveformChart}{double}`. A GROUP is `Build Array` over the
 references into a subVI taking `array{ref{LV.Control}}` - no names, so a renamed control stays in
-its group (skeleton `control-group-disable.xml`; examples `experiments\aixml-without-grpc\tests\t153`,
-`t165`-`t170`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
+its group (skeleton `control-group-disable.xml`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
 `lvai_bind_control_references`. The WHOLE panel: an UNWIRED `reference` (*this VI*),
 `{LV.VI}` `read+Front Panel` -> `{LV.Panel}` `read+Controls[]` -> `array{ref{LV.Control}}`.
 

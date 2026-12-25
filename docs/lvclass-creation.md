@@ -2254,6 +2254,13 @@ library as it was, and as LabVIEW saved it after the first three and after all f
 2026-12-06 (`docs/class-icons.md` §9c). Until that day this paragraph said it stayed on LabVIEW
 because neither format was written by our code. `applyToMembers` still goes to LabVIEW.
 
+**A passing hold is waited out (2026-12-25).** In ATM run 43 `lvai_set_class_description` found the class in memory because
+another agent's test was running, went to LabVIEW's route and answered `noActiveProject`; seven seconds later the file route
+wrote it. With agents at work and no active project that lists the owner, `OwnerMemoryGuard` now looks again every second
+for up to 10 s. If LabVIEW's route still ends without a project, it looks once more: free means the file is written, held
+means `ownerInMemory`. It holds for the description, the folder moves and the access scope. Files that change
+beside the owner while agents are at work are reported in `otherFilesChanged` and no longer make `ok` false.
+
 ### 10g. `lvai_add_to_class` in the FILE (2026-12-06)
 
 **`lvai_add_to_class` writes the membership into the files with no LabVIEW by default.** If LabVIEW

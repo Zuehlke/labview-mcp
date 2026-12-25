@@ -19,7 +19,7 @@ public sealed class AixmlSkeletonTests
         "cluster-array-loop", "text-table-read", "text-table-write",
         "find-by-key", "control-group-disable", "string-command-queue",
         "record-update", "path-beside-vi", "log-append", "error-case",
-        "graph-plot-names", "panel-close-event", "event-timeout",
+        "graph-plot-names", "panel-close-event", "event-timeout", "clean-key-and-round",
     ];
 
     public static TheoryData<string> AddedSkeletons => new(Added);

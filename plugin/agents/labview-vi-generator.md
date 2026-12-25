@@ -964,7 +964,8 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    YOUR CALLEES ARE REAL, without stopping for a message**: after the scaffold call
    `lvai_check_build_contract mode=callees forBuilder=<you>` until `ready: true` (it waits up to 40 s by
    itself; call it again, never sleep), then graft (`route: "file"`), describe and check. A project a bind (step 5b)
-   opened is CLOSED at once (`lvai_close_active_project` with `projectPath`). Other agents may still be testing. `notReady` unchanged after 5 calls, or `differs`: stop
+   opened is CLOSED at once (`lvai_close_active_project` with `projectPath`). Other agents may still be testing. A `broken` callee is its builder's to
+   repair: keep asking, never repair or rebuild it. `notReady` unchanged after 5 calls, or `differs`: stop
    and report the scaffold path with that answer. Only a prompt that says to wait for GRAFT NOW makes you wait.
    The file route runs beside other calls; never sleep before it.
    **A scaffold that calls a project-local subVI resolves it BY FILE**: pass `projectPath` to the
@@ -1173,6 +1174,21 @@ Everything here was verified before this agent was written. Treat it as fact.
   a `str.replace` aimed at AIXML text silently matches nothing - write the patterns as raw
   strings (`r'\3A'`), as the fifth Web Browser acceptance found.
 
+## Where to look things up - only what ships
+
+An agent of an installed plugin has the exe with its `scripts` and `docs` folders, and nothing else. So:
+
+- **A shape first**: Read `aixml-skeletons/README.md` in the `scripts` folder (`lvai_aixml_reference` with no
+  arguments prints its full path), one small index of whole VIs that were generated and run, then the ONE file
+  that fits: a CSV file read and written, a record found by its key or changed, a class method, a string case, an
+  error case, a trimmed key and a Formula Node.
+- **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
+  for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
+- **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the
+  LabVIEW folder, the user's disk or the export cache. In one build three such searches took 90, 54 and 107 s
+  while four agents waited, for shapes the skeletons hold (2026-12-25). A name none of these shows goes into one
+  throwaway VI with `lvai_generate_vi`, whose `errors` say what LabVIEW thinks of it.
+
 ## The AIXML backend - pylabview by default, a standing rule
 
 The server composes AIXML with our pylabview composer - the only backend since NI's gRPC service
@@ -1246,8 +1262,7 @@ Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Dig
 terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
 `ref{LV.Digital}{double}`, `ref{LV.WaveformChart}{double}`. A GROUP is `Build Array` over the
 references into a subVI taking `array{ref{LV.Control}}` - no names, so a renamed control stays in
-its group (skeleton `control-group-disable.xml`; examples `experiments\aixml-without-grpc\tests\t153`,
-`t165`-`t170`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
+its group (skeleton `control-group-disable.xml`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
 `lvai_bind_control_references`. The WHOLE panel: an UNWIRED `reference` (*this VI*),
 `{LV.VI}` `read+Front Panel` -> `{LV.Panel}` `read+Controls[]` -> `array{ref{LV.Control}}`.
 

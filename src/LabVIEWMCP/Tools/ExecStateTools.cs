@@ -399,11 +399,13 @@ internal sealed class ExecStateTools
                                                              CancellationToken ct)
     {
         ComReading read;
+        var written = ViVerdicts.WrittenOf(viPath);
         try { read = await ReadOverComAsync(viPath, timeoutSeconds, ct); }
         catch (LabViewCom.ComException e)
         {
             return Json.Error(e.Kind, e.Message, new { viPath, via = "ActiveX" });
         }
+        if (!read.Reading.CouldNotOpen) ViVerdicts.Read(viPath, read.Reading.Broken, written);
         return ComAnswer(viPath, read);
     }
 

@@ -2448,6 +2448,20 @@ from an export. A single specimen of the node does not reveal the type consequen
 `Read from Text File` in read-lines mode also needs no refnum handling at all — hand it a path
 and it opens and closes the file itself.
 
+### The Formula Node
+
+```xml
+<Node _name="Formula Node" uid="4230" inputs="a:4200.value,b:4202.value"
+      text="float64 r;\0Ar = int((a + b) * 100) / 100;"/>
+```
+
+The variables ARE the terminals: an input is a wired name, an output is read as `4230.r`. Declare every output, or it
+is a double. LabVIEW knows these functions and no others (compiled 2026-12-25, LabVIEW 2026): `abs acos acosh asin
+asinh atan atan2 atanh ceil cos cosh cot csc exp expm1 floor getexp getman int intrz ln lnp1 log log2 max min mod pow
+rand rem sec sign sin sinc sinh sqrt tan tanh`. `int(x)` rounds to the nearest, a half to the even number (2.5 gives 2);
+`intrz(x)` cuts towards zero. `rint`, `round` and `fabs` do not exist: the VI is written and `Undefined variable`.
+Whole VI: skeleton `clean-key-and-round.xml`.
+
 ### Indexing a 2D array: the terminal you DISABLE is what selects a row or a column
 
 `Index Array` and `Replace Array Subset` take `dimensions="2"`, and their terminal names change

@@ -137,6 +137,11 @@ internal sealed class MemberScopeTools
                 skipped = new JsonObject { ["reason"] = "ownerInMemory", ["detail"] = guard.Reason };
             }
             answer = await ThroughLabViewAsync(owner, plan, projectPath, checkUnsaved, timeoutSeconds, ct);
+            answer = await new OwnerMemoryGuard().WithoutProjectAsync(answer, owner, route, projectPath, check =>
+            {
+                skipped = null;
+                return WriteFile(owner, plan, check);
+            }, timeoutSeconds, ct);
             return Finish(answer);
 
             string Finish(string text)
