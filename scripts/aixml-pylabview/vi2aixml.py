@@ -5631,6 +5631,17 @@ def main(argv):
         # on - a re-registration, as in every DQMH API tester
         text += '\n<?lvmcp dynframe uid="%s" in="%s" out="%s"?>' % (
             uid, *(html.escape(nets.get(k, ""), quote=True) for k in ("in", "out")))
+    import wire_labels
+    for sig in reader.b.bd.iter() if reader.b.bd is not None else ():
+        # the label a wire SHOWS; LabVIEW saves a hidden one on many more
+        shown = wire_labels.text_of(sig) if sig.get("class") == "signal" else None
+        if shown and shown.strip():
+            net = next((n for n in (reader.term_net.get(t.get("uid")) for t in sig.find("termList")) if n), None)
+            if net:
+                text += '\n<?lvmcp wirelabel net="%s" text="%s"?>' % (html.escape(net, quote=True), html.escape(shown, quote=True))
+            else:
+                text += "\n<!-- vi2aixml: wire label not carried: %s - its wire is in no net of this export -->" % (
+                    html.escape(shown.replace("--", "- -")))
     for el, types in getattr(reader, "script_types", []):
         # a script node's OUTPUT types, which its code does not declare
         if el.get("uid"):

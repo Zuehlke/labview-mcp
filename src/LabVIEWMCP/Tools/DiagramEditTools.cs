@@ -199,7 +199,7 @@ internal sealed class DiagramEditTools
         register). One to three words, 24 characters at most; once per diagram. A label that
         repeats a control, constant or by-name row at an end of the wire, or a label the diagram
         has already, is not written: `needless`.
-        RUN IT LAST: an AIXML regeneration carries no wire labels; lvai_layout_diagram's file route
+        RUN IT LAST on a new VI; an edit of its export keeps the labels, lvai_layout_diagram's file route
         keeps them and puts them back on their wires. `dryRun` answers the plan. Verified from the
         REBUILT file (`verified`), then `execState`; `backupPath` holds the file as it was. Refused
         for a VI LabVIEW holds in memory (`viInMemory`). docs/diagram-comments.md, "Wire labels".

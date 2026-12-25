@@ -2915,6 +2915,11 @@ NI Vision Common. NI's export carries no style for the display; our reader write
 boxes and text into the image with the IMAQ Overlay VIs rather than a 2D Picture. Measured
 2026-11-17, `t214_imaq_image_display`; docs/imaq-support.md.
 
+### Labels on wires: the `wirelabel` trailer (pylabview)
+
+`<?lvmcp wirelabel net="4202.r" text="rest of stack"?>` after `</VI>`: the label the wire of that net shows. The reader writes
+one per shown label; keep the line when you edit, and change `net` when the edit renames the net (`docs/diagram-comments.md`).
+
 ### Uninitialized shift registers and feedback nodes: the `srtype` trailer (pylabview)
 
 The functional-global pattern - a register or Feedback Node with nothing wired to its

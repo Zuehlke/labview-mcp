@@ -17420,7 +17420,42 @@ class Composer:
                 kind = typedef_inner(kind)
             code = TYPE_CODE.get(kind.get("Type")) if kind is not None else None
             ET.SubElement(sig, "lastSignalKind").text = str(0x100 | code) if code else "266"
+            if net in self.wire_labels:
+                self.labelled_wires.append((sig, self.wire_labels.pop(net)))
+        for net, text in self.wire_labels.items():
+            self.report.append("wire label %r not written: no wire carries net %r" % (text, net))
         return nets
+
+    def write_wire_labels(self):
+        """The reader's `wirelabel` trailers, each on its wire - after the layout, which decides where a
+        label finds room. An edit lost them in silence until 2026-12-25."""
+        if not self.labelled_wires:
+            return
+        import wire_labels
+        dias = {id(d): make for d, make in wire_labels.diagrams(self.bd, self.parts.d)}
+        geo = hot = None
+        above = {id(s): d for d in self.bd.iter() if id(d) in dias for s in d.find("signalList")}
+        made = {}
+        for sig, text in self.labelled_wires:
+            d = id(above[id(sig)])
+            if d not in made:
+                made[d] = dias[d]()
+            wide = wire_labels.width(text)
+            spot = made[d].seat(sig.get("uid"), wide)
+            if spot is None:
+                # a branched wire whose table cannot be placed: it leaves its source to the right
+                geo = geo or wire_route.Geometry(self.bd)
+                hot = hot or wire_route.Hotpoints(self.parts.d)
+                rect = geo.rect(sig.find("termList")[0].get("uid"))
+                if rect is not None:
+                    y, x = hot.of(*rect)
+                    made[d].lines[sig.get("uid")] = [((y, x), (y, x + wide + 3 * wire_labels.MARGIN))]
+                    spot = made[d].seat(sig.get("uid"), wide)
+            if spot is None:
+                self.report.append("wire label %r not written: its wire has no line" % text)
+                continue
+            made[d].labels[sig.get("uid")] = spot[0]
+            wire_labels.put(sig, text, spot[0], self.alloc())
 
     def layout(self, nets):
         """Left to right by dependency depth, inner diagrams first so a loop can be sized
@@ -18316,6 +18351,9 @@ class Composer:
             self.call_links[mc.group(1)] = (mc.group(2), html.unescape(mc.group(3)).split("|"))
         for mc in re.finditer(r'<[?]lvmcp\s+dynreg\s+uid="([^"]*)"\s+net="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
             self.dyn_given[mc.group(1)] = html.unescape(mc.group(2))
+        self.labelled_wires = []
+        self.wire_labels = {html.unescape(mc.group(1)): html.unescape(mc.group(2)) for mc in re.finditer(
+            r'<[?]lvmcp\s+wirelabel\s+net="([^"]*)"\s+text="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else "")}
         self.dyn_out_given = {}
         for mc in re.finditer(r'<[?]lvmcp\s+dynout\s+uid="([^"]*)"\s+net="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
             self.dyn_out_given[mc.group(1)] = html.unescape(mc.group(2))
@@ -19260,6 +19298,7 @@ class Composer:
                                "scrollBars %(scrollBars)s" % win)
         if getattr(self, "polymorph", None):
             self._order_instances()
+        self.write_wire_labels()
         fit_heap_text(self.fp)
         fit_heap_text(self.bd)
         escape_heap_control_chars(self.fp)
