@@ -18575,17 +18575,41 @@ class Composer:
         """`comment=` on an element: a comment ANCHORED to it, as LabVIEW writes one - the free label
         points at an `attachment` in the diagram's zPlaneList, and that names the object in
         `attachedObject`. Skipped until 2026-12-24, so every edit of an existing VI lost these texts
-        (NI's Optimizing with Buffers.vi: five). An element with no object of its own in the diagram
-        (a tunnel, a shift register) keeps the text as a free label."""
+        (NI's Optimizing with Buffers.vi: five). A tunnel's and a shift register's object is the DCO on the
+        structure's border, and its label sits in the diagram AROUND the structure; a node a structure
+        brings along (an In Place Element Structure's) is found by its uid. Both kept a free label until
+        2026-12-25, and so does what is still not found."""
         obj_of = {}
         for diag in self.diagrams.values():
             for obj, el in diag.placed:
                 obj_of.setdefault(id(el), (obj, diag))
         self.arrows = []
+        nodes, terms, dcos, box_of = {}, {}, {}, {}
+        for e in self.bd.iter():
+            for n in (e if e.tag == "nodeList" else ()):
+                nodes[n.get("uid")] = n
+            for t in (e.iterfind("termList/SL__arrayElement[@class='term']")):
+                terms[t.get("uid")] = t
+                d = t.find("dco")
+                if d is not None and d.get("class"):
+                    dcos[d.get("uid")] = d
+                    box_of[d.get("uid")] = e
         for el in list(self.doc.iter()):
             if not isinstance(el.tag, str) or el.tag in ("VI", "FreeLabel") or not el.get("comment"):
                 continue
             obj, diag = obj_of.get(id(el), (None, None))
+            if obj is None and el.tag in ("Tunnel", "Left", "Right"):
+                for way in ("in", "out"):
+                    end = self.ends.get((el.get("uid"), way))
+                    dco = terms[end[0]].find("dco") if end is not None and end[0] in terms else None
+                    dco = dcos.get(dco.get("uid")) if dco is not None else None
+                    around = next((d for d in self.diagrams.values() if dco is not None
+                                   and any(z.get("uid") == box_of[dco.get("uid")].get("uid") for z in d.z)), None)
+                    if around is not None and dco.findtext("termBounds"):
+                        obj, diag = dco, around
+                        break
+            elif obj is None:
+                obj = nodes.get(el.get("uid"))
             home = el
             while diag is None:     # the diagram the element sits in, else the nearest around it
                 diag = self.diagrams.get(home.get("uid_parent") or "root")
@@ -18607,16 +18631,21 @@ class Composer:
             ET.SubElement(att, "attachedObject", {"uid": obj.get("uid")})
             ET.SubElement(lab, "attachment", {"uid": att.get("uid")})
             diag.z.insert(0, att)
-            self.arrows.append((lab, att, pic, obj))
+            self.arrows.append((lab, att, pic, obj, box_of.get(obj.get("uid"))))
 
     def draw_comment_arrows(self):
         """The arrow of each anchored comment, once both ends have their place: a PICC line in DIAGRAM
         coordinates from the label's edge to the object's, the attachment's bounds around it relative
         to the label (measured on NI's Optimizing with Buffers.vi)."""
-        for lab, att, pic, obj in getattr(self, "arrows", []):
+        for lab, att, pic, obj, around in getattr(self, "arrows", []):
             t, l, b, r = lvheap.parse_bounds(lab.find("bounds").text)
             box = obj.find("bounds") if obj.find("bounds") is not None else obj.find("dco/termBounds")
-            ot, ol, ob, o_r = lvheap.parse_bounds(box.text) if box is not None else (t, l, b, r)
+            if box is None and around is not None:      # on a structure's border, relative to it
+                st, sl = lvheap.parse_bounds(around.findtext("bounds"))[:2]
+                ot, ol, ob, o_r = (v + (sl if i % 2 else st) for i, v in
+                                   enumerate(lvheap.parse_bounds(obj.findtext("termBounds"))))
+            else:
+                ot, ol, ob, o_r = lvheap.parse_bounds(box.text) if box is not None else (t, l, b, r)
 
             def nearest(a0, a1, b0, b1):
                 """Coordinates on [a0, a1] and [b0, b1] facing each other: the gap, or one shared value."""

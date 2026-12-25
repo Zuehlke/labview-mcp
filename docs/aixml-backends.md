@@ -5658,6 +5658,10 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
 
 - **A ring control bound to a typedef is composed bound** (2026-12-25, 14 controls in 6 of NI's examples):
   its holder and body are NI's own shape. A slide of `uint8` no longer shows the caption "File Progress" of the part it was cut from.
+## Keep a comment on the tunnel, shift register or in-place node it is attached to (2026-12-25)
+
+- **A comment attached to a shift register, a tunnel or a node of an In Place Element Structure stays attached** (2026-12-25, 5 of
+  NI's examples): it came back as a free label. The object named is the DCO on the structure's border, as in NI's files.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

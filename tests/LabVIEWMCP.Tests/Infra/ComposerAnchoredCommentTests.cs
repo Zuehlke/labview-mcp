@@ -43,7 +43,8 @@ public sealed class ComposerAnchoredCommentTests
         Assert.Equal("the raw reading", CommentOf("x"));
         Assert.Equal("one pass per sample", CommentOf("While Loop"));
         Assert.Equal(@"offset\2C then store", CommentOf("Add"));
-        // a tunnel is no object of the diagram: its text is kept as a free comment
-        Assert.Contains(vi.Descendants("FreeLabel"), e => (string?)e.Attribute("comment") == "constant while it runs");
+        // a tunnel's object is the DCO on the border, as in NI's Map Collection example; a free comment until 2026-12-25
+        Assert.Equal("constant while it runs", vi.Descendants("Tunnel").Single().Attribute("comment")?.Value);
+        Assert.Empty(vi.Descendants("FreeLabel"));
     }
 }
