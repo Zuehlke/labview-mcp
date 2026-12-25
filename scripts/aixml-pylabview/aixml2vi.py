@@ -14853,6 +14853,9 @@ class Composer:
         for st in [e for e in vi.iter("Structure") if e.get("_name") == "Event Structure"]:
             frames = [f for f in st if isinstance(f.tag, str) and f.tag == "CaseFrame"]
             if not any(self._is_user_event_frame(f) or self._is_dyn_frame(f) for f in frames):
+                # wired through all the same, with no frame for an event of it yet (a DQMH API tester)
+                if st.get("uid") in self.dyn_given and self.dyn_out_given.get(st.get("uid")):
+                    self.dyn_out_alias[self.dyn_out_given[st.get("uid")]] = self.dyn_given[st.get("uid")]
                 continue
             regs = [t for t in st if isinstance(t.tag, str) and t.tag == "Tunnel"
                     and (t.get("_id") or "").startswith("In")
@@ -15184,7 +15187,7 @@ class Composer:
 
     def finish_events(self):
         for node, el, frames_el in getattr(self, "events", []):
-            if any(self._is_user_event_frame(f) or self._is_dyn_frame(f) for f in frames_el):
+            if el.get("uid") in getattr(self, "dyn_given", {}) or any(self._is_user_event_frame(f) or self._is_dyn_frame(f) for f in frames_el):
                 self._wire_registration(node, el, frames_el)
             specs = node.find("EventNodeEvents")
             for c in list(specs):
