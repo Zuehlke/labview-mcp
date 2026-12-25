@@ -7879,6 +7879,30 @@ class Composer:
             self._prop_aliases = al
         return al
 
+    def _inherited_method(self, cls, meth, uid):
+        """A method harvested on an ANCESTOR of `cls`, as this class's node: Get Image carries one
+        methCode, 104012812, on every class; what differs is the class of the two reference terminals
+        and the caption. An XY graph had no Get Image (NI's Create Data Image.vi, 2026-12-25)."""
+        import harvest_parts
+        control_events()
+        parents = (_CONTROL_EVENTS or {}).get("parents", {})
+        line, c = [cls], cls
+        while c in parents and parents[c] not in line:
+            c = parents[c]
+            line.append(c)
+            got = self.instantiate("invoke/%s/%s" % (c, harvest_parts.meth_key(meth)), own_uid=uid)
+            if got is None:
+                continue
+            node, types, src = got
+            old, new = refnum_type(c, plain_class=True), refnum_type(cls, plain_class=True)
+            for t in types:
+                if t.get("RefType") == "LVObjCtl" and t.get("CtlFlags") == old.get("CtlFlags") and \
+                        t.get("Label") in ("reference", "reference out"):
+                    t.set("CtlFlags", new.get("CtlFlags"))
+            node.find("nodeName").text = '"%s"' % cls.split(".")[-1]
+            return node, types, src
+        return None
+
     def _method_by_row_label(self, cls, label):
         """The harvested method of `cls` whose part labels its FIRST row `label`, when exactly one
         does. Reads the part files only; nothing is instantiated."""
@@ -8431,6 +8455,8 @@ class Composer:
             hit = self._method_by_row_label(cls, meth)
             if hit is not None:
                 got = self.instantiate("invoke/%s/%s" % (cls, harvest_parts.meth_key(hit)), own_uid=el.get("uid"))
+        if got is None:
+            got = self._inherited_method(cls, meth, el.get("uid"))
         if got is None:
             raise Unsupported("Invoke Node %s: no invoke node %s.%s harvested yet" % (el.get("uid"), cls, meth))
         node, donor_types, src = got

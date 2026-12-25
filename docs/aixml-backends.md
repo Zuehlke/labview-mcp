@@ -5496,6 +5496,10 @@ The reader's own export of an unedited NI example did not compose again, or lost
 ## Take an unnamed user event as the registration's only one (2026-12-24)
 
 - **An unnamed user event** (` User Event `) is the registration's only one.
+## Compose a parent class's method on the subclass (2026-12-24)
+
+- **A method harvested on a parent class** composes on the subclass: `Get Image` on an XY graph has the methCode every
+  graph has. Measured: a 24 bit image, no error.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
