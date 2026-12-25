@@ -5223,6 +5223,12 @@ A `]` in a name is written `\5D` and a `[` raw, NI's spelling, and the composer 
 now, a type's fields at the commas outside braces only, and the reader writes a brace in a name as `\7B` and
 `\7D`. The run tool (`ComValues`) splits the same way, so such an item is found by name. Found through NI's
 `Continuous Serial Write and Read.vi`, whose enum has the items `[`, `{`, `|` and `}`.
+## Refuse a control's default its type cannot hold, as a constant's is (2026-12-24)
+
+  control's or indicator's DEFAULT is refused the same way since 2026-12-25, naming control, type and
+  literal (`Control 'Setting' of type double: its default value 'abc' does not fit ...`); it was only
+  reported, with exit 0, and the control kept its type's default. No export needed that: of about
+  23 000 values in 4 100 documents read from NI's examples, `vi.lib`, DQMH and this repository, none fails.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

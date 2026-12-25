@@ -4785,14 +4785,16 @@ class Composer:
         if text or tip:
             lvheap.set_help(ddo, unescape(text or ""), unescape(tip or ""), self.alloc)
 
-    def _set_default(self, fpdco, tree, value, name):
+    def _set_default(self, fpdco, tree, value, el):
         """A control's DEFAULT VALUE: the fPDCO's last child <DefaultData>, the flattened data
         as pylabview writes a heap string - MacRoman text in quotes, control characters other
         than \n and \t as the literal text &#xNN;. LabVIEW writes it only for a value that is
         not the type's default (3 of the many controls of NI's ODE-PredatorPrey.vi: an array
         [300,50] is 00000002 4072C00000000000 4049000000000000). Until 2026-10-10 the composer
         wrote none, so every control came out at its type's default; a part cut from an NI VI
-        could also bring its DONOR's default along, which is removed here."""
+        could also bring its DONOR's default along, which is removed here.
+        A literal that does not fit is REFUSED, as a constant's is: until 2026-12-25 it was only
+        named in the report and the control kept its type's default, with exit 0."""
         for old in fpdco.findall("DefaultData"):
             fpdco.remove(old)
         if value in (None, ""):
@@ -4800,8 +4802,10 @@ class Composer:
         try:
             hx = _flat(unlabel(tree), value)
         except (Unsupported, ValueError, TypeError, KeyError, IndexError, struct.error) as ex:
-            self.report.append("default value of %r not composed (%s)" % (name, ex))
-            return
+            why = str(ex)
+            raise Unsupported("%s %r of type %s: its default %s" % (
+                el.tag, el.get("_name"), el.get("type"),
+                why if why.startswith("value ") else "value %r does not fit: %s" % (value, why)))
         if not hx or set(hx) <= {"0"}:
             return
         txt = bytes.fromhex(hx).decode("mac_roman")
@@ -5378,7 +5382,7 @@ class Composer:
             set_caption(ddo, cap[0], cap[1], self.alloc)
         self._direction(fpdco, is_ind)
         self._direction(ddo, is_ind)
-        self._set_default(fpdco, tree, el.get("value"), name)
+        self._set_default(fpdco, tree, el.get("value"), el)
         self._set_description(ddo, el.get("description"), el.get("tipStrip"))
         con = el.get("conIdx")
         # A conIdx a terminal EARLIER in the document already took leaves this one OFF the pane:

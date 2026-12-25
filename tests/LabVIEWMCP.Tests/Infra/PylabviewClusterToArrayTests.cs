@@ -58,7 +58,7 @@ public sealed class PylabviewClusterToArrayTests
         if (!ComposerHere()) return;
         using var tree = new TempTree("lvmcp-composer-");
         var xml = tree.PathOf("c2a-mixed.xml");
-        await File.WriteAllTextAsync(xml, Probe("string.A,int32.B,string.C"));
+        await File.WriteAllTextAsync(xml, Probe("string.A,int32.B,string.C").Replace("[a,b,c]", "[a,1,c]"));
 
         var composed = await new AixmlTools().ConvertAixmlToViAsync(
             xml, tree.PathOf("c2a-mixed.vi"), checkExecutable: false);
