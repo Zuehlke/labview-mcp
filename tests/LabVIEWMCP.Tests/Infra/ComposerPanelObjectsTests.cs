@@ -191,6 +191,21 @@ public sealed class ComposerPanelObjectsTests
     }
 
     [Fact]
+    public async Task A_control_keeps_its_distance_from_the_texts()
+    {
+        // its bounds are the shown ones where a text counts from the pane's corner: it stood 46 px too low, under the line
+        if (AixmlComposer.Locate(out _) is null ||
+            ShippingExamples.Find(@"Connectivity\Web Services\Weather Monitor\Application\Weather Simulator.vi") is not { } ni) return;
+        using var tree = new TempTree("lvmcp-panel-");
+        var xml = tree.PathOf("a.xml");
+        await RunAsync(tree, "vi2aixml.py", false, ni, xml);
+        var read = await File.ReadAllTextAsync(xml);
+        Assert.Contains("bounds=\"241,228,271,441\" text=\"Weather Data Simulator\"", read);
+        Assert.Contains("bounds=\"412,180,415,481\"", read);
+        Assert.Matches("<\\?lvmcp place at=\"[^\"]*:357,396 [^\"]*:300,180", read);
+    }
+
+    [Fact]
     public async Task A_slide_does_not_show_the_caption_of_the_example_its_part_was_cut_from()
     {
         // every uint8 slide indicator read "File Progress" in place of its own label

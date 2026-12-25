@@ -4324,8 +4324,9 @@ The reader writes them after `</VI>` and the pylabview composer builds them agai
   `PICC` section of 12 bytes. Without it the VI is broken, so the composer refuses such a shape.
 - `z` is the place from the front among all of these. A key without `="..."`, a style word or a place that cannot
   be read refuses the document.
-- Coordinates are the panel's as SHOWN: the pane's own corner and scroll position are added. NI's panes start at
-  (46, 0) in most examples, and their texts at negative tops.
+- Coordinates are the panel's as SHOWN. NI's panes start at (46, 0) in most examples; a text or line counts from that
+  corner (hence texts at -35), a control does not, and both move with the scroll position. Until the control's part
+  of this was seen on a composed panel, every control of such a VI stood 46 px too low beside its texts.
 
 **What is not carried is named**, one line each, `<!-- vi2aixml: panel not carried: ... -->`, and in
 `panelNotCarried` with `panelNote` in the answers of `lvai_convert_vi_to_aixml` and `lvai_convert_vis_to_aixml`:

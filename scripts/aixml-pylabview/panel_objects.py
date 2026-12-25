@@ -82,6 +82,7 @@ class Panel:
     def __init__(self, fp):
         self.items, self.panes, self.groups = [], 0, 0
         root = fp.find("root/paneHierarchy") if fp is not None else None
+        self.split = root is not None and root.get("class") == "splitter"
         if root is not None:
             self._pane(root, 0, 0)
 
@@ -94,25 +95,31 @@ class Panel:
         elif p.get("class") == "pane":
             self.panes += 1
             # `origin` is the negated scroll position, (h, v), and a pane's bounds start at (46, 0) under a
-            # tool bar, with a text at -35 shown at 11: what is composed starts at (0, 0), not scrolled, so
-            # each object goes where the panel SHOWS it. With both added 437 of 442 texts of the examples
-            # whose pane starts elsewhere lie inside their window, without the bounds 136
+            # tool bar. What is composed starts at (0, 0), not scrolled, so each object goes where the panel
+            # SHOWS it: a text at -35 is shown at 11, but a CONTROL's bounds are the shown ones already. Over
+            # the examples whose pane starts elsewhere 437 of 442 texts then lie inside their window, without
+            # the corner 136; with it added to the controls too 88 texts lay on a control, without 23
             h, v = [int(x) for x in (p.findtext("origin") or "0, 0").strip("() ").split(",")[:2]]
-            self._zlist(p.find("zPlaneList"), None, top + t + v, left + l + h)
+            corner = (0, 0)
+            if not (top or left or self.split):
+                corner, t, l = (t, l), 0, 0
+            self._zlist(p.find("zPlaneList"), None, top + t + v, left + l + h, corner=corner)
 
-    def _zlist(self, z, page, top, left, count=None):
+    def _zlist(self, z, page, top, left, count=None, corner=(0, 0)):
         count = count if count is not None else [0]
         for o in z if z is not None else []:
             cls, ddo = o.get("class"), o.find("ddo")
             if cls == "grouper" and all(p.get("class") != "stdSubPanel" for p in parts(o)):
                 self.groups += 1
                 t, l = bounds(o)[:2]
-                self._zlist(o.find("partsList"), page, top + t, left + l, count)
+                self._zlist(o.find("partsList"), page, top + t + corner[0], left + l + corner[1], count)
                 continue
             t, l = bounds(ddo if ddo is not None else o)[:2]
             kind = "tab" if ddo is not None and ddo.get("class") == "tabControl" else \
                 "control" if ddo is not None else "subpanel" if cls == "grouper" else KINDS.get(cls, cls)
-            self.items.append(Item(kind, ddo if ddo is not None else o, page, (top + t, left + l), count[0]))
+            self.items.append(Item(kind, ddo if ddo is not None else o, page,
+                                   (top + t, left + l) if ddo is not None else (top + t + corner[0], left + l + corner[1]),
+                                   count[0]))
             count[0] += 1
             if kind == "tab":
                 for i, p in enumerate(ddo.find("pageList") if ddo.find("pageList") is not None else []):
@@ -636,16 +643,16 @@ def arrange(c, given, move):
     if not (given["place"] or given["paneltext"] or given["panelshape"]):
         return
     # the places are as SHOWN (Panel._pane); an authored window makes the pane start at (0, 0), the skeleton's
-    # own starts under a tool bar
+    # own starts under a tool bar, and what is no control counts from there
     pane = c.fp.find("root/paneHierarchy")
     corner = (0, 0) if c.window_geometry else tuple(-x for x in bounds(pane)[:2])
     tabs = {a.get("uid"): fps[a.get("uid")] for a in given["tab"]
             if a.get("uid") in fps and fps[a.get("uid")].find("ddo").get("class") == TAB_CLASS}
 
-    def frame(page, what):
+    def frame(page, what, control=True):
         """(top, left) of the page's tab control, or None where the document has the page no more."""
         if page is None:
-            return corner
+            return (0, 0) if control else corner
         tab = tabs.get(page[0])
         if tab is None or page[1] >= len(tab.find("ddo/pageList")):
             c.report.append("NOTE: %s was on page %d of the tab control %s, which is gone" % (what, page[1] + 1, page[0]))
@@ -661,7 +668,7 @@ def arrange(c, given, move):
             o = (subs[int(m.group(2))] if int(m.group(2)) < len(subs) else None) if m.group(1) else fps.get(m.group(2))
             if o is None:
                 continue                # deleted by the edit
-            at = frame(page, "a control")
+            at = frame(page, "a control", o.find("ddo") is not None)
             if at is None:
                 continue
             obj = o.find("ddo") if o.find("ddo") is not None else o
@@ -680,7 +687,7 @@ def arrange(c, given, move):
     for kind, make in (("paneltext", text_label), ("panelshape", shape)):
         for a in given[kind]:
             page = page_of(a)
-            at = frame(page, "a text" if kind == "paneltext" else "a line or box")
+            at = frame(page, "a text" if kind == "paneltext" else "a line or box", False)
             if at is None:
                 continue
             e = make(c, a)
@@ -688,7 +695,7 @@ def arrange(c, given, move):
             e.find("bounds").text = lvheap.fmt_bounds((t + at[0], l + at[1], b + at[0], r + at[1]))
             n = e.findtext("image/ImageInternalsResID")
             if page is not None and n:              # a line's ends are the panel's, on a page too
-                c.piccs[int(n)] = shift(c.piccs[int(n)], at[0] - corner[0], at[1] - corner[1])
+                c.piccs[int(n)] = shift(c.piccs[int(n)], *at)
             order.setdefault(page, [])
             drawn.append((page, int(a.get("z") or 0), e))
     for page, z, e in sorted(drawn, key=lambda d: d[1]):
@@ -696,7 +703,8 @@ def arrange(c, given, move):
     # controls the edit ADDED go below everything, in the composer's two columns, and in front
     known = {id(o) for objs in order.values() for o in objs}
     new = [o for o in c.pane_z if id(o) not in known]
-    low = max([absolute(o)[2] for objs in order.values() for o in objs] or [0])
+    low = max([absolute(o)[2] - (0 if o.find("ddo") is not None or p is not None else corner[0])
+               for p, objs in order.items() for o in objs] or [0])
     y = {}
     for o in reversed(new):
         obj = o.find("ddo") if o.find("ddo") is not None else o
