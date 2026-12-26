@@ -296,6 +296,27 @@ public sealed class ContractVerifyTests : IDisposable
         Assert.Null(slice["callSkeletons"]!["Leaf.vi"]);   // its subject's callee is not its business
     }
 
+    /// <summary>ATM run 45: three test agents wrote `Test Deposit.vi` and `Test Error In.vi` side by side.</summary>
+    [Fact]
+    public async Task Two_suites_may_not_write_a_test_VI_of_one_name()
+    {
+        var tools = new BuildContractTools();
+        var twice = await tools.CheckBuildContractAsync(await TestAgentContractAsync(
+            """[ { "builder": "a", "tests": "Mid.vi", "writes": ["Test X.vi"] }, { "builder": "b", "tests": "Other.vi", "writes": "test x" } ]"""));
+        Assert.False(Res.Bool(twice, "ok"), twice);
+        Assert.Contains("testViNameTwice", twice);
+
+        var contract = await TestAgentContractAsync(
+            """[ { "builder": "a", "tests": "Mid.vi", "writes": ["Test A X.vi"] }, { "builder": "b", "tests": "Other.vi" } ]""");
+        var unnamed = await tools.CheckBuildContractAsync(contract);
+        Assert.True(Res.Bool(unnamed, "ok"), unnamed);
+        Assert.Contains("testVisNotNamed", unnamed);
+        var a = System.Text.Json.Nodes.JsonNode.Parse(await tools.CheckBuildContractAsync(contract, forBuilder: "a"))!["slice"]!;
+        Assert.Equal("Test A X.vi", a["writes"]![0]!.GetValue<string>());
+        var b = System.Text.Json.Nodes.JsonNode.Parse(await tools.CheckBuildContractAsync(contract, forBuilder: "b"))!["slice"]!;
+        Assert.Contains("suite's name", b["testViNames"]!.GetValue<string>());
+    }
+
     /// <summary>Other.vi has no caller: before, no stub was written for its test to be generated against.</summary>
     [Fact]
     public async Task A_test_agents_subject_is_stubbed_and_waited_for()

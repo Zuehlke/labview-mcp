@@ -29,16 +29,20 @@ internal sealed class MemberScopeTools
     private static readonly string[] ScopeWords = ["public", "private", "protected", "community"];
 
     [McpServerTool(Name = "lvai_set_member_scope", Destructive = true, OpenWorld = true,
-        Title = "Set the access scope of class or library members")]
+        Title = "Set the access scope of class or library members, and the friends list")]
     [Description("""
         Class: sets the ACCESS SCOPE - public, private, protected, community - of members ONE
         .lvclass or .lvlib lists already. Only the owner file changes; no VI is rewritten.
+        `friends` adds to the owner's FRIENDS LIST, `removeFriends` takes out: only friends may use a
+        COMMUNITY member, so community with no friend locks out every caller outside (`friendsMissing`).
+        The friends list is written in the FILE only (`ownerInMemory` where LabVIEW holds the owner).
         DEFAULT the FILE route, no LabVIEW and no project (a pinned save version kept). LabVIEW's
         route where LabVIEW holds a CLASS (`fileRouteSkipped`; the project open and active,
         projectPath opens it); a held .lvlib is refused (`ownerInMemory`) - close the project.
         REFUSED with nothing written: a non-member, the private data control, a folder, an accessor
-        inside a property definition; protected in a .lvlib; a PRIVATE DYNAMIC-DISPATCH method
-        (`dynamicCannotBePrivate` - LabVIEW breaks it; make it static first or use protected); and
+        inside a property definition; protected in a .lvlib; a private or community DYNAMIC-DISPATCH
+        method (`dynamicCannotBePrivate`, `dynamicCannotBeCommunity` - LabVIEW breaks it; make it
+        static first or use protected); and
         private while a VI outside the owner under the project's folder calls the member
         (`hasCallers` names them - they would load broken).
         For protected and community such callers are only reported (`outsideCallers`): a child
@@ -48,7 +52,7 @@ internal sealed class MemberScopeTools
         """)]
     public async Task<string> SetMemberScopeAsync(
         [Description("Absolute path to the .lvclass or .lvlib")] string ownerPath,
-        [Description("""JSON array of member names, e.g. ["End Session.vi","Run Transaction.vi"]""")]
+        [Description("""JSON array of member names, e.g. ["End Session.vi","Run Transaction.vi"]; [] to change friends only""")]
         string itemNames,
         [Description("public, private, protected (classes only) or community")] string scope,
         [Description("""
@@ -63,12 +67,20 @@ internal sealed class MemberScopeTools
             held owner; "labview" always goes through VI Server (a .lvclass only).
             """)]
         string? route = null,
+        [Description("""
+            JSON array of absolute paths that become friends of the owner: a .lvlib or .lvclass (all its
+            members may then use community ones) or a single .vi, e.g. ["C:\\p\\Tests\\Unit Tests.lvlib"].
+            Add a class or VI AFTER it joined its library: the entry carries the qualified name.
+            """)]
+        string? friends = null,
+        [Description("JSON array of listed friends to take out, each its name as listed or its absolute path")]
+        string? removeFriends = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (route is { Length: > 0 } && route != OwnerDescriptionTools.FileRoute && route != OwnerDescriptionTools.LabViewRoute)
                 return Json.Error("badArguments", $"route '{route}' is not known: \"file\" or \"labview\" (omit for the default).");
-            var plan = Plan(ownerPath, itemNames, scope);
+            var plan = Plan(ownerPath, itemNames, scope, friends, removeFriends);
             if (plan.Refusal is not null) return plan.Refusal;
             var owner = plan.Owner!;
             if (route == OwnerDescriptionTools.LabViewRoute && !owner.IsClass)
@@ -77,18 +89,24 @@ internal sealed class MemberScopeTools
             if (projectPath is { Length: > 0 } && !File.Exists(project))
                 return Json.Error("projectMissing", $"No .lvproj at '{project}'.", new { projectPath = project });
 
-            if (plan.ToSet.Count == 0)
+            if (route == OwnerDescriptionTools.LabViewRoute && plan.ChangesFriends)
+                return Json.Error("badArguments", "The friends list is written in the file only; leave route out.");
+            if (plan.ToSet.Count == 0 && !plan.ChangesFriends)
                 return Json.Document(new JsonObject
                 {
                     ["ok"] = true, ["ownerPath"] = owner.Path, ["scope"] = plan.Scope,
                     ["changed"] = new JsonArray(), ["alreadySet"] = Names(plan.AlreadySet),
-                    ["note"] = "Every member carries that scope already, so nothing was written.",
+                    ["friends"] = FriendNames(plan.FriendsNow),
+                    ["friendsMissing"] = plan.Code == 4 && plan.FriendsNow.Count == 0 ? FriendsMissing : null,
+                    ["note"] = "Every member carries that scope already" +
+                        (plan.FriendsAsked ? " and the friends list is as asked" : "") + ", so nothing was written.",
                 });
 
-            // A PRIVATE DYNAMIC-DISPATCH METHOD IS BROKEN BY LabVIEW ("Dynamic dispatch VIs cannot
-            // be in private scope"), and every caller with it: asked from the members' own panes
+            // A PRIVATE OR COMMUNITY DYNAMIC-DISPATCH METHOD IS BROKEN BY LabVIEW ("Dynamic dispatch VIs
+            // cannot be in private scope", "... in community scope", the second measured 2026-12-26),
+            // and every caller with it, friends too: asked from the members' own panes
             var unread = new List<string>();
-            if (owner.IsClass && plan.Code == 2)
+            if (owner.IsClass && (plan.Code is 2 or 4))
             {
                 var dynamic = new List<string>();
                 var bundle = PyLabview.Locate();
@@ -100,19 +118,23 @@ internal sealed class MemberScopeTools
                     else if (facts?.DynamicDispatch is null) unread.Add(item.Name);
                 }
                 if (dynamic.Count > 0)
-                    return Json.Error("dynamicCannotBePrivate",
+                    return Json.Error(plan.Code == 2 ? "dynamicCannotBePrivate" : "dynamicCannotBeCommunity",
                         string.Join(", ", dynamic) + " has a dynamic dispatch terminal, and LabVIEW does not allow " +
-                        "a private one: the method and every caller would be broken. Nothing was written. Make it " +
+                        $"a {plan.Scope} one: the method and every caller would be broken. Nothing was written. Make it " +
                         "static first (the class terminals' connection= in its AIXML), or use protected.",
                         new { ownerPath = owner.Path, members = dynamic });
             }
 
-            var callers = project is null ? new JsonObject() : OutsideCallers(project, owner, plan.ToSet);
-            if (plan.Code == 2 && callers.Count > 0)
+            // a changed friends list changes what the callers of every community member may do
+            var affected = plan.ChangesFriends ? [.. plan.ToSet.Union(plan.Community)] : plan.ToSet;
+            var callers = project is null ? new JsonObject() : OutsideCallers(project, owner, affected);
+            var toSetCallers = new JsonObject([.. callers.Where(c => plan.ToSet.Contains(c.Key))
+                .Select(c => KeyValuePair.Create(c.Key, c.Value?.DeepClone()))]);
+            if (plan.Code == 2 && toSetCallers.Count > 0)
                 return Json.Error("hasCallers",
                     "VIs outside the owner call a member that would become private - `callers` names them per " +
                     "member. LabVIEW would load them broken. Nothing was written. Leave those members public, or " +
-                    "take the calls out first.", new JsonObject { ["ownerPath"] = owner.Path, ["callers"] = callers });
+                    "take the calls out first.", new JsonObject { ["ownerPath"] = owner.Path, ["callers"] = toSetCallers });
 
             JsonObject? skipped = null;
             List<string> refreshed = [];
@@ -130,9 +152,10 @@ internal sealed class MemberScopeTools
                               .Distinct(StringComparer.OrdinalIgnoreCase).Where(StaleLoads.Refresh)] : [];
                     return Finish(answer);
                 }
-                if (route == OwnerDescriptionTools.FileRoute || !owner.IsClass)
+                if (route == OwnerDescriptionTools.FileRoute || !owner.IsClass || plan.ChangesFriends)
                     return Json.Error("ownerInMemory",
-                        guard.Reason + " Its next save would write the old scope back, so nothing was written. " +
+                        guard.Reason + " Its next save would write the old " + (plan.ChangesFriends ? "friends list" : "scope") +
+                        " back, so nothing was written. " +
                         "Close the project and call again.", new { ownerPath = owner.Path });
                 skipped = new JsonObject { ["reason"] = "ownerInMemory", ["detail"] = guard.Reason };
             }
@@ -149,7 +172,9 @@ internal sealed class MemberScopeTools
                 if (JsonNode.Parse(text) is not JsonObject o || o["ok"]?.GetValue<bool>() is not true && o["errorKind"] is not null)
                     return text;
                 if (skipped is not null) o["fileRouteSkipped"] = skipped;
-                if (callers.Count > 0 && plan.Code != 1) o["outsideCallers"] = callers;
+                if (toSetCallers.Count > 0 && plan.Code != 1) o["outsideCallers"] = toSetCallers;
+                if (plan.Code == 4 && plan.ToSet.Count > 0 && OwnerXmlEdit.Friends(OwnerXmlEdit.Load(owner.Path).Content).Count == 0)
+                    o["friendsMissing"] = FriendsMissing;
                 if (refreshed.Count > 0) o["callersTimeMoved"] = Names(refreshed);
                 if (project is null)
                     o["callersNotChecked"] = "No project was given and none lies in the owner's folder or up to three " +
@@ -162,9 +187,22 @@ internal sealed class MemberScopeTools
 
     /// <summary>What a call will do, settled from the owner file alone - or why it will not.</summary>
     internal sealed record ScopePlan(string? Refusal, OwnerFile? Owner, string Scope, int Code,
-                                     IReadOnlyList<string> ToSet, IReadOnlyList<string> AlreadySet);
+                                     IReadOnlyList<string> ToSet, IReadOnlyList<string> AlreadySet)
+    {
+        internal IReadOnlyList<OwnerXmlEdit.Friend> FriendsNow { get; init; } = [];
+        internal IReadOnlyList<OwnerXmlEdit.Friend> AddFriends { get; init; } = [];
+        internal IReadOnlyList<string> RemoveFriends { get; init; } = [];
+        internal IReadOnlyList<string> Community { get; init; } = [];
+        internal bool FriendsAsked { get; init; }
+        internal bool ChangesFriends => AddFriends.Count > 0 || RemoveFriends.Count > 0;
+    }
 
-    internal static ScopePlan Plan(string ownerPath, string itemNames, string scope)
+    private const string FriendsMissing =
+        "The owner lists no friends, so LabVIEW lets NO caller outside it use a community member. Name them with `friends`.";
+
+    private static JsonArray FriendNames(IEnumerable<OwnerXmlEdit.Friend> friends) => Names(friends.Select(f => f.Name));
+
+    internal static ScopePlan Plan(string ownerPath, string itemNames, string scope, string? friends = null, string? removeFriends = null)
     {
         static ScopePlan Refuse(string answer) => new(answer, null, "", 0, [], []);
         if (string.IsNullOrWhiteSpace(ownerPath)) return Refuse(Json.Error("badArguments", "ownerPath is empty."));
@@ -181,11 +219,18 @@ internal sealed class MemberScopeTools
         List<string> wanted;
         OwnerFile owner;
         IReadOnlyDictionary<string, int> now;
+        IReadOnlyList<OwnerXmlEdit.Friend> listed;
+        List<string> befriend, unfriend;
+        var friendsAsked = !string.IsNullOrWhiteSpace(friends) || !string.IsNullOrWhiteSpace(removeFriends);
         try
         {
-            wanted = FolderTools.ParseNames(itemNames);
+            befriend = string.IsNullOrWhiteSpace(friends) ? [] : FolderTools.ParseNames(friends, "friends");
+            unfriend = string.IsNullOrWhiteSpace(removeFriends) ? [] : FolderTools.ParseNames(removeFriends, "removeFriends");
+            wanted = friendsAsked && (itemNames ?? "").Replace(" ", "") is "" or "[]" ? [] : FolderTools.ParseNames(itemNames);
             owner = OwnerFile.Read(path);
-            now = OwnerXmlEdit.Scopes(OwnerXmlEdit.Load(path).Content);
+            var text = OwnerXmlEdit.Load(path).Content;
+            now = OwnerXmlEdit.Scopes(text);
+            listed = OwnerXmlEdit.Friends(text);
         }
         catch (Exception e) when (e is ArgumentException or JsonException)
         {
@@ -216,8 +261,71 @@ internal sealed class MemberScopeTools
                 return Refuse(Json.Error("badArguments", $"itemNames names '{item.Name}' twice."));
             (now.GetValueOrDefault(item.Name, 1) == code ? already : toSet).Add(item.Name);
         }
-        return new ScopePlan(null, owner, word, code, toSet, already);
+
+        // ---- the friends list
+        var add = new List<OwnerXmlEdit.Friend>();
+        foreach (var file in befriend)
+        {
+            if (!Path.IsPathFullyQualified(file))
+                return Refuse(Json.Error("badArguments", $"friends names '{file}', which is no absolute path."));
+            var full = Path.GetFullPath(file);
+            var type = Path.GetExtension(full).ToLowerInvariant() switch
+            {
+                ".lvlib" or ".lvclass" => "Friended Library",
+                ".vi" => "Friended VI",
+                _ => null,
+            };
+            if (type is null)
+                return Refuse(Json.Error("badArguments", $"friends names '{full}': a friend is a .lvlib, a .lvclass or a .vi."));
+            if (!File.Exists(full))
+                return Refuse(Json.Error("friendMissing", $"No file at '{full}'.", new { friend = full }));
+            if (string.Equals(full, path, StringComparison.OrdinalIgnoreCase) || owner.ItemAt(full) is { } item && !IsFriend(item.Type))
+                return Refuse(Json.Error("badArguments", $"'{full}' is the owner or one of its members, which may use a community member already."));
+            if (FriendUrl(path, full) is not { } url)
+                return Refuse(Json.Error("friendSpelling", $"How LabVIEW names a friend at '{full}' was not measured.", new { friend = full }));
+            string name;
+            try { name = FriendName(full); }
+            catch (Exception e) when (e is IOException or System.Xml.XmlException or InvalidDataException)
+            {
+                return Refuse(Json.Error("friendUnreadable", $"'{full}' could not be read: {e.Message}", new { friend = full }));
+            }
+            var friend = new OwnerXmlEdit.Friend(name, type, url);
+            if (listed.Contains(friend) || add.Contains(friend)) continue;
+            add.Add(friend);
+        }
+        var remove = new List<string>();
+        foreach (var name in unfriend)
+        {
+            var asUrl = Path.IsPathFullyQualified(name) ? FriendUrl(path, Path.GetFullPath(name)) : null;
+            var hit = listed.FirstOrDefault(f => asUrl is null ? string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)
+                                                              : string.Equals(f.Url, asUrl, StringComparison.OrdinalIgnoreCase));
+            if (hit is null)
+                return Refuse(Json.Error("notAFriend", $"'{Path.GetFileName(path)}' lists no friend '{name}'.",
+                    new { ownerPath = path, friends = listed.Select(f => f.Name).ToArray() }));
+            if (add.Any(f => string.Equals(f.Url, hit.Url, StringComparison.OrdinalIgnoreCase)))
+                return Refuse(Json.Error("badArguments", $"'{name}' is in friends and in removeFriends."));
+            if (!remove.Contains(hit.Name)) remove.Add(hit.Name);
+        }
+        return new ScopePlan(null, owner, word, code, toSet, already)
+        {
+            FriendsNow = listed, AddFriends = add, RemoveFriends = remove, FriendsAsked = friendsAsked,
+            Community = [.. owner.Items.Where(i => IsMember(i.Type) && now.GetValueOrDefault(i.Name, 1) == 4).Select(i => i.Name)],
+        };
     }
+
+    /// <summary>
+    /// A friend's qualified name: a library by its file name, a class or VI with the libraries that
+    /// own it (`Actor Framework.lvlib:Stop Msg.lvclass:Do.vi`), read from the file itself.
+    /// </summary>
+    private static string FriendName(string path) =>
+        path.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase) ? LvClass.QualifiedName(path)
+        : path.EndsWith(".vi", StringComparison.OrdinalIgnoreCase)
+            ? string.Join(':', [.. ViFile.Owners(path), Path.GetFileName(path)])
+            : Path.GetFileName(path);
+
+    private static bool IsFriend(string type) => type is "Friends List" or "Friended Library" or "Friended VI";
+
+    private static string? FriendUrl(string ownerPath, string friendPath) => NewClassFile.ParentUrl(ownerPath, friendPath);
 
     private static bool IsMember(string type) => type is "VI" or "LVClass" or "Library";
 
@@ -240,6 +348,9 @@ internal sealed class MemberScopeTools
     {
         var inside = Contents(owner.Path);
         var found = new JsonObject();
+        // a dynamic dispatch call links the class's file and names the method, never the method's file
+        var users = owner.IsClass
+            ? CallerScan.Find(projectPath, [owner.Path], inside, [], [".vi", ".vim", ".ctl"]) : new CallerScan.Result([], [], []);
         foreach (var name in items)
         {
             if (owner.Item(name)?.ResolvedPath is not { } target) continue;
@@ -247,13 +358,16 @@ internal sealed class MemberScopeTools
                           || target.EndsWith(".lvlib", StringComparison.OrdinalIgnoreCase)
                 ? [target, .. Contents(target)] : new List<string> { target };
             var scan = CallerScan.Find(projectPath, targets, inside, [], [".vi", ".vim", ".ctl"]);
-            var callers = scan.InProject.Concat(scan.NotInProject).Concat(scan.Protected).ToList();
+            var callers = scan.InProject.Concat(scan.NotInProject).Concat(scan.Protected)
+                .Union(users.InProject.Concat(users.NotInProject).Concat(users.Protected)
+                            .Where(f => ViFile.LinksMember(f, Path.GetFileName(owner.Path), name)), StringComparer.OrdinalIgnoreCase)
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
             if (callers.Count > 0) found[name] = Names(callers);
         }
         return found;
     }
 
-    /// <summary>Every member file of an owner, those of the classes and libraries it lists included.</summary>
+    /// <summary>Every member file of an owner, those of the classes and libraries it lists included; its friends are none.</summary>
     internal static List<string> Contents(string ownerPath)
     {
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -264,7 +378,7 @@ internal sealed class MemberScopeTools
             try { file = OwnerFile.Read(open.Dequeue()); }
             catch (Exception e) when (e is IOException or System.Xml.XmlException or UnauthorizedAccessException) { continue; }
             foreach (var item in file.Items)
-                if (item.ResolvedPath is { } p && files.Add(p) && File.Exists(p) && item.Type is "LVClass" or "Library")
+                if (!IsFriend(item.Type) && item.ResolvedPath is { } p && files.Add(p) && File.Exists(p) && item.Type is "LVClass" or "Library")
                     open.Enqueue(p);
         }
         return [.. files];
@@ -279,7 +393,9 @@ internal sealed class MemberScopeTools
         {
             original = File.ReadAllBytes(path);
             var text = OwnerXmlEdit.Load(path);
-            var edited = text with { Content = OwnerXmlEdit.SetScope(text.Content, plan.ToSet, plan.Code, owner.IsClass) };
+            var content = OwnerXmlEdit.SetScope(text.Content, plan.ToSet, plan.Code, owner.IsClass);
+            if (plan.ChangesFriends) content = OwnerXmlEdit.ChangeFriends(content, plan.AddFriends, plan.RemoveFriends);
+            var edited = text with { Content = content };
             System.Xml.Linq.XDocument.Parse(edited.Content);
             File.WriteAllBytes(path, OwnerXmlEdit.Bytes(edited));
         }
@@ -302,16 +418,24 @@ internal sealed class MemberScopeTools
     private static JsonObject Verified(OwnerFile before, ScopePlan plan)
     {
         var saved = OwnerFile.Read(before.Path);
-        var scopes = OwnerXmlEdit.Scopes(OwnerXmlEdit.Load(before.Path).Content);
+        var text = OwnerXmlEdit.Load(before.Path).Content;
+        var scopes = OwnerXmlEdit.Scopes(text);
+        var friends = OwnerXmlEdit.Friends(text);
+        var friendsWrong = !plan.AddFriends.All(friends.Contains) ||
+                           plan.RemoveFriends.Any(r => friends.Any(f => string.Equals(f.Name, r, StringComparison.OrdinalIgnoreCase)));
         var wrong = plan.ToSet.Where(n => scopes.GetValueOrDefault(n, 1) != plan.Code).ToList();
-        var lost = before.Items.Select(i => i.Name).Where(n => saved.Item(n) is null).ToList();
+        var lost = before.Items.Where(i => !IsFriend(i.Type))
+            .Select(i => i.Name).Where(n => saved.Item(n) is null).ToList();
         return new JsonObject
         {
-            ["ok"] = wrong.Count == 0 && lost.Count == 0,
+            ["ok"] = wrong.Count == 0 && lost.Count == 0 && !friendsWrong,
             ["ownerPath"] = before.Path,
             ["scope"] = plan.Scope,
             ["changed"] = Names(plan.ToSet),
             ["alreadySet"] = Names(plan.AlreadySet),
+            ["friends"] = plan.FriendsAsked || plan.Code == 4 ? FriendNames(friends) : null,
+            ["friendsAdded"] = plan.AddFriends.Count > 0 ? FriendNames(plan.AddFriends) : null,
+            ["friendsRemoved"] = plan.RemoveFriends.Count > 0 ? Names(plan.RemoveFriends) : null,
             ["notSet"] = wrong.Count > 0 ? Names(wrong) : null,
             ["membersLost"] = lost.Count > 0 ? Names(lost) : null,
         };

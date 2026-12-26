@@ -255,7 +255,8 @@ with `route: "file"`:
 - a control already bound;
 - a control whose class is not a plain one (`styledControl`: its look would come from the `.ctl`);
 - a library-owned, nested or array typedef, or a type that is not the `.ctl`'s (a NEW VI's nested
-  and array instances are composed bound, §3e; this route for an existing VI is not extended);
+  and array instances are composed bound, §3e, and a CLASS FIELD's nested typedef since 2026-12-26,
+  `docs/lvclass-creation.md` §11; this route for an existing VI's pane is not extended);
 - a heap type the control shares with another object;
 - a wire from the control into anything but indicators and subVI inputs (`typePropagates`: a
   primitive derives its types from its inputs).

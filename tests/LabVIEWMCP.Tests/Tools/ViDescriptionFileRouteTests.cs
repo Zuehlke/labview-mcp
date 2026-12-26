@@ -59,6 +59,24 @@ public sealed class ViDescriptionFileRouteTests : IDisposable
         Assert.False(BulkTools.ContainsCompiledCode(vi));
     }
 
+    /// <summary>ATM run 45: a typedef's description had no tool, and the audit asked for one.</summary>
+    [Fact]
+    public async Task A_typedef_takes_a_description_and_stays_a_typedef()
+    {
+        if (PyLabview.Locate() is null || StatusTools.ScriptsDirectory() is null) return;
+        var ctl = Copy("Drink Type.ctl");
+        var version = SaveVersions.Of(ctl);
+        var answer = JsonNode.Parse(await new ViDescriptionTools().SetViDescriptionsAsync(Entries(ctl, "What is poured.")))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("What is poured.", ViFile.Description(ctl));
+        Assert.Equal(version, SaveVersions.Of(ctl));
+        var kind = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(ctl, Path.Combine(_dir, "x"), annotate: false, 60, default))!;
+        Assert.Contains("Type=\"LVCC\"", File.ReadAllText(kind["mainXml"]!.GetValue<string>()));
+
+        var refused = await new ViDescriptionTools().SetViDescriptionsAsync(Entries(ctl, "x"), route: "labview");
+        Assert.Contains("badArguments", refused);
+    }
+
     /// <summary>ATM run 43: a test agent wrote its VIs under the folder, and the call answered ok false.</summary>
     [Fact]
     public async Task Another_agents_files_beside_the_VI_are_reported_and_are_no_failure()

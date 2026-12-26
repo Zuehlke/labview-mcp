@@ -60,6 +60,11 @@ other item type, none with a property.
   list with it (not measured here).
 - Friends are NOT sorted: of the 8 lists holding several, 2 are in name order. The report says a
   new friend most likely goes last (not measured there or here).
+- `lvai_set_member_scope` `friends` / `removeFriends` write it (2026-12-26, `docs/lvclass-creation.md` §10l).
+- WRITTEN BY HAND it is accepted (2026-12-26, LabVIEW 2026): a list as the first `<Item>`, project closed, no
+  `NI.Lib.FriendGUID`, in a `.lvlib` and in a `.lvclass`. A caller in the friended library was executable, one outside it
+  broken with "cannot access the referenced item in community scope" (`cold-build-atm-pc-oo-45.md` §5). Without a
+  list, community locks out every caller outside the owner.
 - A friend is not a member: it confers the Community scope (`NI.LibItem.Scope` `4`, §2).
 
 ## 2. Access scope

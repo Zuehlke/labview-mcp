@@ -325,21 +325,21 @@ internal sealed class FolderTools
                             types.FirstOrDefault() ?? "VI", toMove, already);
     }
 
-    internal static List<string> ParseNames(string json)
+    internal static List<string> ParseNames(string json, string argument = "itemNames")
     {
         if (string.IsNullOrWhiteSpace(json))
-            throw new ArgumentException("itemNames is empty, so this call asks for nothing.");
+            throw new ArgumentException($"{argument} is empty, so this call asks for nothing.");
         if (JsonNode.Parse(json) is not JsonArray array)
-            throw new ArgumentException("itemNames must be a JSON array of member names.");
+            throw new ArgumentException($"{argument} must be a JSON array of {(argument == "itemNames" ? "member names" : "strings")}.");
         var names = new List<string>();
         for (var i = 0; i < array.Count; i++)
         {
             if (array[i] is not JsonValue v || !v.TryGetValue<string>(out var name)
                 || string.IsNullOrWhiteSpace(name))
-                throw new ArgumentException($"itemNames[{i}] is not a non-empty string.");
+                throw new ArgumentException($"{argument}[{i}] is not a non-empty string.");
             names.Add(name);
         }
-        if (names.Count == 0) throw new ArgumentException("itemNames is an empty array.");
+        if (names.Count == 0) throw new ArgumentException($"{argument} is an empty array.");
         return names;
     }
 

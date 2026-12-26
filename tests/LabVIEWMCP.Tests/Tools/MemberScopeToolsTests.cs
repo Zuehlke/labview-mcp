@@ -3,6 +3,7 @@
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tests.Infra;
+using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
 
@@ -140,5 +141,102 @@ public sealed class MemberScopeToolsTests : IDisposable
         var once = OwnerXmlEdit.SetScope(before, ["Submit Order.vi"], 3, classMembers: true);
         Assert.Equal(3, OwnerXmlEdit.Scopes(once)["Submit Order.vi"]);
         Assert.Equal(before, OwnerXmlEdit.SetScope(once, ["Submit Order.vi"], 1, classMembers: true));
+    }
+
+    // ---- the friends list (ATM run 45: it was edited by hand)
+
+    private async Task<JsonObject> Befriend(string? add, string? remove = null, string names = "[]", string scope = "community") =>
+        (JsonObject)JsonNode.Parse(await new MemberScopeTools().SetMemberScopeAsync(_class, names, scope, friends: add, removeFriends: remove))!;
+
+    private static string List(params string[] items) => new JsonArray([.. items.Select(i => (JsonNode)i!)]).ToJsonString();
+
+    private string Write(string relative, string text)
+    {
+        var path = Path.Combine(_dir, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    [Fact]
+    public async Task Friends_are_the_first_item_in_the_order_given_and_the_list_goes_with_the_last()
+    {
+        var before = File.ReadAllText(_class);
+        var library = Write(@"Tests\Z & Co.lvlib", "<Library LVVersion=\"26008000\">\n</Library>\n");
+        var member = Write(@"Tests\A.lvclass", "<LVClass LVVersion=\"26008000\">\n\t<Property Name=\"NI.Lib.ContainingLib\" Type=\"Str\">Z.lvlib</Property>\n</LVClass>\n");
+        var answer = await Befriend(List(library, member));
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal(["Z & Co.lvlib", "Z.lvlib:A.lvclass"], answer["friends"]!.AsArray().Select(f => f!.GetValue<string>()));
+        var text = File.ReadAllText(_class);
+        Assert.Contains("1.0.0.0</Property>\r\n\t<Item Name=\"Friends List\" Type=\"Friends List\">\r\n" +
+            "\t\t<Item Name=\"Z &amp; Co.lvlib\" Type=\"Friended Library\" URL=\"../Tests/Z &amp; Co.lvlib\"/>\r\n" +
+            "\t\t<Item Name=\"Z.lvlib:A.lvclass\" Type=\"Friended Library\" URL=\"../Tests/A.lvclass\"/>\r\n" +
+            "\t</Item>\r\n\t<Item Name=\"S.ctl\"", text);
+
+        // asked for again nothing is written; one goes by its name, the last by its path
+        Assert.Contains("nothing was written", (await Befriend(List(member)))["note"]!.GetValue<string>());
+        Assert.Equal(text, File.ReadAllText(_class));
+        Assert.True((await Befriend(null, List("Z.lvlib:A.lvclass")))["ok"]!.GetValue<bool>());
+        Assert.True((await Befriend(null, List(library)))["ok"]!.GetValue<bool>());
+        Assert.Equal(before, File.ReadAllText(_class));
+    }
+
+    [Fact]
+    public async Task A_friend_that_joined_a_library_takes_its_old_entrys_place()
+    {
+        var member = Write(@"A\A.lvclass", "<LVClass LVVersion=\"26008000\">\n</LVClass>\n");
+        Assert.True((await Befriend(List(member)))["ok"]!.GetValue<bool>());
+        File.WriteAllText(member, "<LVClass LVVersion=\"26008000\">\n\t<Property Name=\"NI.Lib.ContainingLib\" Type=\"Str\">Z.lvlib</Property>\n</LVClass>\n");
+        var answer = await Befriend(List(member));
+        Assert.Equal("Z.lvlib:A.lvclass", Assert.Single(answer["friends"]!.AsArray())!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Community_with_no_friend_says_so()
+    {
+        var alone = await Befriend(null, names: """["Bare.vi"]""");
+        Assert.True(alone["ok"]!.GetValue<bool>(), alone.ToJsonString());
+        Assert.NotNull(alone["friendsMissing"]);
+        var library = Write("T.lvlib", "<Library LVVersion=\"26008000\">\n</Library>\n");
+        Assert.Null((await Befriend(List(library), names: """["Full.vi"]"""))["friendsMissing"]);
+    }
+
+    [Fact]
+    public async Task A_friend_that_cannot_be_one_is_refused_and_nothing_is_written()
+    {
+        var before = File.ReadAllText(_class);
+        Assert.Equal("badArguments", (string?)(await Befriend("""["T.lvlib"]"""))["errorKind"]);
+        Assert.Equal("badArguments", (string?)(await Befriend(List(Path.Combine(_dir, "X.ctl"))))["errorKind"]);
+        Assert.Equal("badArguments", (string?)(await Befriend(List(_class)))["errorKind"]);
+        Assert.Equal("friendMissing", (string?)(await Befriend(List(Path.Combine(_dir, "No.lvlib"))))["errorKind"]);
+        Assert.Equal("notAFriend", (string?)(await Befriend(null, """["No.lvlib"]"""))["errorKind"]);
+        Assert.Equal(before, File.ReadAllText(_class));
+    }
+
+    /// <summary>A dynamic dispatch call links the CLASS's file and names the method (C7.vi, saved by LabVIEW).</summary>
+    [Fact]
+    public void A_dynamic_dispatch_caller_is_seen_by_the_two_names_of_its_link()
+    {
+        var caller = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "class-routes", "base", "C7.vi");
+        Assert.True(ViFile.LinksMember(caller, "Dev.lvclass", "Compute.vi"));
+        Assert.False(ViFile.LinksMember(caller, "Dev.lvclass", "Compute"));
+        Assert.False(ViFile.LinksMember(caller, "ev.lvclass", "Compute.vi"));
+    }
+
+    /// <summary>LabVIEW: "Dynamic dispatch VIs cannot be in community scope" - friends' calls break too.</summary>
+    [Theory]
+    [InlineData("private", "dynamicCannotBePrivate")]
+    [InlineData("community", "dynamicCannotBeCommunity")]
+    public async Task A_dynamic_dispatch_method_is_refused_where_LabVIEW_breaks_it(string scope, string kind)
+    {
+        if (PyLabview.Locate() is null) return;
+        var from = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "class-routes", "base", "Dev");
+        foreach (var name in new[] { "Dev.lvclass", "Compute.vi", "Stat.vi" }) File.Copy(Path.Combine(from, name), Path.Combine(_dir, name));
+        var owner = Path.Combine(_dir, "Dev.lvclass");
+        var before = File.ReadAllBytes(owner);
+        Assert.Equal(kind, (string?)(await Set("""["Compute.vi"]""", scope, owner))["errorKind"]);
+        Assert.Equal(before, File.ReadAllBytes(owner));
+        var still = await Set("""["Stat.vi"]""", scope, owner);
+        Assert.True(still["ok"]!.GetValue<bool>(), still.ToJsonString());
     }
 }

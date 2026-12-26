@@ -3,6 +3,7 @@
 // its project providers made that day (Fixtures/new-class), and the same classes after its accessor
 // wizard ran (Fixtures/new-class/accessors). docs/lvclass-creation.md §11.
 using System.Text;
+using System.Xml.Linq;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
@@ -56,6 +57,10 @@ public sealed class NewClassFileTests : IDisposable
         { "Prop", ["string", "double"], [], [] },
         { "Wide", ["string", "double=1.5", "int32=3", "bool", "path", "timestamp", "single", "uint8",
                    "uint16{Off,Slow,Fast}=2", "cluster{string.Id,double.Balance}=[,0]"], [], [] },
+        // typedefs in typedefs and arrays in them; Row.ctl is used three times and its history entries once
+        { "Ref", ["double=1.5", "cluster{string.Name,uint16{Off,Slow,Fast}.Kind,array{string}.Tags}", "uint16{Off,Slow,Fast}",
+                  "cluster{cluster{string.Name,uint16{Off,Slow,Fast}.Kind,array{string}.Tags}.First,cluster{string.Name,uint16{Off,Slow,Fast}.Kind,array{string}.Tags}.Second,array.2{double}.Grid}",
+                  "cluster{array{cluster{string.Name,int32.Count}}.Items,bool.Busy}"], [], [] },
     };
 
     [Theory]
@@ -93,18 +98,25 @@ public sealed class NewClassFileTests : IDisposable
     }
 
     [Theory]
-    [InlineData("array{double}", "", "fieldType")]
+    [InlineData("array.x{double}", "", "fieldType")]
     [InlineData("array{double}", "[1,2]", "fieldDefault")]
     [InlineData("cluster{string.Id,double.Balance}", "[1]", "fieldDefault")]
     [InlineData("cluster{string.Id,double.Balance}", "x", "fieldDefault")]
     public void A_default_the_history_cannot_carry_is_refused(string type, string value, string kind) =>
         Assert.Equal(kind, Assert.Throws<ClassGeneology.Refused>(() => NewClassFile.Flatten(type, value)).Kind);
 
+    [Theory]
+    [InlineData("array{double}", null, 4)]
+    [InlineData("array.2{string}", "[]", 8)]
+    public void An_empty_array_is_its_lengths(string type, string? value, int bytes) =>
+        Assert.Equal(new byte[bytes], NewClassFile.Flatten(type, value));
+
     [Fact]
     public void An_element_type_ends_at_the_first_dot_outside_its_braces()
     {
         Assert.Equal("cluster{string.Id}", NewClassFile.ElementType("cluster{string.Id}.Entry"));
         Assert.Equal("double", NewClassFile.ElementType("double.A.B"));
+        Assert.Equal("array.2{double}", NewClassFile.ElementType("array.2{double}.Grid"));
     }
 
     // ================================================================== the accessors' entries
@@ -175,7 +187,7 @@ public sealed class NewClassFileTests : IDisposable
         foreach (var (request, kind) in new (ClassFileRoute.Request, string)[]
                  {
                      (new(target, [], lever, [], null), "parentIsInterface"),
-                     (new(target, [new LvClass.Field("array{double}", "Values")], null, [], null), "fieldType"),
+                     (new(target, [new LvClass.Field("variant", "Values")], null, [], null), "fieldDefault"),
                      (new(Path.Combine(_dir, "Bad", "B\u0416d.lvclass"), [], null, [], null), "nameNotCp1252"),
                  })
         {
@@ -207,5 +219,57 @@ public sealed class NewClassFileTests : IDisposable
         File.Copy(Class("Prop"), cls, overwrite: true);
         (answer, _, _) = await AccessorFileRoute.CreateAsync(Ask(), 180, CancellationToken.None);
         Assert.Contains("accessorFileExists", answer);
+    }
+
+    /// <summary>
+    /// ATM run 45: `ATM Session.lvclass` went to LabVIEW because its typedefs hold a typedef and an array.
+    /// Ref.lvclass is LabVIEW's own with the same fields; its history differs from ours in one time.
+    /// </summary>
+    [Fact]
+    public async Task Typedef_fields_that_hold_typedefs_and_arrays_are_written_in_the_file()
+    {
+        if (!Ready()) return;
+        var types = Path.Combine(_dir, "Types");
+        Directory.CreateDirectory(types);
+        foreach (var ctl in Directory.GetFiles(Path.Combine(Path.GetDirectoryName(Class("Ref"))!, "..", "RefTypes")))
+            File.Copy(ctl, Path.Combine(types, Path.GetFileName(ctl)));
+        var bound = new System.Text.Json.Nodes.JsonObject();
+        foreach (var (field, ctl) in new[] { ("Row", "Row"), ("Mode", "Kind"), ("Pair", "Pair"), ("Rows", "Rows") })
+            bound[field] = Path.Combine(types, ctl + ".ctl");
+        var answer = await new ClassTools().CreateClassAsync("Ref", Path.Combine(_dir, "Ref"),
+            "double.Gain=1.5,typedef.Row,typedef.Mode,typedef.Pair,typedef.Rows", bound.ToJsonString(),
+            projectPath: Path.Combine(_dir, "App.lvproj"), route: "file");
+        Assert.True(Res.Bool(answer, "ok"), answer);
+
+        var ours = Path.Combine(_dir, "Ref", "Ref.lvclass");
+        var (labview, made) = (History(Raw(Class("Ref"))), History(Raw(ours)));
+        Assert.Equal(labview.Length, made.Length);
+        Assert.InRange(labview.Zip(made).Count(b => b.First != b.Second), 0, 4);
+        Assert.Contains("\"typedef\"", await new ClassTools().DescribeClassAsync(ours));
+
+        // every .ctl is a field of its own there: a direct link each
+        var links = await LinkFlagsAsync(ours);
+        Assert.Equal(["Kind.ctl:0", "Pair.ctl:0", "Row.ctl:0", "Rows.ctl:0"], links);
+
+        // Pair alone: Row.ctl and the Kind.ctl inside it are bound in another typedef only
+        answer = await new ClassTools().CreateClassAsync("Two", Path.Combine(_dir, "Two"), "typedef.Pair",
+            new System.Text.Json.Nodes.JsonObject { ["Pair"] = Path.Combine(types, "Pair.ctl") }.ToJsonString(),
+            projectPath: Path.Combine(_dir, "App.lvproj"), route: "file");
+        Assert.True(Res.Bool(answer, "ok"), answer);
+        Assert.Equal(["Kind.ctl:2048", "Pair.ctl:0", "Row.ctl:2048"], await LinkFlagsAsync(Path.Combine(_dir, "Two", "Two.lvclass")));
+    }
+
+    /// <summary>Each typedef link of the private data control, as `name:TypedLinkFlags`.</summary>
+    private async Task<string[]> LinkFlagsAsync(string lvclass)
+    {
+        var name = Path.GetFileNameWithoutExtension(lvclass);
+        var control = Path.Combine(_dir, name + "-private.ctl");
+        await File.WriteAllBytesAsync(control, Control(Raw(lvclass)));
+        var extract = System.Text.Json.Nodes.JsonNode.Parse(
+            await new PyLabviewTools().ExtractAsync(control, Path.Combine(_dir, name + "-x"), annotate: false, 60, default))!;
+        var xml = System.Xml.Linq.XDocument.Parse(await File.ReadAllTextAsync(extract["mainXml"]!.GetValue<string>()));
+        return [.. xml.Descendants("TDCC").Select(l =>
+                $"{l.Descendants("String").First().Value}:{l.DescendantsAndSelf().Attributes("TypedLinkFlags").First().Value}")
+            .Distinct().Order(StringComparer.Ordinal)];
     }
 }

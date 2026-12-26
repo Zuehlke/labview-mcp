@@ -106,6 +106,16 @@ def path_of(rec, vi_file):
     return os.path.normpath(path)
 
 
+class HeapTypes:
+    """Composer.tid_trees for a Bind: the type of a heap id, the bundle's own or one just appended."""
+    def __init__(self, bind):
+        self.bind = bind
+
+    def __getitem__(self, heap_tid):
+        old = len(self.bind.trees) - self.bind.bundle.index_shift + 1
+        return self.bind.new_heap[heap_tid - old - 1] if heap_tid > old else self.bind.bundle.heap_type_tree(heap_tid)
+
+
 class Bind(rep.Edit):
     def __init__(self, main_xml, vi_file):
         super().__init__(main_xml)
@@ -228,13 +238,14 @@ class Bind(rep.Edit):
         if el.get("class") not in PLAIN_CLASSES:
             raise Refusal("styledControl", "%r is a %s, whose look LabVIEW's Replace takes from the .ctl" % (label, el.get("class")))
         tree = self.bundle.heap_type_tree(rep.tid(el), snapshot=True)
-        td, inst = self.instance(label, tree, ctl)
+        td, inst = self.instance(label, tree, ctl, nested=True)
         self.binds.append(("cf", (fpdco, cluster, z), el, inst, ctl, td))
         self.bound.append({"field": label, "typedefPath": ctl})
 
     def apply_fields(self):
         before = {int(TID.fullmatch(e.text.strip()).group(1)) for r in (self.fp, self.bd) for e in heap_refs(r)}
         holders = {}
+        inner_links = {}
         for (where, (fpdco, cluster, z), el, inst, ctl, td), bound in zip(self.binds, self.bound):
             label = bound["field"]
             # the composer replaces a record inside its dco; an element has none, so it runs on a
@@ -256,7 +267,11 @@ class Bind(rep.Edit):
             composer.heap_tid = heap_tid
             composer.alloc = self.alloc
             composer.bd = self.bd
+            composer.tid_trees = HeapTypes(self)
             aixml2vi.Composer.bind_typedef_instances(composer)
+            for key in composer.typedef_nested:
+                path, own, uids, _ = composer.typedef_links[key]
+                inner_links.setdefault(key, (path, []))[1].extend(uids)
             holder = outer.find("ddo")
             holder.tag = "SL__arrayElement"
             z.insert(at, holder)
@@ -281,7 +296,14 @@ class Bind(rep.Edit):
                     raise Refusal("paneMismatch", "%s does not carry the private data TypeDef" % block)
                 self.retype_element(body, label, inst, block)
         self.drop_unused(before)
-        self.write_links(holders, vicc_always=True)
+        only_nested = set()
+        for key, (path, uids) in inner_links.items():
+            if key in holders:              # a field's own typedef too: one link, a direct one
+                holders[key][3].extend(uids)
+            else:
+                holders[key] = ("fp", path, aixml2vi.ctl_typedef(path)[0], uids, [])
+                only_nested.add(key)
+        self.write_links(holders, vicc_always=True, nested=only_nested)
 
     @staticmethod
     def retype_element(cluster, label, inst, where):
@@ -292,19 +314,26 @@ class Bind(rep.Edit):
         cluster.remove(kids[0])
         cluster.insert(at, copy.deepcopy(inst))
 
-    def instance(self, label, tree, ctl):
-        """(the .ctl's TypeDef, the instance's TypeDef: the old type labelled as before, Nested)"""
+    def instance(self, label, tree, ctl, nested=False):
+        """(the .ctl's TypeDef, the instance's TypeDef: the old type labelled as before, Nested).
+        `nested`: a .ctl holding typedefs of its own is bound with them, as LabVIEW binds a class's
+        field (ATM Session.lvclass and Ref.lvclass, 2026-12-26); a VI's pane and constants are not
+        measured and stay refused."""
         td, libs, why = aixml2vi.ctl_typedef(ctl)
         if td is None:
             raise Refusal("notTypedef", "%s: %s" % (ctl, why))
         if libs:
             raise Refusal("libraryTypedef", "%s is a member of %s: its link names the library" % (ctl, ":".join(libs)))
         inner = next((c for c in td if c.tag == "TypeDesc"), None)
-        if inner is None or any(e.get("Type") == "TypeDef" for e in inner.iter()):
+        holds = inner is not None and aixml2vi.holds_typedef(inner)
+        if inner is None or holds and not nested:
             raise Refusal("nestedTypedef", "%s holds a typedef of its own" % ctl)
+        why = aixml2vi.nested_typedef_problem(inner, ctl) if holds else None
+        if why:
+            raise Refusal("nestedTypedef", "%s: %s" % (ctl, why))
         if inner.get("Type") == "Array" or tree.get("Type") == "Array":
             raise Refusal("arrayTypedef", "%r: an array typedef is not bound in the file" % label)
-        if aixml2vi._type_shape(inner) != aixml2vi._type_shape(tree):
+        if aixml2vi._type_shape(aixml2vi.without_typedefs(inner) if holds else inner) != aixml2vi._type_shape(tree):
             raise Refusal("typeMismatch", "%r is not of the type %s defines" % (label, os.path.basename(ctl)))
         inst = ET.Element("TypeDesc", {k: v for k, v in td.attrib.items() if k != "Format"})
         # Nested right after Type, as LabVIEW's own TypeDefs have it: the type table merges
@@ -314,7 +343,7 @@ class Bind(rep.Edit):
         for k, v in tree.attrib.items():
             if k not in ("Type", "Nested"):
                 body.set(k, v)
-        body.extend(copy.deepcopy(list(tree)))
+        body.extend(copy.deepcopy(list(inner if holds else tree)))
         inst.append(body)
         for lab in td.findall("Label"):
             inst.append(copy.deepcopy(lab))
@@ -510,14 +539,15 @@ class Bind(rep.Edit):
             top[shift + renum[old] - 1] = self.trees[shift + old - 1]
         self.trees = top
 
-    def write_links(self, holders, vicc_always=False):
+    def write_links(self, holders, vicc_always=False, nested=()):
         main = self.bundle.main
         lvin = main.find("LIvi/Section/LVIN")
         if lvin is None:
             lvin = main.find("LIvi/Section/LVCC")      # a .ctl's, the private data control's
         res = resolve.Resolver()
         vicc = []
-        for where, ctl, td, uids, insts in holders.values():
+        for key, (where, ctl, td, uids, insts) in holders.items():
+            attrs = dict(LINK_ATTRS, TypedLinkFlags="2048") if key in nested else dict(LINK_ATTRS)
             hp = main.find("LIbd/Section/BDHP" if where == "bd" else "LIfp/Section/FPHP")
             if hp is None:
                 raise Refusal("noLinkBlock", "the VI has no %s link block" % ("LIbd" if where == "bd" else "LIfp"))
@@ -532,7 +562,7 @@ class Bind(rep.Edit):
                 for u in offs:
                     ET.SubElement(ol, "Offset").text = "0x%04X" % u
             else:
-                rec = ET.SubElement(hp, "TDCC", dict(LINK_ATTRS))
+                rec = ET.SubElement(hp, "TDCC", attrs)
                 self.new_links[where] += 1
                 self.qual_path(rec, qual, ref)
                 ET.SubElement(rec, "TypeDesc", {"TypeID": "0"})
@@ -545,7 +575,7 @@ class Bind(rep.Edit):
             exists = lvin is not None and any(r.tag == "VICC" and qual_of(r) == qual for r in lvin)
             equal = any(aixml2vi._type_shape(i, top=False) == aixml2vi._type_shape(td, top=False) for i in insts)
             if lvin is not None and not exists and (vicc_always or not equal):
-                vicc.append((qual, ref, copy.deepcopy(td)))
+                vicc.append((qual, ref, copy.deepcopy(td), attrs))
         if vicc:
             self.insert_vicc(lvin, vicc, first=vicc_always)
 
@@ -579,9 +609,9 @@ class Bind(rep.Edit):
                 e.set("TypeID", str(t + k))
         self.trees = {(i + k if i >= at_cons else i): t for i, t in self.trees.items()}
         pos = kids.index(first_vivi) if first_vivi is not None else len(kids)
-        for n, (qual, ref, td) in enumerate(vicc):
+        for n, (qual, ref, td, attrs) in enumerate(vicc):
             self.trees[at_cons + n] = td
-            rec = ET.Element("VICC", dict(LINK_ATTRS))
+            rec = ET.Element("VICC", attrs)
             self.qual_path(rec, qual, ref)
             ET.SubElement(rec, "TypeDesc", {"TypeID": str(at_cons + n)})
             lvin.insert(pos + n, rec)

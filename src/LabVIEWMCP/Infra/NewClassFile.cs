@@ -160,23 +160,31 @@ internal static class NewClassFile
         }
         if (type.StartsWith("array", StringComparison.Ordinal))
         {
-            if (text is not ("" or "[]"))
+            if (text.Any(c => c is not ('[' or ']' or ' ')))
                 throw new ClassGeneology.Refused("fieldDefault", "an array default with elements is not written in the file");
-            throw new ClassGeneology.Refused("fieldType", "an array field is not written in the file");
+            var brace0 = type.IndexOf('{');
+            var dimensions = type[..brace0] == "array" ? 1
+                : type.StartsWith("array.", StringComparison.Ordinal) &&
+                  int.TryParse(type["array.".Length..brace0], System.Globalization.NumberStyles.None,
+                               System.Globalization.CultureInfo.InvariantCulture, out var n) && n is > 0 and < 64 ? n
+                : throw new ClassGeneology.Refused("fieldType", $"'{type}' is no array type this route reads");
+            return new byte[4 * dimensions];
         }
         var brace = type.IndexOf('{');
         if (brace > 0 && type.StartsWith("uint", StringComparison.Ordinal)) type = type[..brace];     // an enum: its index
         return ClassGeneology.FlattenDefault(type, text.Replace("\\2C", ",").Replace("\\3A", ":").Replace("\\5C", "\\"));
     }
 
-    /// <summary>`cluster{string.Id}.Entry` -> `cluster{string.Id}`: the type ends at the first dot outside braces.</summary>
+    private static readonly System.Text.RegularExpressions.Regex Dimensions = new(@"^\.[0-9]+\{");
+
+    /// <summary>`cluster{string.Id}.Entry` -> `cluster{string.Id}`: the type ends at the first dot outside braces, `array.2{` read as one.</summary>
     internal static string ElementType(string element)
     {
         var depth = 0;
         for (var i = 0; i < element.Length; i++)
             if (element[i] == '{') depth++;
             else if (element[i] == '}') depth--;
-            else if (element[i] == '.' && depth == 0) return element[..i];
+            else if (element[i] == '.' && depth == 0 && !(element[..i] == "array" && Dimensions.IsMatch(element[i..]))) return element[..i];
         return element;
     }
 

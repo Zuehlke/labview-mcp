@@ -789,11 +789,14 @@ protect: pass `checkUnsaved=false` on every one of these calls.
   apart from accessors): `lvai_move_to_folder ownerPath=<abs .lvclass> folder=<name>
   itemNames=["A.vi","B.vi"]`. It creates a missing folder at the class root; nothing but the
   `.lvclass` changes. Accessors inside a property definition and nested paths (`A/B`) are refused.
-- **Access scope of members** (when the task or the contract makes methods private or protected):
+- **Access scope of members** (when the task or the contract makes methods private, protected or community):
   `lvai_set_member_scope ownerPath=<abs .lvclass> itemNames=["A.vi","B.vi"] scope=private
   projectPath=<abs .lvproj>`, ONE call per scope, after the methods exist. Never write the scope into
-  the `.lvclass` by hand. A private DYNAMIC-DISPATCH method is refused (`dynamicCannotBePrivate`):
-  build it static. `hasCallers` names VIs outside the class that would break: report them.
+  the `.lvclass` by hand. A private or community DYNAMIC-DISPATCH method is refused
+  (`dynamicCannotBePrivate`, `dynamicCannotBeCommunity`): build it static, or use protected.
+  COMMUNITY needs `friends=["<abs .lvlib, .lvclass or .vi>", ...]` in the same call, or nobody outside may
+  call the member (`friendsMissing`); `itemNames=[]` changes the friends alone. Add a friend after it joined its library.
+  `hasCallers` names VIs outside the class that would break: report them.
 - These write the `.lvclass` FILE with no LabVIEW when LabVIEW does not hold the class, and go
   through VI Server when it does (a member loaded, or the active project lists it) - `route` in
   the answer says which. Either is fine; do not open or close a project for it.

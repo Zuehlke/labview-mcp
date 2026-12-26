@@ -478,6 +478,66 @@ internal static class OwnerXmlEdit
         return Render(doc);
     }
 
+    /// <summary>A friend as its owner lists it: `Friended Library` (a .lvlib or .lvclass) or `Friended VI`.</summary>
+    internal sealed record Friend(string Name, string Type, string Url);
+
+    private const string FriendsList = "Friends List";
+
+    /// <summary>The friends the owner lists, in file order.</summary>
+    internal static IReadOnlyList<Friend> Friends(string xml) =>
+        [.. FriendNodes(Parse(xml)).Select(n => new Friend(n.Name, n.Type, UrlOf(n)))];
+
+    private static IEnumerable<Node> FriendNodes(Doc doc) =>
+        doc.Root.Parts.OfType<Node>().FirstOrDefault(n => n.Type == FriendsList)?.Parts.OfType<Node>() ?? [];
+
+    private static string UrlOf(Node item) =>
+        Regex.Match(Content(item.Open), " URL=\"([^\"]*)\"") is { Success: true } m ? WebUtility.HtmlDecode(m.Groups[1].Value) : "";
+
+    /// <summary>
+    /// The owner with friends added and removed: the list the FIRST item, a new friend last in it, and
+    /// no list left when the last friend goes, as in LabVIEW's own files (docs/lvlib-lvclass-structure.md
+    /// §1a). A friend with the URL of a listed one takes its place - its name changed, as a class's
+    /// does when it joins a library.
+    /// </summary>
+    internal static string ChangeFriends(string xml, IReadOnlyList<Friend> add, IReadOnlyList<string> removeNames)
+    {
+        var doc = Parse(xml);
+        var list = doc.Root.Parts.OfType<Node>().FirstOrDefault(n => n.Type == FriendsList);
+        foreach (var name in removeNames)
+        {
+            var friend = list?.Parts.OfType<Node>().FirstOrDefault(n => string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))
+                         ?? throw new FormatException($"No friend '{name}' is listed.");
+            list!.Parts.Remove(friend);
+        }
+        if (add.Count > 0)
+        {
+            if (list is null)
+            {
+                list = new Node
+                {
+                    Open = $"\t<Item Name=\"{FriendsList}\" Type=\"{FriendsList}\">{doc.Nl}", Close = $"\t</Item>{doc.Nl}",
+                    Name = FriendsList, Type = FriendsList, Depth = 1,
+                };
+                var first = doc.Root.Parts.FindIndex(p => p is Node);
+                doc.Root.Parts.Insert(first < 0 ? doc.Root.Parts.Count : first, list);
+            }
+            Opened(doc, list);
+            foreach (var friend in add)
+            {
+                var node = new Node
+                {
+                    Open = $"\t\t<Item Name=\"{Attribute(friend.Name)}\" Type=\"{friend.Type}\" URL=\"{Attribute(friend.Url)}\"/>{doc.Nl}",
+                    Close = null, Name = friend.Name, Type = friend.Type, Depth = 2,
+                };
+                var at = list.Parts.FindIndex(p => p is Node n && string.Equals(UrlOf(n), friend.Url, StringComparison.OrdinalIgnoreCase));
+                if (at >= 0) list.Parts[at] = node;
+                else list.Parts.Add(node);
+            }
+        }
+        if (list is not null && !list.Parts.OfType<Node>().Any()) doc.Root.Parts.Remove(list);
+        return Render(doc);
+    }
+
     /// <summary>
     /// The class with an override listed as NI's provider lists it: <c>NI.ClassItem.Flags</c> is the
     /// VI's reentrancy (0x1000000, and 0x80 for shared clones), <c>InvokeUsage</c> what the parent's

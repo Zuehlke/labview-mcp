@@ -308,6 +308,32 @@ internal static class ViFile
     }
 
     /// <summary>
+    /// Whether the file calls <paramref name="member"/> OF <paramref name="owner"/>: the two names of
+    /// a link's qualified name in a row. A DYNAMIC DISPATCH call (`DyOM`) carries the path of the
+    /// CLASS and the method's name only, so <see cref="LinkedPaths"/> never names the method's file
+    /// (measured 2026-12-26: a caller of an accessor linked `Own\Own.lvclass` alone).
+    /// </summary>
+    internal static bool LinksMember(string viPath, string owner, string member)
+    {
+        if (FlatPath.NameBytes(owner) is not { Length: > 0 and <= 255 } first
+            || FlatPath.NameBytes(member) is not { Length: > 0 and <= 255 } second) return false;
+        var file = File.ReadAllBytes(viPath);
+        byte[] needle = [(byte)first.Length, .. first];
+        foreach (var type in new[] { "LIvi", "LIfp", "LIbd" })
+            foreach (var block in RsrcMap.Blocks(file, type))
+                for (var from = 0; from < block.Length;)
+                {
+                    var hit = block.AsSpan(from).IndexOf(needle);
+                    if (hit < 0) break;
+                    from += hit + needle.Length;
+                    // between the two names stand the separator's two bytes (`0e 01`)
+                    if (from + 3 + second.Length <= block.Length && block[from + 2] == second.Length
+                        && block.AsSpan(from + 3, second.Length).SequenceEqual(second)) return true;
+                }
+        return false;
+    }
+
+    /// <summary>
     /// The files the link records POINT AT: every path (<see cref="FlatPath"/>) in LIvi, LIfp and LIbd, resolved as
     /// LabVIEW writes them - a relative path (type 1) against the VI FILE treated as a directory,
     /// so its leading empty component is the VI's own folder; an absolute one (type 0) with the

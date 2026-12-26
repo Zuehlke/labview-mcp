@@ -45,7 +45,7 @@ internal static class BuildContract
     private static readonly string[] Connections = ["required", "recommended", "optional", "dynamic"];
 
     private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis", "messages", "testAgents"];
-    private static readonly string[] TestAgentKeys = ["builder", "tests"];
+    private static readonly string[] TestAgentKeys = ["builder", "tests", "writes"];
     private static readonly string[] MessageKeys = ["name", "data", "sentBy", "when", "handledBy", "effect"];
     private static readonly string[] ViKeys =
         ["path", "owner", "kind", "builder", "purpose", "panePattern", "inputs", "outputs", "calls"];
@@ -122,7 +122,8 @@ internal static class BuildContract
     /// slice; with no VI of its own it was answered `noSuchBuilder` (ATM run 41, both test agents)
     /// and read the whole contract instead.
     /// </summary>
-    internal sealed record TestAgent(string Builder, IReadOnlyList<string> Tests);
+    /// <param name="Writes">The test VIs it writes, by file name (contract key `writes`, optional).</param>
+    internal sealed record TestAgent(string Builder, IReadOnlyList<string> Tests, IReadOnlyList<string> Writes);
 
     /// <summary>
     /// One message - a command, event or request - that one VI of the contract SENDS and another
@@ -241,9 +242,16 @@ internal static class BuildContract
             RejectUnknown(t, TestAgentKeys, where);
             var builder = Str(t, "builder", where);
             if (string.IsNullOrWhiteSpace(builder)) throw new ArgumentException($"{where} has no \"builder\": the test agent's name.");
-            list.Add(new TestAgent(builder.Trim(), VisNamed(t, "tests", where)));
+            var writes = t["writes"] is null ? [] : VisNamed(t, "writes", where);
+            list.Add(new TestAgent(builder.Trim(), VisNamed(t, "tests", where), [.. writes.Select(TestViFile)]));
         }
         return list;
+    }
+
+    private static string TestViFile(string name)
+    {
+        var file = name.Replace('/', '\\').Split('\\')[^1];
+        return file.EndsWith(".vi", StringComparison.OrdinalIgnoreCase) ? file : file + ".vi";
     }
 
     /// <summary>The contract VIs the test agent of this name tests; empty for any other name.</summary>
@@ -539,6 +547,23 @@ internal static class BuildContract
                         $"testAgents '{agent.Builder}' tests '{name}', which " +
                         (Resolve(doc, byQualified, name) is null ? "is not a VI of this contract." : "matches several of its VIs."),
                         "name the VI as a call names it"));
+
+        // ---- test VIs of one file name in two suites: LabVIEW holds one VI per name, so the second is
+        // refused while the first is loaded (ATM run 45: three agents wrote `Test Deposit.vi` and kin)
+        foreach (var twice in doc.TestAgents.SelectMany(t => t.Writes.Distinct(StringComparer.OrdinalIgnoreCase)
+                                     .Select(w => (Name: w, By: $"test agent '{t.Builder}'")))
+                     .Concat(doc.Vis.Where(v => v.Owner is null || v.OwnerCreatedLater)
+                                    .Select(v => (Name: v.FileName, By: $"the contract's {v.Path}")))
+                     .GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                     .Where(g => g.Count() > 1 && g.Any(x => x.By.StartsWith("test agent", StringComparison.Ordinal))))
+            errors.Add(new Finding("error", "testViNameTwice", null, twice.Key,
+                $"'{twice.Key}' is written by {string.Join(" and by ", twice.Select(x => x.By))}. LabVIEW holds one VI of a name.",
+                "put the suite into the name: \"Test Session Deposit.vi\""));
+        if (doc.TestAgents.Count > 1 && doc.TestAgents.Where(t => t.Writes.Count == 0).Select(t => t.Builder).ToList() is { Count: > 0 } unnamed)
+            warnings.Add(new Finding("warning", "testVisNotNamed", null, string.Join(", ", unnamed),
+                $"{doc.TestAgents.Count} test agents write side by side, and {string.Join(", ", unnamed)} does not say which test " +
+                "VIs it writes, so two of one name are not seen here.",
+                "list them as \"writes\", or have each agent put its suite's name into every test VI's name"));
 
         // ---- the pane of every VI this build creates
         foreach (var vi in doc.Vis)

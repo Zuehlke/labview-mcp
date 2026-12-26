@@ -218,6 +218,8 @@ specification, not a suggestion:
   they are real - run the suite then. A subject shown `broken` or `generating` is still in its
   builder's hands: ask again, do not examine it. `noSuchBuilder` means the contract lacks that entry: say so in
   your report and take the subjects from the prompt.
+  `slice.writes` holds the names your test VIs must have; without it follow `slice.testViNames`:
+  other test agents work beside you, and LabVIEW holds one VI of a name.
 - **Read `spec.txt` / `panel.xml` when the prompt names them, never the PDF or the supplied VI.**
 - **Names, types, `conIdx` and `connection` of every terminal come from the contract.** Author the
   AIXML from it verbatim. A named type `@X` is the literal under `types.X`.

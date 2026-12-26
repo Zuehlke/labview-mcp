@@ -39,7 +39,7 @@ public class ViDescriptionToolsTests
         Assert.Equal("badArguments", Kind(ViDescriptionTools.Parse(
             $$"""[{"viPath":{{System.Text.Json.JsonSerializer.Serialize(GetCost)}},"description":"x","text":"y"}]""").Refusal));
         Assert.Equal("notAVi", Kind(ViDescriptionTools.Parse(
-            Entries((OwnerHousekeepingTests.Fixture("Drink Type.ctl"), "x"))).Refusal));
+            Entries((OwnerHousekeepingTests.Fixture("Drink Type.lvclass"), "x"))).Refusal));
         Assert.Equal("viMissing", Kind(ViDescriptionTools.Parse(
             Entries((Path.Combine(Path.GetTempPath(), "nope-" + Guid.NewGuid() + ".vi"), "x"))).Refusal));
         Assert.Equal("badArguments", Kind(ViDescriptionTools.Parse(Entries((GetCost, "a"), (GetCost, "b"))).Refusal));

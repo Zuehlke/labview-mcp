@@ -2420,8 +2420,8 @@ decode`) and extracted before and after (`C:\Temp\LVMCP_BindFld2`):
 1. It refuses if LabVIEW holds the class (`OwnerMemoryGuard`) or a source is no typedef.
 2. It unwraps the control from `NI.LVClass.FlattenedPrivateDataCTL` and extracts it.
 3. The script drops the data space and writes holders, types, `TDCC`, `VICC` and `FPEx`. It
-   refuses a nested field, a styled control, a type mismatch, a library-owned or nested typedef,
-   and an array (`CANNOT BIND (<kind>)`).
+   refuses a nested field, a styled control, a type mismatch, a library-owned typedef,
+   and an array (`CANNOT BIND (<kind>)`). A typedef that HOLDS another one is bound since 2026-12-26 (§11).
 4. It rebuilds the control and wraps it again under the CLASS'S OWN header (`LvClass.Rewrap`:
    the first 29 bytes kept and the length rewritten).
 5. It writes the class text with that property and the history changed, after a backup. It reads
@@ -2682,11 +2682,34 @@ moves the write time of every outside caller it finds (`callersTimeMoved`, conte
 it one session answered 1, 0, 1, 0, 1 for public, protected, public, community, public. A caller outside
 the project's folder is not found; it shows the old scope until LabVIEW restarts.
 
-**Refused, nothing written**: a private dynamic-dispatch method (`dynamicCannotBePrivate`, read from the
-member's own pane), private with callers outside the owner (`hasCallers`), an accessor inside a property
+**Refused, nothing written**: a private or community dynamic-dispatch method (`dynamicCannotBePrivate`,
+`dynamicCannotBeCommunity`, read from the member's own pane), private with callers outside the owner (`hasCallers`), an accessor inside a property
 definition, the private data control, protected in a `.lvlib`. Where LabVIEW holds the class the scope
 goes through VI Server (`scripts/lvai_set_member_scope.xml`, `fileRouteSkipped`); a held `.lvlib` is
 `ownerInMemory`.
+
+**Friends (2026-12-26).** `friends` and `removeFriends` write the owner's friends list in the same call
+(`itemNames` `[]` for the list alone), in the file only: a held owner is `ownerInMemory`. The form is
+`docs/lvlib-lvclass-structure.md` §1a. An entry carries the friend's qualified name, read from the friend's file,
+so a class or VI is added after it joined its library; one listed before gets its new name by being added
+again. Community with no friend answers `friendsMissing`. One LabVIEW 2026 session, a static method:
+
+| state of the list | friend VI | member of the friend library | stranger |
+|---|---|---|---|
+| public | runs | runs | runs |
+| community, no list | broken | broken | broken |
+| the library and the VI | runs | runs | broken |
+| the VI taken out | broken | runs | broken |
+| the last friend taken out | broken | broken | broken |
+| only the library's VI, as `Tests.lvlib:Member.vi` | broken | runs | broken |
+| public again | runs | runs | runs |
+
+**A DYNAMIC-DISPATCH METHOD CANNOT BE COMMUNITY.** LabVIEW breaks the method itself ("Dynamic dispatch VIs cannot be
+in community scope"), friends included. The tool wrote it until that day.
+
+**A caller of a dynamic-dispatch method was not found.** Its link (`DyOM`) carries the path of the CLASS and the
+method's name, never the method's file, so `outsideCallers` was empty and LabVIEW went on serving the old scope.
+`ViFile.LinksMember` reads the two names. A friend's file also counted as the owner's own until then.
 
 **Not measured**: a scope on a member whose folder carries one too; a child class calling a member the
 file route made protected; the `.lvlib` arm in LabVIEW (it writes the property §8b of
@@ -2715,6 +2738,22 @@ private data.
 Composed from the same values and LabVIEW's own private data control, 18 reference classes are LabVIEW's byte for
 byte but for the icon's colour (`NewClassFileTests`, `Fixtures/new-class`). The private data control is composed as
 one cluster and turned into the class's typedef by `pylv-compose-ctl.py --private-data`.
+
+**A TYPEDEF FIELD THAT HOLDS TYPEDEFS OR ARRAYS (2026-12-26).** Until then such a class went to LabVIEW
+(`nestedTypedef`, `fieldType`; `docs/cold-build-atm-pc-oo-45.md`). LabVIEW's own class with `Row.ctl` (an enum
+typedef and an array of strings), `Pair.ctl` (`Row.ctl` twice and a 2D array) and `Rows.ctl` (an array of
+clusters) showed what was missing:
+
+- a history entry lists its types depth first, elements before their container, and lists an IDENTICAL one ONCE:
+  `Row.ctl` in `Pair.ctl` points at the entries it already has;
+- an array's entry is its dimensions, `ffffffff` for each, and the index of its element;
+- an empty array's default is one zero length per dimension;
+- a `.ctl` bound only inside another one is linked with `TypedLinkFlags="2048"`, as on a panel.
+
+The history is LabVIEW's byte for byte but for the time. 3.5 s against about 12 s through LabVIEW. Run in LabVIEW:
+ten accessors executable, a `Pair` written and read back whole, the default 1.5 of a field beside it kept; an item
+added to the innermost `.ctl` arrived through all three levels. An array default WITH elements is still refused, and
+a typedef that IS an array still goes to LabVIEW.
 
 **The accessors** follow the wizard's own: pane 4815, class in 11 and 3, value in 10 (Write) or 2 (Read), errors in
 8 and 0, a case on the error around the Bundle or Unbundle By Name; a static one reentrant, a dynamic one not. All

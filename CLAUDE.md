@@ -53,7 +53,7 @@ MEMBER is stubbed as the member and listed in its class: create the classes
 before the stubs too, with no project open (§9f). So is a member of an EXISTING library, or of a
 class inside one (§9g); a nested library is still skipped.
 Test agents are spawned WITH the builders and named, with the VIs they test, in the contract's
-`testAgents` (else `forBuilder` refuses them): a test VI generated against a stub keeps its link
+`testAgents` (else `forBuilder` refuses them; `writes` names their test VIs, one name once): a test VI generated against a stub keeps its link
 (measured), expectations come from the spec, and the suite runs once its subject is real (§9c).
 `docs/build-contract.md` §9.
 
@@ -490,7 +490,8 @@ documented class-wire strictness. A re-run drops the class entry first and needs
 **ONE CLASS NAME, ONE FILE**: a VI linking a class of one name at two paths ENDS LabVIEW on load (4 of 4,
 2026-12-24); the composer refuses it. Never leave a copy of a class folder beside the original.
 
-**A private class member must be STATIC**, and scope is set with `lvai_set_member_scope` - in the file by
+**A private or COMMUNITY class member must be STATIC** (LabVIEW breaks a dynamic one, 2026-12-26), and scope is set
+with `lvai_set_member_scope` - community together with its `friends`, or nobody outside may call it - in the file by
 default, LabVIEW enforcing `NI.LibItem.Scope`; `NI.ClassItem.MethodScope` alone does nothing
 (`docs/lvclass-creation.md` §10l). Do not read `NI.ClassItem.Flags` to tell dispatch from static - read
 `connection=` from `lvai_vi_terminals`. `lvai_describe_class` tells interface from class parents

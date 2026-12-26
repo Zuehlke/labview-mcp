@@ -52,7 +52,7 @@ internal sealed class ViDescriptionTools
         and the file is written in the RUNNING LabVIEW's version.
         Text outside Windows-1252, or a control character other than TAB/CR/LF, refuses the whole
         batch before LabVIEW (`textNotCp1252`, naming each character). An empty VI description is
-        refused; only .vi files. A VI with unsaved changes is left alone (`viHasUnsavedChanges`).
+        refused. A .ctl takes one too, in the file only. A VI with unsaved changes is left alone (`viHasUnsavedChanges`).
         Verified per VI from the saved file (text read back, `iconUnchanged`); `otherFilesChanged`
         lists other files that changed, usually another agent's. Entries are independent; `results` has one per VI.
         """)]
@@ -83,6 +83,10 @@ internal sealed class ViDescriptionTools
                 return Json.Error("badArguments",
                     $"entriesJson[{withControls.Index}] has \"controls\", which only route \"file\" writes. " +
                     "Leave route out.", new { index = withControls.Index, viPath = withControls.ViPath });
+            if (entries.FirstOrDefault(e => IsCtl(e.ViPath)) is { } ctl)
+                return Json.Error("badArguments",
+                    $"entriesJson[{ctl.Index}] is a .ctl, which only route \"file\" writes. Leave route out.",
+                    new { index = ctl.Index, viPath = ctl.ViPath });
 
             var (active, activeNote, activePath) =
                 await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
@@ -144,6 +148,7 @@ internal sealed class ViDescriptionTools
         }));
 
     internal const string FileRoute = "file";
+    private static bool IsCtl(string path) => path.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase);
     internal const string LabViewRoute = "labview";
 
     /// <summary>
@@ -252,7 +257,7 @@ internal sealed class ViDescriptionTools
                 return Failed(result, "writeFailed", "Stripping compiled code failed; nothing was written.", strip);
 
             // rebuilt in the work folder and copied over the VI only when whole
-            var rebuilt = Path.Combine(work, "rebuilt.vi");
+            var rebuilt = Path.Combine(work, "rebuilt" + Path.GetExtension(entry.ViPath));
             var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
             if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
                 return Failed(result, "writeFailed", "The rebuild failed; the VI is untouched.", rebuild);
@@ -409,9 +414,9 @@ internal sealed class ViDescriptionTools
 
         foreach (var e in entries)
         {
-            if (!e.ViPath.EndsWith(".vi", StringComparison.OrdinalIgnoreCase))
+            if (!e.ViPath.EndsWith(".vi", StringComparison.OrdinalIgnoreCase) && !IsCtl(e.ViPath))
                 return ([], Json.Error("notAVi",
-                    $"entriesJson[{e.Index}] names '{e.ViPath}', which is not a .vi. Only .vi files are " +
+                    $"entriesJson[{e.Index}] names '{e.ViPath}', which is neither a .vi nor a .ctl. Only those are " +
                     "covered by the measured route; a class or library description is set with " +
                     "lvai_set_class_description.", new { index = e.Index, viPath = e.ViPath }));
             if (!File.Exists(e.ViPath))

@@ -52,6 +52,7 @@ internal static class ClassGeneology
 
     private const byte TypeDefCode = 0xF1;
     private const byte ClusterCode = 0x50;
+    private const byte ArrayCode = 0x40;
 
     private static int U16(byte[] b, int at) => BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(at, 2));
     private static int U32(byte[] b, int at) => checked((int)BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(at, 4)));
@@ -136,7 +137,9 @@ internal static class ClassGeneology
     /// The type list a NEW class's first entry with fields carries: as <see cref="EntryTypes"/>, but
     /// a field may be a cluster or a typedef of one. Its members stand BEFORE it in the list and it
     /// names them by index (Wide.lvclass of 2026-12-24: `Entry.ctl` = {Id, Balance} gave Id, Balance,
-    /// then the TypeDef). An array, a refnum and an object are refused.
+    /// then the TypeDef). An ARRAY names its element the same way, and a descriptor the list holds
+    /// already is named again, not repeated: `Row.ctl` twice in `Pair.ctl` shares Name, Kind and Tags
+    /// (Ref.lvclass of 2026-12-26). A refnum and an object are refused.
     /// </summary>
     public static (List<byte[]> Types, int Fields) NestedEntryTypes(byte[] ctl, string classFile)
     {
@@ -154,8 +157,15 @@ internal static class ClassGeneology
             if (copy[at + 3] == ClusterCode)
                 for (int i = 0, n = U16(copy, at + 4); i < n; i++)
                     BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(at + 6 + 2 * i, 2), (ushort)Emit(types[U16(copy, at + 6 + 2 * i)]));
+            else if (copy[at + 3] == ArrayCode)
+            {
+                var element = at + 6 + 4 * U16(copy, at + 4);
+                BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(element, 2), (ushort)Emit(types[U16(copy, element)]));
+            }
             else if (!IsScalar(copy[at + 3]) && copy[at + 3] != TimestampCode)
                 throw new Refused("fieldType", $"a field is of type 0x{copy[at + 3]:X2}, which is not written in the file");
+            var known = entry.FindIndex(e => e.AsSpan().SequenceEqual(copy));
+            if (known >= 0) return known;
             entry.Add(copy);
             return entry.Count - 1;
         }

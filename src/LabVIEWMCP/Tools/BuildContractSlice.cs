@@ -131,6 +131,16 @@ internal static class BuildContractSlice
         if (subjects.Count > 0)
         {
             json["tests"] = tested;
+            var agents = doc.TestAgents.ToLookup(t => string.Equals(t.Builder, builder, StringComparison.OrdinalIgnoreCase));
+            var writes = agents[true].SelectMany(t => t.Writes).ToList();
+            if (writes.Count > 0) json["writes"] = new JsonArray([.. writes.Select(w => (JsonNode)w!)]);
+            if (agents[false].Any())
+                json["testViNames"] = writes.Count > 0
+                    ? "Write the test VIs under exactly the names in `writes`: other test agents work beside you, " +
+                      "and LabVIEW holds one VI of a name."
+                    : $"Other test agents ({string.Join(", ", agents[false].Select(t => t.Builder).Distinct())}) work beside " +
+                      "you, and LabVIEW holds one VI of a name: put your suite's name into every test VI's name " +
+                      "(\"Test Session Deposit.vi\", not \"Test Deposit.vi\").";
             // WHAT THE TESTED VIs CALL, purpose only: a protected or private method cannot be called by a test,
             // but its rule decides the expected value (2026-12-25: the test agent asked for it)
             var use = new JsonArray();
