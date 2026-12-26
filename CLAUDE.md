@@ -303,7 +303,7 @@ press, signal, wait, read with `expect`, and stop in one call and checks the exp
 A `press` on a TOP-LEVEL LATCHED boolean is a key press - key focus, then a space bar posted to
 the panel window (`pressedByKey`) - so the VI is never changed and no test copy is built; a
 disabled button does not react, and a latch inside a cluster is driven by signalling the whole
-cluster. A read name may be
+cluster. The X of the panel is the step `closeBox` - never a `WM_CLOSE`, which skips `Panel Close?`. A read name may be
 `Cluster.Element` or `Control@Disabled` / `@Blinking` / `@Visible` / `@Key Focus`. It works over
 ActiveX in LabVIEW's main instance. `lvai_describe_vi` `booleanActions` names which booleans
 latch. `docs/running-vi.md`.

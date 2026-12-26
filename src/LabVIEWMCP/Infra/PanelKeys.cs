@@ -25,6 +25,8 @@ namespace LabVIEWMcp.Infra;
 internal static class PanelKeys
 {
     private const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101;
+    private const uint WM_SYSCOMMAND = 0x0112;
+    private const nint SC_CLOSE = 0xF060;
     private const byte VK_SPACE = 0x20;
     private const int SW_RESTORE = 9;
 
@@ -53,6 +55,18 @@ internal static class PanelKeys
         }
         return windows.Count;
     }
+
+    /// <summary>
+    /// Click the CLOSE BOX of a panel window: what the X sends is WM_SYSCOMMAND with SC_CLOSE, which
+    /// raises the VI's `Panel Close?` event. WM_CLOSE closes the panel PAST that event, whatever
+    /// `Discard?` says - three ATM drives were judged wrong by it (docs/running-vi.md "The close box").
+    /// </summary>
+    internal static bool ClickCloseBox(nint window) =>
+        OperatingSystem.IsWindows() && PostMessage(window, WM_SYSCOMMAND, SC_CLOSE, 0);
+
+    /// <summary>Whether a window is there, and whether a modal dialog has taken its input.</summary>
+    internal static (bool Open, bool Enabled) WindowState(nint window) =>
+        !OperatingSystem.IsWindows() ? (false, false) : (IsWindowVisible(window), IsWindowEnabled(window));
 
     /// <summary>
     /// Bring the VI's panel window to the front BEFORE anything is given the key focus - call it
@@ -185,6 +199,7 @@ internal static class PanelKeys
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint window, StringBuilder text, int max);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint window);
     [DllImport("user32.dll")] private static extern bool PostMessage(nint window, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();

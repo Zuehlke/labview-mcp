@@ -123,7 +123,8 @@ An agent of an installed plugin has the exe with its `scripts` and `docs` folder
 - **A shape first**: Read `aixml-skeletons/README.md` in the `scripts` folder (`lvai_aixml_reference` with no
   arguments prints its full path), one small index of whole VIs that were generated and run, then the ONE file
   that fits: a CSV file read and written, a record found by its key or changed, a class method, a string case, an
-  error case, a trimmed key and a Formula Node.
+  error case, a trimmed key and a Formula Node, one event frame for several controls, a refnum on a pane, a
+  Caraya test VI.
 - **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
   for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
 - **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the

@@ -1260,6 +1260,15 @@ trailing spaces as part of the string**. Three distinct forms occur:
 | `&lt;<RegRef>.<Field>&gt;\3A User Event` | **dynamic** user event from a registration refnum |
 | `Panel Close?` | filter event — no control, no payload reference; with an `Event Filter Node` (`Discard?`). Composed by our composer; NI's converter (removed 2026-12-21) refused the frame (`One or more event cases have no events defined`, 2026-11-20). Skeleton: `scripts/aixml-skeletons/panel-close-event.xml` |
 
+**SEVERAL EVENTS IN ONE FRAME are separated by `; ` inside the one pair of outer spaces**:
+` &quot;Left&quot;\3A Value Change; &quot;Right&quot;\3A Value Change `. Put the terminal of EVERY control the
+selector names into that frame: a latched button that is not read there stays pressed. Skeleton:
+`scripts/aixml-skeletons/two-controls-one-frame.xml`.
+
+**An event registration refnum on a subVI's pane** is typed by what was registered:
+`ref{EventReg}{ref{UserEvent}{<data type>.<event name>}.user event}` - the user event's own type, then `.user event`.
+Skeleton: `scripts/aixml-skeletons/user-event-cleanup.xml`.
+
 The dynamic form is the one that is easy to miss: the angle brackets are XML-escaped, the
 name inside is `<registration terminal>.<cluster field>`, and the trailing text is literally
 `User Event`. Such frames only exist where a `Register For Events` node feeds the structure.

@@ -912,7 +912,7 @@ internal sealed class BulkTools
             {
                 look = look with
                 {
-                    Replacements = [.. look.Replacements.Where(r => !boundByComposer.Any(b => b.IsConstant == r.IsConstant && b.Label == r.Label))],
+                    Replacements = ControlLook.LeftAfterBinding(look.Replacements, boundByComposer),
                 };
                 steps.Add(new JsonObject
                 {

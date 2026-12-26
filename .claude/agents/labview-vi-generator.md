@@ -107,7 +107,8 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   so follow it with an expectation of what it should cause. Measured 2026-11-27 on a GUI with
   latched `Heat` and `Stop`: 9 of 9 expectations in one call, each press counted once, the
   file's hash unchanged, also with the project open. There is no `latchedAsSwitch` any more. A
-  latched button INSIDE a cluster is driven by signalling the whole cluster.
+  latched button INSIDE a cluster is driven by signalling the whole cluster. A `Panel Close?` frame is
+  tested with the step `{"closeBox":{}}` - never post `WM_CLOSE`, which closes the panel past the event.
   `docs/running-vi.md`.
 - **`Format Into String` `%g` prints 50 as `50.000000`**; `%d`, `%.0f` and `%#g` print `50`
   (measured by running, LabVIEW 2026, 2026-11-05). Use `%d`/`%.0f` for whole numbers.
@@ -1181,7 +1182,8 @@ An agent of an installed plugin has the exe with its `scripts` and `docs` folder
 - **A shape first**: Read `aixml-skeletons/README.md` in the `scripts` folder (`lvai_aixml_reference` with no
   arguments prints its full path), one small index of whole VIs that were generated and run, then the ONE file
   that fits: a CSV file read and written, a record found by its key or changed, a class method, a string case, an
-  error case, a trimmed key and a Formula Node.
+  error case, a trimmed key and a Formula Node, one event frame for several controls, a refnum on a pane, a
+  Caraya test VI.
 - **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
   for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
 - **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the

@@ -21,7 +21,7 @@ namespace LabVIEWMcp.Tools;
 /// </summary>
 internal static class RunningViSteps
 {
-    internal static readonly string[] Kinds = ["start", "set", "press", "signal", "wait", "read", "stop"];
+    internal static readonly string[] Kinds = ["start", "set", "press", "signal", "closeBox", "wait", "read", "stop"];
 
     /// <summary>A stop step with no stop control: how long it waits before the abort.</summary>
     internal const int BareStopWaitMs = 500;
@@ -85,6 +85,8 @@ internal static class RunningViSteps
                 "press" => new Step(i + 1, kind, Controls: Required(Names(body, where), where, "\"Start\" or [\"Start\"]")),
                 "signal" => new Step(i + 1, kind, SignalsJson: body is JsonArray ? body.ToJsonString()
                     : throw new ArgumentException($"{where}: signal takes an array of {{\"control\":..,\"value\":..}}.")),
+                "closeBox" => body is null or JsonObject { Count: 0 } ? new Step(i + 1, kind)
+                    : throw new ArgumentException($"{where}: closeBox takes nothing: write {{\"closeBox\":{{}}}}."),
                 "wait" => new Step(i + 1, kind, WaitMs: Wait(body, where)),
                 "read" => ReadStep(i + 1, body, expect, where),
                 _ => StopStep(i + 1, body, where),

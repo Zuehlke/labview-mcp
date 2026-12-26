@@ -103,7 +103,15 @@ internal static class ControlLook
 
     /// <summary>One control to replace: its label, the .ctl, and what asked for it.</summary>
     internal sealed record Replacement(string Label, string Ctl, string Origin, bool IsIndicator,
-                                       bool IsConstant = false, bool ArrayElement = false);
+                                       bool IsConstant = false, bool ArrayElement = false)
+    {
+        /// <summary>
+        /// Another ctl= constant of the document carries this label. The COMPOSER binds each constant on
+        /// its own element, so for it that is nothing; the Replace helper finds a constant by its label
+        /// and cannot tell them apart, so one left to it is reported, not replaced.
+        /// </summary>
+        public bool SharedLabel { get; init; }
+    }
 
     /// <summary>The helper that replaces a diagram CONSTANT by its label (ctl= on a Constant).</summary>
     internal const string ConstantHelperFileName = "lvbd_replace_constant.xml";
@@ -230,7 +238,16 @@ internal static class ControlLook
         // A CONSTANT IS FOUND BY ITS LABEL, and the helper replaces ONE per label: two ctl=
         // constants sharing a label left the other one bare, in silence - 2 of 3 `Mode` constants
         // of a generated test kept their coercion dots (measured 2026-11-30). Refused by name.
-        if (refusal is null && replacements.Where(r => r.IsConstant).GroupBy(r => r.Label, StringComparer.Ordinal)
+        // ONLY LabVIEW'S REPLACE NEEDS THAT: the composer binds each constant on its own element, and a
+        // state machine names one message typedef in every frame - ATM run 44 (2026-12-25) had five
+        // VIs refused at once. With the composer binding, sharers are marked and go through.
+        if (keepTypedefCtl)
+        {
+            var shared = replacements.Where(r => r.IsConstant).GroupBy(r => r.Label, StringComparer.Ordinal)
+                .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+            replacements = [.. replacements.Select(r => r.IsConstant && shared.Contains(r.Label) ? r with { SharedLabel = true } : r)];
+        }
+        else if (refusal is null && replacements.Where(r => r.IsConstant).GroupBy(r => r.Label, StringComparer.Ordinal)
                 .FirstOrDefault(g => g.Count() > 1) is { } twice)
             refusal = $"{twice.Count()} constants with ctl= share the label '{twice.Key}': a constant is found by " +
                       "its label and only one of them would be bound. Give each a _name of its own " +
@@ -256,6 +273,24 @@ internal static class ControlLook
                   .Select(r => r[TypedefBoundPrefix.Length..].Split('|', 3))
                   .Where(p => p.Length == 3 && p[1].Length > 0)
                   .Select(p => (p[0] == "constant", p[1], p[2]))];
+
+    /// <summary>
+    /// What is left for LabVIEW's Replace once the composer's report names what it bound. ONE replacement
+    /// leaves per report line, by kind, label and .ctl: two constants may share a label, and one bound
+    /// must not hide the other that was not.
+    /// </summary>
+    internal static List<Replacement> LeftAfterBinding(IReadOnlyList<Replacement> replacements,
+                                                       IReadOnlyList<(bool IsConstant, string Label, string Ctl)> bound)
+    {
+        List<Replacement> left = [.. replacements];
+        foreach (var (isConstant, label, ctl) in bound)
+        {
+            var i = left.FindIndex(r => r.IsConstant == isConstant && r.Label == label
+                                        && string.Equals(r.Ctl, ctl, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0) left.RemoveAt(i);
+        }
+        return left;
+    }
 
     /// <summary>A .ctl named absolutely or relative to the LabVIEW folder (or its vi.lib), or null.</summary>
     internal static string? ResolveCtl(string ctl, string? labviewRoot)
@@ -499,6 +534,18 @@ internal static class ControlLook
                              $"`typedefNotBound constant|{r.Label}|...` says why it did not. The constant is a " +
                              "plain copy of the type, and a wire to a typedef terminal shows a coercion dot.",
             })]);
+        }
+        // SEVERAL ctl= CONSTANTS OF ONE LABEL that the composer left: the helper would replace whichever
+        // it finds, perhaps one already bound - said by name, and the step fails
+        var ambiguous = replacements.Where(r => r is { IsConstant: true, SharedLabel: true }).ToList();
+        if (ambiguous.Count > 0)
+        {
+            step["constantsSharingALabel"] = new JsonArray([.. ambiguous.Select(r => (JsonNode)new JsonObject
+                { ["constant"] = r.Label, ["ctl"] = r.Ctl })]);
+            return Fail(step, $"{ambiguous.Count} constant(s) with ctl= were not bound by the composer (its report line " +
+                              "`typedefNotBound constant|<label>|...` says why) and share their label with another: " +
+                              "LabVIEW's Replace finds a constant by its label only, so nothing was replaced. Give each " +
+                              $"a _name of its own ('{ambiguous[0].Label}', '{ambiguous[0].Label} 2', ...).");
         }
         if (replacements.Count == 0)
         {

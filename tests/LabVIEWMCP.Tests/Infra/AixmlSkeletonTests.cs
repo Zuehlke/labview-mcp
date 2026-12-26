@@ -20,6 +20,7 @@ public sealed class AixmlSkeletonTests
         "find-by-key", "control-group-disable", "string-command-queue",
         "record-update", "path-beside-vi", "log-append", "error-case",
         "graph-plot-names", "panel-close-event", "event-timeout", "clean-key-and-round",
+        "two-controls-one-frame", "user-event-cleanup", "caraya-test",
     ];
 
     public static TheoryData<string> AddedSkeletons => new(Added);
@@ -144,6 +145,30 @@ public sealed class AixmlSkeletonTests
         var net = ev.Attribute("timeoutin")!.Value;
         var expanded = XDocument.Parse(AixmlShorthand.Expand(Text("event-timeout")).Xml).Root!;
         Assert.Contains(expanded.Elements("Control"), c => c.Attribute("outputs")!.Value == "value:" + net);
+    }
+
+    /// <summary>
+    /// ATM run 44 (2026-12-25): the main builder searched the repository for a frame with two events. Both
+    /// controls' terminals sit in the frame - a latch that is not read there stays pressed.
+    /// </summary>
+    [Fact]
+    public void One_frame_handles_two_controls_and_reads_both_terminals()
+    {
+        var frame = XDocument.Parse(Text("two-controls-one-frame")).Root!.Descendants("CaseFrame")
+            .Single(f => f.Attribute("selector")!.Value.Contains(';'));
+        Assert.Equal(@" ""Add 1""\3A Value Change; ""Add 10""\3A Value Change ", frame.Attribute("selector")!.Value);
+        Assert.Equal(["Add 1", "Add 10"], frame.Elements("Control").Select(c => c.Attribute("_name")!.Value));
+    }
+
+    /// <summary>The test skeleton calls its subject statically - a skeleton that ships beside it.</summary>
+    [Fact]
+    public void The_Caraya_skeleton_calls_a_shipped_skeleton_statically()
+    {
+        var calls = XDocument.Parse(Text("caraya-test")).Root!.Descendants("Call").Select(c => c.Attribute("target")!.Value).ToList();
+        Assert.Equal(2, calls.Count(c => c == "error-case.vi"));
+        Assert.Contains(@"Caraya.lvlib\3ATest.lvclass\3ADefine Test.vi", calls);
+        Assert.Equal(2, calls.Count(c => c.EndsWith("Assert Equal Value_Variant.vi", StringComparison.Ordinal)));
+        Assert.True(File.Exists(Path.Combine(Folder, "error-case.xml")));
     }
 
     public static TheoryData<string> ClassMethodSkeletons => new(["class-method-state-step", "class-method-set-fields"]);

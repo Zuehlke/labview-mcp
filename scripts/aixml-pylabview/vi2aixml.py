@@ -1073,23 +1073,20 @@ def set_typedef_ctls(root, main, vi_file, heaps=()):
     """`ctl=` on every exported Control, Indicator and labelled Constant that is a typedef
     instance in the file, so export -> edit -> lvai_generate_vi binds it again (controlLook)
     instead of composing an unbound copy (request of 2026-11-28, point 9: "drops typedef
-    bindings on panes"). A Constant only with a label no other Constant carries - it is found by
-    its label - and only where the .ctl exists."""
+    bindings on panes"), and only where the .ctl exists. Constants SHARING a label are named too
+    since 2026-12-25: the composer binds each on its own element. Until then they were left out,
+    because LabVIEW's Replace finds a constant by its label, and an edit de-linked them in silence."""
     links = typedef_links_by_uid(main, vi_file)
     if not links:
         return
     for elem, arr in array_element_owners(*heaps).items():
         if elem in links:
             links.setdefault(arr, links[elem])
-    import collections
-    labels = collections.Counter(e.get("_name") for e in root.iter("Constant") if e.get("_name"))
     for el in root.iter():
         if el.tag not in ("Control", "Indicator", "Constant") or el.get("ctl"):
             continue
         path = links.get(el.get("uid") or "")
         if not path or not el.get("_name") or not os.path.isfile(path):
-            continue
-        if el.tag == "Constant" and labels[el.get("_name")] != 1:
             continue
         el.set("ctl", path.replace("\\", "\\5C"))
 

@@ -18,6 +18,7 @@ per call:
 | `set` | `valuesJson` with `SetControlValue`: NO Value Change event fires |
 | `press` | each boolean in `controls` written TRUE with Value (Signaling): its Value Change event fires. A LATCHED boolean is pressed by key instead (`pressedByKey`, below) |
 | `signal` | `signalsJson`, `[{"control":..,"value":..}]`, each written with Value (Signaling) in order, `signalGapMs` between |
+| `closeBox` | clicks the X of the running VI's panel; `panelStayedOpen` says what the VI made of it (last section) |
 | `stop` | presses `stopControl` if given, waits up to `waitMs` for the VI to end, then ABORTS it if it still runs (`abort: false` leaves it), and closes its panel |
 | `steps` | a whole scenario in ONE call - see the next section |
 
@@ -355,10 +356,17 @@ it before the run would edit the user's VI in memory and leave it modified" - an
 same call by the same rules as a `read` step's `expect` here, plus arrays element by element and
 clusters as objects. `ok` turns false and `firstFailure` names the path. `docs/wiring-check.md` §2.
 
-## The close box: post `SC_CLOSE`, never `WM_CLOSE` (measured 2026-12-25)
+## The close box: `closeBox`, never a `WM_CLOSE` of your own (measured 2026-12-25)
 
-The tool has no action for the close box. To test a `Panel Close?` frame from outside, post what a click on the X sends:
-`WM_SYSCOMMAND` (0x112) with `SC_CLOSE` (0xF060) to the panel window. `WM_CLOSE` (0x10) closes the panel whatever the VI's
+`action: closeBox`, or the step `{"closeBox":{}}`, sends the running VI's panel what a click on the X sends:
+`WM_SYSCOMMAND` (0x112) with `SC_CLOSE` (0xF060), then waits `signalGapMs`. The window's handle comes from VI Server, so a
+second panel of the same VI, open through its project, is not hit. Measured the same day: `panel-close-event` answered
+`panelStayedOpen: true` and had ended by itself; `two-controls-one-frame`, which has no `Panel Close?` frame, answered
+`false` and was no longer running. An idle VI is refused, since no event structure would see it. A modal dialog over the
+panel is `modalDialog: true` and no further call is made into LabVIEW (not met in a run, so that branch is untested).
+
+Until that day the tool had no such action and this section only said which message to post, and runs 40, 42 and 44 of the
+ATM build still sent the wrong one first. `WM_CLOSE` (0x10) closes the panel whatever the VI's
 `Discard?` says: the window was gone 14 to 27 ms after it in four VIs whose filter node discards the event, while the same
 VI (`Discard?` TRUE, loop goes on) kept its window with `SC_CLOSE`. It showed up as an ATM that seemed to lose its goodbye
 text (`docs/cold-build-atm-pc-oo-42.md`); the diagram was right.

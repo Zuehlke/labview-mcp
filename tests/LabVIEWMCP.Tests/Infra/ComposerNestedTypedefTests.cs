@@ -52,6 +52,29 @@ public sealed class ComposerNestedTypedefTests : IDisposable
         <Indicator _name="Const Out" type="{type}" ctl="{ctl}" uid="4203" uid_parent="root" value="" inputs="value:4202.value"/>
         """;
 
+    /// <summary>
+    /// Three constants of ONE label, as a state machine writes them (ATM run 44, 2026-12-25): each is bound
+    /// on its own element, and the export names the typedef of each - until that day it named none of them,
+    /// so an edit de-linked them in silence.
+    /// </summary>
+    [Fact]
+    public async Task Constants_sharing_a_label_are_each_bound_and_each_read_back()
+    {
+        var body = string.Concat(Enumerable.Range(0, 3).Select(i => $"""
+            <Constant _name="Mode" type="{Mode}" ctl="{Ctl("Mode.ctl")}" uid="{4200 + i}" uid_parent="root" value="{i}" outputs="value:{4200 + i}.value"/>
+            <Indicator _name="Out {i}" type="{Mode}" ctl="{Ctl("Mode.ctl")}" uid="{4210 + i}" uid_parent="root" value="0" inputs="value:{4200 + i}.value"/>
+            """));
+        if (await ComposeAsync(body) is not { } result) return;
+        Assert.True(result.Written, result.Message);
+        Assert.Equal(3, result.Report.Count(r => r.StartsWith("typedefBound constant|Mode|", StringComparison.Ordinal)));
+
+        var back = Path.Combine(_dir, "back.xml");
+        Assert.True((await AixmlComposer.ReadAsync(AixmlComposer.Locate(out _)!, Path.Combine(_dir, "Probe.vi"), back, 120, default)).Written);
+        var constants = XElement.Load(back).Elements("Constant").ToList();
+        Assert.Equal(["0", "1", "2"], constants.Select(c => (string?)c.Attribute("value")).Order());
+        Assert.All(constants, c => Assert.EndsWith("Mode.ctl", (string?)c.Attribute("ctl"), StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(Job, "Job.ctl", "[1,abc,7]")]
     [InlineData("array{" + Mode + "}", "Mode.ctl", "[1,2]")]

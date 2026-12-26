@@ -392,7 +392,8 @@ indicator and constant, all bound) and `Use Jobs.vi` (a queue-refnum typedef on 
   only when the diagram was measured, and a library member regenerated that way came back blank with
   no word about it. No NEW icon is drawn there. An icon that could not be read is `iconNotKept`.
 - **The bindings.** The reader writes `ctl="<.ctl>"` on every exported Control, Indicator and
-  uniquely labelled Constant that is a typedef instance in the file: a TDCC link's
+  labelled Constant that is a typedef instance in the file (constants SHARING a label too since 2026-12-25; until
+  then those were left out and an edit de-linked them in silence): a TDCC link's
   `LinkOffsetList` names the uids of the objects bound to it (0x78 = 120, the uid the export
   writes), its `LinkSavePathRef` the file, relative to the VI. Export, edit, generate: all three
   instances were TDCC-linked to `Config.ctl` again, and a second export wrote the same `ctl=`.

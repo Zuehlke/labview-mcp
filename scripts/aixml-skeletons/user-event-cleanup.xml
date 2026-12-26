@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="user-event-cleanup.vi" description="Skeleton. A subVI that takes a user event, its registration and a queue on its PANE and cleans them up after both loops have ended, also when an error came in. Shows how the three refnum types are written. Copy the shapes, not the file.">
+  <Control _name="Message Queue" conIdx="0" connection="recommended" description="The queue to release." type="ref{Queue}{cluster{string.Command,string.Text}.Message}" uid="4202" value=""/>
+  <Control _name="Finished" conIdx="5" connection="recommended" description="The user event to destroy." type="ref{UserEvent}{bool.Finished}" uid="4203" value=""/>
+  <Control _name="Registration" conIdx="7" connection="recommended" description="The registration of the event loop." type="ref{EventReg}{ref{UserEvent}{bool.Finished}.user event}" uid="4204" value=""/>
+  <Control _name="error in" conIdx="11" connection="required" description="Error from earlier code; the cleanup runs all the same." type="cluster{bool.status,int32.code,string.source}" uid="4201" value="[false,0,]"/>
+  <FreeLabel comment="Cleanup runs in spite of an error" uid="4290"/>
+  <Node _name="Unregister For Events" inputs="event registration refnum:4204.value,error in:" uid="4210"/>
+  <Node _name="Destroy User Event" inputs="user event:4203.value,error in:4210.error out" uid="4211"/>
+  <Node _name="Release Queue" inputs="queue:4202.value,error in (no error):4211.error out" uid="4212"/>
+  <Node _name="Merge Errors" inputs="error in:4201.value,error in:4212.error out" uid="4213"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="error in, or the first error of the cleanup." inputs="value:4213.error out" type="cluster{bool.status,int32.code,string.source}" uid="4299" value="[false,0,]"/>
+</VI>
