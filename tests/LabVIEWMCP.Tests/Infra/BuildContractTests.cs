@@ -465,4 +465,18 @@ public class BuildContractTests
     [Fact]
     public void TheErrorClusterIsStillRecognisedWithAnySpacing() =>
         Assert.Equal(BuildContract.Normalise(Err), BuildContract.Normalise("cluster{ bool.status , int32.code, string.source }"));
+
+    /// <summary>`string[]` passed until 2026-12-26 and failed at the typedefs (ATM run 47); one finding for each mistake.</summary>
+    [Fact]
+    public void ATypeTheComposerCannotReadIsRefusedOnce()
+    {
+        var leaf = Leaf("Read.vi").Replace("array{string}", "@Menu") + "," + Leaf("Find.vi").Replace("array{string}", "@Menu");
+        var result = Plan(leaf, "\"types\": {\"Menu\": \"cluster{string[].Left Menu}\"},");
+        var finding = Assert.Single(result.Errors, e => e.Rule == "unreadableType");
+        Assert.Contains("array{string}", finding.Fix);
+        Assert.Contains("Menu", finding.Message);
+
+        Assert.Contains(Plan(Leaf("Read.vi").Replace("array{string}", "dbl")).Errors, e => e.Rule == "unreadableType" && e.Terminal == "Accounts");
+        Assert.DoesNotContain(Plan(Leaf("Read.vi")).Errors, e => e.Rule == "unreadableType");
+    }
 }

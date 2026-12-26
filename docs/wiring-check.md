@@ -100,7 +100,7 @@ false on any failure, and `firstFailure` names the first one by its path
 | a JSON number | the value is a number, equal within 1e-9 relative |
 | `true` / `false` | the value is that boolean; `1` is not `true` |
 | a string | as a `lvai_running_vi` expectation: equality (numbers as numbers, other text case-insensitive), or a `>=` `<=` `>` `<` `!=` `~` prefix |
-| an array | the same length, element by element |
+| an array | the same length, element by element. Against a CLUSTER: its elements in their order, the form an input takes (`[["12345","John"]]`), with `null` for one not judged; such a list failed as not equal until 2026-12-26 |
 | an object | a cluster: every element it names matches; elements it does not name are not judged |
 | `null` | not judged |
 

@@ -399,6 +399,7 @@ internal sealed class ExecStateTools
                                                              CancellationToken ct)
     {
         ComReading read;
+        var readAt = DateTime.UtcNow;
         var written = ViVerdicts.WrittenOf(viPath);
         try { read = await ReadOverComAsync(viPath, timeoutSeconds, ct); }
         catch (LabViewCom.ComException e)
@@ -406,7 +407,17 @@ internal sealed class ExecStateTools
             return Json.Error(e.Kind, e.Message, new { viPath, via = "ActiveX" });
         }
         if (!read.Reading.CouldNotOpen) ViVerdicts.Read(viPath, read.Reading.Broken, written);
-        return ComAnswer(viPath, read);
+        var answer = ComAnswer(viPath, read);
+        // a caller of a VI that is half written: said here, so nobody searches its diagram (ATM run 47)
+        if (read.Reading.Broken && CalleesAtWork.Unsettled(viPath, readAt) is { Count: > 0 } atWork
+            && JsonNode.Parse(answer) is JsonObject o)
+        {
+            o["calleesBeingWritten"] = new JsonArray([.. atWork.Select(p => (JsonNode)p)]);
+            o["note"] = "Another call is writing " + string.Join(", ", atWork.Select(Path.GetFileName)) +
+                        ", which this VI calls: read again when that is done, before you change anything. " + o["note"];
+            return Json.Document(o);
+        }
+        return answer;
     }
 
     /// <summary>The tool's answer for one ActiveX reading, with how it was read.</summary>

@@ -45,7 +45,8 @@ internal sealed class RunningViTools
         service). MUTATING: the VI's side effects happen. One action per call - or a whole
         scenario with `steps` (prefer it: each call is a model turn):
         start - set valuesJson's controls, open the front panel (it keeps the VI in memory), run
-        WITHOUT waiting, return. A broken VI is not run; one already running is left as it is.
+        WITHOUT waiting, return. A broken VI is not run; one already running is left as it is; one that
+        ended within 300 ms answers `endedAlready` and can still be read.
         read - the execution state and values (an enum as its item name); `controls` names them, one per line, else every
         control and indicator of the panel (read from the file).
         set - valuesJson's controls with SetControlValue: NO Value Change event fires.
@@ -142,8 +143,10 @@ internal sealed class RunningViTools
         var inputs = await TypedInputsAsync(vi, valuesJson, timeoutSeconds, ct);
         var start = await LabViewCom.StartAsync(vi, inputs, openPanel, timeoutSeconds, ct);
         var running = start.StateAfter is 2 or 3;
-        return Answer(vi, "start", start.StateAfter, running && start.SetProblems.Count == 0, new JsonObject
+        var ended = EndedAtOnce(start);
+        return Answer(vi, "start", start.StateAfter, (running || ended) && start.SetProblems.Count == 0, new JsonObject
         {
+            [EndedAlready] = ended ? true : null,
             ["alreadyRunning"] = start.AlreadyRunning,
             ["panelOpen"] = start.PanelOpen,
             ["setProblems"] = Strings(start.SetProblems),
@@ -151,10 +154,19 @@ internal sealed class RunningViTools
                 : start.SetProblems.Count > 0 ? "An input did not take, so the VI was not started."
                 : start.AlreadyRunning ? "The VI was already running; it was left as it is and its inputs were not set."
                 : running ? "Running. Drive it with read, set, press or signal; end it with stop."
-                : "The VI was run and is no longer running - it ended within 300 ms (a VI that runs to its end " +
-                  "is lvai_run_vi_and_read_values' job).",
+                : "THE VI RAN AND HAS ALREADY ENDED, within 300 ms: read answers what it ended with, and nothing can " +
+                  "be pressed any more. If it should have kept running, its loop stopped at once.",
         });
     }
+
+    internal const string EndedAlready = "endedAlready";
+
+    /// <summary>
+    /// The VI was run and was idle again at the look after 300 ms: started, not failed. Until 2026-12-26 that
+    /// was `ok: false`, and a scenario of start and read stopped at its first step.
+    /// </summary>
+    internal static bool EndedAtOnce(LabViewCom.StartResult start) =>
+        !start.AlreadyRunning && start.SetProblems.Count == 0 && start.StateBefore == 1 && start.StateAfter == 1;
 
     private static async Task<string> ReadAsync(string vi, string? controls, int timeoutSeconds, CancellationToken ct)
     {
@@ -563,6 +575,13 @@ internal sealed class RunningViTools
             var result = await Run(step);
             state = result["execState"]?.GetValue<int>() ?? state;
             var ok = result["ok"]?.GetValue<bool>() ?? false;
+            if (ok && result[EndedAlready] is not null && RunningViSteps.NeedsItRunning(steps.Skip(i + 1)) is { } driven)
+            {
+                ok = false;
+                result["ok"] = false;
+                result["note"] = $"The VI ran and had already ended within 300 ms, so step {driven.Index} ({driven.Kind}) " +
+                                 "has nothing to drive: its loop stopped at once, or it is no VI that keeps running.";
+            }
             if (step.Kind == "read" && step.Expect is { Count: > 0 } expect)
             {
                 var values = result["values"] as JsonObject;
@@ -711,7 +730,7 @@ internal sealed class RunningViTools
         var slim = new JsonObject { ["step"] = step.Index, ["action"] = step.Kind, ["ok"] = ok };
         // what a scenario reads back; the per-action note only when the step failed
         foreach (var key in new[] { "execState", "values", "problems", "setProblems", "signalled", "failed",
-                                    "errorCode", "aborted", "pressedStop", "pressedByKey", "panelInFront", "panelStayedOpen", "modalDialog",
+                                    EndedAlready, "errorCode", "aborted", "pressedStop", "pressedByKey", "panelInFront", "panelStayedOpen", "modalDialog",
                                     "errorKind", "error" })
             if (full[key] is { } v) slim[key] = v.DeepClone();
         if (!ok && full["note"] is { } note) slim["note"] = note.DeepClone();

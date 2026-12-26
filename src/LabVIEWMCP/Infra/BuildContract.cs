@@ -111,6 +111,9 @@ internal static class BuildContract
         public IReadOnlyList<Message> Messages { get; init; } = [];
         public IReadOnlyList<TestAgent> TestAgents { get; init; } = [];
 
+        /// <summary>The named types, as the contract wrote them.</summary>
+        public IReadOnlyDictionary<string, string> Types { get; init; } = new Dictionary<string, string>();
+
         /// <summary>Every name `forBuilder` answers: the VIs' builders, then the test agents.</summary>
         public string[] BuilderNames => [.. Vis.Select(v => v.Builder).OfType<string>()
             .Concat(TestAgents.Select(t => t.Builder)).Distinct(StringComparer.OrdinalIgnoreCase)];
@@ -226,6 +229,7 @@ internal static class BuildContract
         {
             Messages = ParseMessages(top),
             TestAgents = ParseTestAgents(top),
+            Types = types,
         };
     }
 
@@ -564,6 +568,8 @@ internal static class BuildContract
                 $"{doc.TestAgents.Count} test agents write side by side, and {string.Join(", ", unnamed)} does not say which test " +
                 "VIs it writes, so two of one name are not seen here.",
                 "list them as \"writes\", or have each agent put its suite's name into every test VI's name"));
+
+        CheckTypes(doc, errors);
 
         // ---- the pane of every VI this build creates
         foreach (var vi in doc.Vis)
@@ -988,6 +994,25 @@ internal static class BuildContract
         foreach (var t in vi.Terminals.Where(t => t.Connection is { } c && !Connections.Contains(c)))
             errors.Add(new Finding("error", "badConnection", vi.Path, t.Name,
                 $"connection \"{t.Connection}\" is not one of {string.Join(", ", Connections)}."));
+    }
+
+    /// <summary>
+    /// A type literal the composer cannot read: in the named types, then in the terminals. One finding per
+    /// mistake - a bad named type comes back expanded in every terminal that uses it. An existing VI's pane is
+    /// asked for its shape only: the reader may name a type this check does not know.
+    /// </summary>
+    private static void CheckTypes(Document doc, List<Finding> errors)
+    {
+        var said = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (name, type) in doc.Types)
+            if (TypeLiteral.Check(type) is { } bad && said.Add(bad.Message))
+                errors.Add(new Finding("error", "unreadableType", null, null, $"types \"{name}\": {bad.Message}.",
+                    bad.Fix is null ? null : $"write {bad.Fix}"));
+        foreach (var vi in doc.Vis)
+            foreach (var t in vi.Terminals.Where(t => t.Type.Length > 0))
+                if (TypeLiteral.Check(t.Type, knownWords: vi.Kind == KindNew) is { } bad && said.Add(bad.Message))
+                    errors.Add(new Finding("error", "unreadableType", vi.Path, t.Name, $"{bad.Message}.",
+                        bad.Fix is null ? null : $"write {bad.Fix}"));
     }
 
     private static void CheckNewVi(Vi vi, int? pattern, List<Finding> errors, List<Finding> warnings)

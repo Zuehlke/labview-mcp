@@ -102,6 +102,7 @@ Over the whole contract:
 | `installationNamesake` (a palette VI of the same name) | warning |
 | `sharedOutputDirectory` | warning |
 | `duplicateTerminalName` (one label on two terminals; the message says whether they are an input and an output, or two inputs or outputs - until 2026-12-13 it always spoke of an input and an output), `noType`, `badConnection` | error |
+| `unreadableType` (a type literal the composer cannot read - `string[]` for `array{string}`, `dbl` for `double` - in `types` or a terminal, one finding for each mistake with the literal to write; an existing VI's pane is asked for its shape only. Since 2026-12-26: `plan` had passed `string[]`, and the typedefs and stubs failed on it, ATM run 47) | error |
 | `testedVi` (a `testAgents` entry naming no contract VI, or several) | error |
 | `testViNameTwice` (one test VI name in the `writes` of two test agents, or also a loose VI of the contract) | error |
 | `testVisNotNamed` (several test agents, one without `writes`) | warning |
@@ -709,6 +710,18 @@ of part of the length. Every write of a `.vi`, `.vit`, `.vim`, `.ctl` or `.ctt` 
 goes to `<name>.<id>.part~` beside the target and is renamed over it (`ViSwap`). A target held open for longer than 2 s, a
 read-only one or a link is written in place as before. The composer also reads an unreadable callee again, up to
 six times, for as long as its bytes change; one that stays broken is refused at once.
+
+**A caller read while its callee is being written** (ATM run 47, 2026-12-26). The write itself is whole, but the callee may
+be BROKEN between two versions of it, and the caller's `execState` then is 0 with `ROOT CAUSE: Dependency is broken`. Four
+agents searched a sound diagram for 25 to 90 s; a later step's re-read had replaced the facts, so one note blamed the layout.
+Now a generate that reads broken looks whether another call is generating a VI it reaches, or wrote one since the read
+(`CalleesAtWork`), and reads again when that is done, 25 s at most (`waitedForCalleesMs`). What stays broken only through a
+callee says so: `calleesBeingWritten`, or `onlyCalleesBroken` - change nothing, call again when the callee runs.
+`lvai_exec_state` names `calleesBeingWritten` too and does not wait. A write time AHEAD of the clock is no sign of work:
+the server dates a file rewritten within 15 s ahead on purpose (`docs/labview-state.md` section 6), and the first version
+of this wait took 10 to 18 s for it with nobody writing. Measured with two processes, callee started 0 to 1.2 s before its
+caller: the caller came back executable in 5 of 5, without having to wait; the wait itself is held by unit tests only
+(`CalleesAtWorkTests`).
 
 ### 9f. A class member, and a class-object terminal, as a stub (measured 2026-12-08)
 

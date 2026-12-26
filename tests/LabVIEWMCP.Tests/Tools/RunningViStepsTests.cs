@@ -139,4 +139,13 @@ public sealed class RunningViStepsTests
         Assert.Null(RunningViSteps.ReplaceClusterElement("[0,1]", 2, "x"));
         Assert.Null(RunningViSteps.ReplaceClusterElement("not a cluster", 0, "x"));
     }
+
+    /// <summary>A VI that ran to its end within 300 ms was "not started" until 2026-12-26, and the reads were skipped.</summary>
+    [Theory]
+    [InlineData("""[{"start":{}},{"read":["x"]},{"stop":null}]""", null)]
+    [InlineData("""[{"start":{}},{"wait":100},{"press":"OK"}]""", "press")]
+    [InlineData("""[{"start":{}},{"read":["x"]},{"start":{}},{"press":"OK"}]""", null)]
+    [InlineData("""[{"start":{}},{"closeBox":null}]""", "closeBox")]
+    public void Only_a_step_that_drives_the_VI_needs_it_running(string json, string? kind) =>
+        Assert.Equal(kind, RunningViSteps.NeedsItRunning(RunningViSteps.Parse(json).Skip(1))?.Kind);
 }

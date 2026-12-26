@@ -95,6 +95,10 @@ internal static class RunningViSteps
         return steps;
     }
 
+    /// <summary>The first step that does something to a RUNNING VI; read, wait and stop work on one that ended.</summary>
+    internal static Step? NeedsItRunning(IEnumerable<Step> steps) =>
+        steps.TakeWhile(s => s.Kind != "start").FirstOrDefault(s => s.Kind is "press" or "signal" or "set" or "closeBox");
+
     private static Step ReadStep(int index, JsonNode? body, IReadOnlyDictionary<string, string>? expect, string where)
     {
         var names = body is null ? [] : Names(body, where);

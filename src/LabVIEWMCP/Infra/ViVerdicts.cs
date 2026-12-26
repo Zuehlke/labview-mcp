@@ -23,6 +23,12 @@ internal static class ViVerdicts
 
     private const string Name = "vi-verdicts";
 
+    /// <summary>
+    /// The entries of the call that is running: a batch marks all its VIs until its end, and the read of one
+    /// of them must not wait for a sibling of its own call.
+    /// </summary>
+    private static readonly AsyncLocal<HashSet<string>?> Mine = new();
+
     /// <summary>A generation takes seconds to a few minutes; an entry older than this was left behind.</summary>
     private static readonly TimeSpan LongestWork = TimeSpan.FromMinutes(15);
 
@@ -37,6 +43,7 @@ internal static class ViVerdicts
             .Where(p => !IsScratch(p))
             .Select(p => new Work(Guid.NewGuid().ToString("N"), p, Environment.ProcessId, now)).ToList();
         if (work.Count == 0) return new Ended([]);
+        Mine.Value = [.. Mine.Value ?? [], .. work.Select(w => w.Id)];
         Change(k => k with { Work = [.. k.Work, .. work] });
         return new Ended(work);
     }
@@ -62,6 +69,11 @@ internal static class ViVerdicts
         if (known.Work.Any(w => Same(w.Path, path) && Alive(w))) return "generating";
         return known.Broken.Any(b => Same(b.Path, path) && b.Written == WrittenOf(path)) ? "broken" : null;
     }
+
+    /// <summary>Another call is generating this VI now.</summary>
+    internal static bool GeneratedByOthers(string viPath) =>
+        Normal(viPath) is { } path
+        && Now().Work.Any(w => Same(w.Path, path) && Mine.Value?.Contains(w.Id) != true && Alive(w));
 
     internal static DateTime? WrittenOf(string path)
     {

@@ -780,6 +780,12 @@ internal sealed class AixmlTools
     {
         internal static readonly Executability NotRead = new(null, null, null, null, null);
 
+        /// <summary>The broken files the Error List blames and nothing else, or null (<see cref="CalleesAtWork"/>).</summary>
+        internal IReadOnlyList<string>? OnlyCalleesBroken => Broken ? CalleesAtWork.OnlyDependencies(Errors) : null;
+        /// <summary>Callees another call was still writing when the wait for them ended.</summary>
+        internal IReadOnlyList<string> CalleesStillWritten { get; init; } = [];
+        internal long WaitedForCalleesMs { get; init; }
+
         internal bool Broken => ExecState == 0;
         internal bool Unopenable => OpenError is not null;
 
@@ -795,6 +801,13 @@ internal sealed class AixmlTools
             ("errors", Errors?.DeepClone()),
             ("errorsNotReadBecause", ErrorsNotRead is null ? null : JsonValue.Create(ErrorsNotRead)),
             ("executableNote", ExecNote is null ? null : JsonValue.Create(ExecNote)),
+            .. OnlyCalleesBroken is { Count: > 0 } blamed
+                ? new (string, JsonNode?)[] { ("onlyCalleesBroken", new JsonArray([.. blamed.Select(b => (JsonNode)b)])) } : [],
+            .. CalleesStillWritten.Count > 0
+                ? new (string, JsonNode?)[] { ("calleesBeingWritten",
+                    new JsonArray([.. CalleesStillWritten.Select(b => (JsonNode)b)])) } : [],
+            .. WaitedForCalleesMs >= 500
+                ? new (string, JsonNode?)[] { ("waitedForCalleesMs", JsonValue.Create(WaitedForCalleesMs)) } : [],
             ("warning", Broken
                 ? JsonValue.Create("The VI was WRITTEN but is BROKEN (execState 0). The composer " +
                     "does not type-check wiring; `errors` holds the lines LabVIEW's Error List " +
@@ -809,8 +822,20 @@ internal sealed class AixmlTools
         ];
     }
 
+    /// <summary>
+    /// The state of a VI as it will be used: while it reads as broken and another call is writing one of its
+    /// callees, it is read again when that is done.
+    /// </summary>
     internal static async Task<Executability> ReadExecutabilityAsync(string viPath, int timeoutSeconds,
                                                                      CancellationToken ct)
+    {
+        var (read, atWork, waited) = await CalleesAtWork.ReadSettledAsync(
+            viPath, () => ReadExecutabilityOnceAsync(viPath, timeoutSeconds, ct), r => r.Broken || r.Unopenable, ct);
+        return read with { CalleesStillWritten = atWork, WaitedForCalleesMs = waited };
+    }
+
+    private static async Task<Executability> ReadExecutabilityOnceAsync(string viPath, int timeoutSeconds,
+                                                                        CancellationToken ct)
     {
         // OVER ActiveX, NOT NI's SERVICE - the whole point of this backend is not to need it. The
         // COM route refuses to START LabVIEW (one started that way quits when the call ends and

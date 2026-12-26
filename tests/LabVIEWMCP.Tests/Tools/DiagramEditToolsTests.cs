@@ -288,4 +288,65 @@ public sealed class DiagramEditToolsTests : IDisposable
         Assert.Equal("badArguments", JsonNode.Parse(await tools.InsertNodeAsync(vi, "1", call: "C.vi", node: "Add"))!["errorKind"]!.GetValue<string>());
         Assert.Equal("badArguments", JsonNode.Parse(await tools.DeleteNodeAsync(Path.ChangeExtension(vi, ".ctl"), nodeUid: "1"))!["errorKind"]!.GetValue<string>());
     }
+
+    // ---- lvai_set_control_fonts (2026-12-26)
+
+    [Fact]
+    public async Task Control_fonts_are_what_LabVIEW_writes()
+    {
+        var bundle = PyLabview.Locate();
+        if (bundle is null) return;
+        var script = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Python", "test_control_fonts.py");
+        var run = await PyLabview.RunAsync(bundle, script, [RepoTree.Root], 120, CancellationToken.None);
+        Assert.True(run.ExitCode == 0, run.StdErr + run.StdOut);
+    }
+
+    [Fact]
+    public async Task A_control_font_is_listed_planned_written_and_verified_in_the_pinned_version()
+    {
+        if (!Ready()) return;
+        var vi = Copy("Num.vi");
+        var version = SaveVersions.Of(vi);
+        var before = File.ReadAllBytes(vi);
+        var tools = new DiagramEditTools();
+        var list = JsonNode.Parse(await tools.SetControlFontsAsync(vi))!;
+        var name = list["controls"]!.AsArray().First(c => c!["text"] is not null)!["control"]!.GetValue<string>();
+        var fonts = new JsonArray(new JsonObject { ["control"] = name, ["size"] = 24, ["bold"] = true, ["align"] = "center" }).ToJsonString();
+        var plan = JsonNode.Parse(await tools.SetControlFontsAsync(vi, fonts, dryRun: true))!;
+        Assert.Equal(24, plan["fonts"]![0]!["after"]!["size"]!.GetValue<int>());
+        Assert.Equal(before, File.ReadAllBytes(vi));
+
+        var answer = JsonNode.Parse(await tools.SetControlFontsAsync(vi, fonts))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.True(answer["verified"]!.GetValue<bool>());
+        Assert.True(answer["fonts"]![0]!["grewBy"]!.GetValue<int>() > 0);
+        Assert.Equal(version, SaveVersions.Of(vi));
+        Assert.False(BulkTools.ContainsCompiledCode(vi));
+        var after = JsonNode.Parse(await tools.SetControlFontsAsync(vi))!["controls"]!.AsArray()
+            .Single(c => c!["control"]!.GetValue<string>() == name)!["text"]!;
+        Assert.Equal((24, true, "center"), (after["size"]!.GetValue<int>(), after["bold"]!.GetValue<bool>(), after["align"]!.GetValue<string>()));
+
+        var written = File.ReadAllBytes(vi);
+        var refused = JsonNode.Parse(await tools.SetControlFontsAsync(vi, """[{"control":"No Such","size":9}]"""))!;
+        Assert.Equal("controlNotFound", refused["errorKind"]!.GetValue<string>());
+        Assert.Contains(name, refused["error"]!.GetValue<string>());
+        Assert.Equal(written, File.ReadAllBytes(vi));
+    }
+
+    [Theory]
+    [InlineData("""[{"control":"A","size":14,"bold":true}]""", null)]
+    [InlineData("""[{"control":"A","part":"label","color":"#FF0000"}]""", null)]
+    [InlineData("""[{"control":"A"}]""", "sets nothing")]
+    [InlineData("""[{"size":14}]""", "control")]
+    [InlineData("""[{"control":"A","size":"14"}]""", "whole number")]
+    [InlineData("""[{"control":"A","size":0}]""", "whole number")]
+    [InlineData("""[{"control":"A","fontSize":14}]""", "the keys are")]
+    [InlineData("""[{"control":"A","align":"middle"}]""", "center")]
+    [InlineData("""[{"control":"A","color":"red"}]""", "RRGGBB")]
+    [InlineData("nonsense", "JSON array")]
+    public void Fonts_are_checked_key_by_key(string json, string? says)
+    {
+        DiagramEditTools.ParseFonts(json, out var problem);
+        if (says is null) Assert.Null(problem); else Assert.Contains(says, problem);
+    }
 }

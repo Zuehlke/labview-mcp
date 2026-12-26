@@ -289,6 +289,11 @@ Where the result is not (a sine, a division by 3), give the case `"tolerance": 1
 its float arrays (1D or 2D) are compared element by element with the sizes checked too. Never build
 such a test by hand.
 
+**An array of clusters that may be EMPTY is never handed to `Assert Equal Value_Variant` as it is**: with zero elements
+Caraya calls it different as soon as one side is of a typedef and the other is not, and so for an empty array inside a
+filled one. Compare on the typed wires with `<Node _name="Equal?" aggregate="true" .../>` and assert that boolean against
+TRUE; do not flatten both sides to text.
+
 **A string with a comma inside an ARRAY element**: give the value as a JSON array,
 `"Rows":["Source,Event","Tank 0,High"]` - the tool escapes it. In a literal string write the comma
 as `\2C`; `lvai_run_vi_and_read_values` prints such an element the same way in `literal`. A tolerance on a case with no float expectation is refused. `lvai_generate_class_test`

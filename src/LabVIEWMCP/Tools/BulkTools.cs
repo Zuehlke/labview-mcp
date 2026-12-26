@@ -285,6 +285,8 @@ internal sealed class BulkTools
         var read = await AixmlTools.ReadExecutabilityAsync(viPath, timeoutSeconds, ct);
         var facts = read.Facts(asked: true).ToList();
         foreach (var (key, value) in facts) convert[key] = value?.DeepClone();
+        // the convert step said `executable` when it ran: without this it reads as if it had known better
+        convert["stateFrom"] = "finalState";
         var final = new JsonObject { ["step"] = "finalState", ["ok"] = !read.Broken && !read.Unopenable };
         foreach (var (key, value) in facts.Where(f => f.Item1 != "ok" && f.Item2 is not null)) final[key] = value?.DeepClone();
         final["elapsedMs"] = watch.ElapsedMilliseconds;
@@ -294,7 +296,8 @@ internal sealed class BulkTools
         {
             o["ok"] = false;
             o["failedAtStep"] = "finalState";
-            o["note"] = "THE VI WAS EXECUTABLE AS COMPOSED and is not any more: a later step that wrote the file " +
+            o["note"] = CalleeNote(convert) is { } callee ? callee + " " + note
+                        : "THE VI WAS EXECUTABLE AS COMPOSED and is not any more: a later step that wrote the file " +
                         "(pane, panel, diagram or icon - read `steps`) broke it. " +
                         (read.Unopenable ? UnopenableNote(read.OpenError) : BrokenNote(convert)) +
                         " cleanUpDiagram: false and cleanUpPanel: false leave the VI as composed. " + note;
@@ -1194,18 +1197,37 @@ internal sealed class BulkTools
         });
 
     /// <summary>The answer's note for a VI the composer wrote and LabVIEW reports broken.</summary>
-    private static string BrokenNote(JsonObject? convert) =>
+    internal static string BrokenNote(JsonObject? convert) => CalleeNote(convert) ??
         "THE VI WAS WRITTEN by the pylabview composer and LabVIEW reports it NOT " +
         "executable" + (convert?["errors"] is JsonArray { Count: > 0 } lines
             ? $" - its Error List says: {lines[0]?["error"]}" +
               (lines.Count > 1 ? $" (and {lines.Count - 1} more)" : "")
             : "") +
         ". The composer does not type-check wiring: " +
-        (convert?["errors"] is JsonArray
+        (convert?["errors"] is JsonArray { Count: 0 }
+            ? "The Error List was EMPTY, which names no fault: ask lvai_exec_state in a moment, before you change anything."
+            : convert?["errors"] is JsonArray
             ? "`errors` in the convert step holds the Error List's lines with their " +
               "explanation - fix those."
             : "the Error List's lines were NOT read (`errorsNotReadBecause` in the " +
               "convert step) - ask lvai_exec_state for them.");
+
+    /// <summary>
+    /// The note for a VI that is broken only through what it calls, or null. It said "the composer does not
+    /// type-check wiring - fix those" (or blamed a later step), and agents searched a sound diagram (ATM run 47).
+    /// </summary>
+    internal static string? CalleeNote(JsonObject? convert)
+    {
+        static string? Names(JsonNode? node) => node is JsonArray { Count: > 0 } a
+            ? string.Join(", ", a.Select(n => Path.GetFileName(n!.GetValue<string>()))) : null;
+        const string Again = " Change nothing in this VI. When lvai_exec_state says that callee runs, make this same call " +
+                             "again: the steps after the state read, the layout among them, may still be open.";
+        if (Names(convert?["calleesBeingWritten"]) is { } atWork)
+            return $"THE VI WAS WRITTEN and reads as broken while ANOTHER CALL IS WRITING {atWork}, which it calls." + Again;
+        return Names(convert?["onlyCalleesBroken"]) is { } broken
+            ? $"THE VI WAS WRITTEN and its own diagram has no error: LabVIEW blames only {broken}, which it calls and which is broken." + Again
+            : null;
+    }
 
     /// <summary>The answer's note for a VI the composer wrote and LabVIEW could not open.</summary>
     private static string UnopenableNote(string? openError) =>

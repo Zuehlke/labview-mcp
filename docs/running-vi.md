@@ -13,7 +13,7 @@ per call:
 
 | action | what it does |
 |---|---|
-| `start` | sets `valuesJson`'s controls, opens the front panel, runs WITHOUT waiting, returns. The open panel keeps the VI in memory after the call lets go of it. A broken VI is not run; one already running is left as it is. |
+| `start` | sets `valuesJson`'s controls, opens the front panel, runs WITHOUT waiting, returns. The open panel keeps the VI in memory after the call lets go of it. A broken VI is not run; one already running is left as it is. One that ran and ENDED within the 300 ms before the first look answers `endedAlready` and is a success, so a scenario can read it; until 2026-12-26 that was a failed step and the reads were skipped (ATM run 47). It fails only where a later step has to drive the VI (`press`, `signal`, `set`, `closeBox`), which the note names |
 | `read` | the execution state and the values; `controls` names them one per line, else every control and indicator of the panel (read from the file by pylabview's reader - ActiveX cannot list them) |
 | `set` | `valuesJson` with `SetControlValue`: NO Value Change event fires |
 | `press` | each boolean in `controls` written TRUE with Value (Signaling): its Value Change event fires. A LATCHED boolean is pressed by key instead (`pressedByKey`, below) |

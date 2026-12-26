@@ -20,7 +20,8 @@ namespace LabVIEWMcp.Tools;
 ///   - true / false: the value must be that boolean - 1 is not true;
 ///   - a string: <see cref="RunningViSteps.Meets"/> on the value's text - equality (numbers as
 ///     numbers, other text case-insensitive), or `&gt;=` `&lt;=` `&gt;` `&lt;` `!=` `~`;
-///   - an array: the same length, element by element;
+///   - an array: the same length, element by element; against a cluster, its elements in their order - the
+///     form an input takes ([["12345","John"]]), refused as "not equal" until 2026-12-26;
 ///   - an object: a cluster; every named element must match, unnamed ones are not judged;
 ///   - null: not judged.
 /// A top-level name that is not a label may be `Cluster.Element`.
@@ -89,6 +90,15 @@ internal static class RunExpectations
     {
         switch (wanted)
         {
+            case JsonArray items when actual is JsonObject whole:
+                if (whole.Count != items.Count)
+                {
+                    failures.Add(new Failure(path, Text(wanted), $"{Text(actual)} ({whole.Count} elements, not {items.Count})"));
+                    return;
+                }
+                foreach (var ((field, element), item) in whole.Zip(items))
+                    if (item is not null) Compare(item, element, $"{path}.{field}", failures);
+                return;
             case JsonArray items:
                 if (actual is not JsonArray got || got.Count != items.Count)
                 {
@@ -187,6 +197,6 @@ internal static class RunExpectations
 
     internal const string Note =
         "expectJson was checked by the server: a number within 1e-9 relative, a boolean exactly, a string as a " +
-        "running_vi expectation (>=, <=, >, <, != and ~ prefixes), arrays element by element, a cluster object " +
-        "by the elements it names. ok is false when any expectation fails; firstFailure names it.";
+        "running_vi expectation (>=, <=, >, <, != and ~ prefixes), arrays element by element, a cluster " +
+        "by the elements an object names, or all of them in order as a list. ok is false when any expectation fails; firstFailure names it.";
 }

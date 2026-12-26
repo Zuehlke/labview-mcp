@@ -430,6 +430,9 @@ constant is converted with `{LV.Constant}` `Replace` (`lvai_swap_subvis constant
 real artefact, and verify a fix by reproducing the original failure, not by the test written with
 it.
 
+**Caraya calls two EMPTY arrays different when one is of a typedef and the other is not**: compare with `Equal?`
+(`aggregate="true"`) and assert the boolean (`docs/labview-unit-testing.md`, measured 2026-12-26).
+
 **A Caraya failure names the case and nothing else** (`"FAIL"`); LUnit reports Expected/Actual.
 The runner's `error out` 7002 means a failed suite. Write and run suites with
 `lvai_generate_caraya_test_runner` and `lvai_run_caraya_tests`.
@@ -581,6 +584,7 @@ and listed callers saved). Callers of a changed typedef keep the old type on dis
 | a terminal's SLOT in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"move"}` - in place; callers that wire a moved terminal break and are named (`docs/connector-pane-repair.md`) |
 | delete ONE node of EXISTING code (a loose call, a DQMH `#CodeNeeded` leftover), or put ONE subVI or primitive into an existing wire (an error chain) | `lvai_delete_node` (`bypass` keeps the chain closed) / `lvai_insert_node` - in the FILE, every other uid, place and wire kept, the pin kept, verified from the rebuilt file and by `execState` (`docs/in-place-edits.md` §14, §15) |
 | LABELS ON WIRES ("Boiler Data") - FEW AND SHORT, only where the spec or the user asks or the data cannot be told from the wire's ends (the user's rule, 2026-12-22) | `lvai_set_wire_labels` - in the FILE, all labels of a VI in one call, LAST: an AIXML regeneration loses them, a file-route layout keeps them; without `labelsJson` it lists the wires (`docs/diagram-comments.md`, "Wire labels") |
+| a control's FONT - size, bold, italic, name, colour, alignment of its text, label or caption | `lvai_set_control_fonts` - in the FILE, all controls of a VI in one call, LAST (an AIXML regeneration carries no fonts); the control grows with its text as in LabVIEW; without `fontsJson` it lists the fonts (`docs/control-fonts.md`) |
 | lay out an EXISTING VI or a whole project with LabVIEW taking no part (pinned save version kept, no LabVIEW needed, 82 VIs in 9 s) | `lvai_layout_diagram(s)` - the FILE route is the default; a VI LabVIEW holds goes to LabVIEW's route (`fileRouteSkipped`), `route: "file"` refuses it instead (`viInMemory`); `verify` is the load check in a RUNNING LabVIEW (`loadCheck`). A tool that scripted into the loaded VI lays it out on `route: "labview"` (`docs/diagram-layout.md` 8l) |
 | handle one MORE event in an existing Event Structure - a front-panel one (`"Send": Value Change`, `<This VI>: Panel Close?`, 2026-12-16) or a user event already registered | `lvai_add_event_frame` - in place through VI Server, nothing regenerated, `docs/labview-vit-templates.md` §5 |
 | coercion dots on subVI calls | `lvai_coercion_dots` reads the dots LabVIEW SAVED from the FILE by default (the composer writes them as LabVIEW does) and names each one's repair; LabVIEW's sweep where a callee changed since the save or the VI has unsaved changes (`fileRouteSkipped`), `docs/typedef-constants.md` §4a |
@@ -806,6 +810,7 @@ document; `experiments/` does not ship.
 | Diagram comments; labels on wires; rendering | `docs/diagram-comments.md` | `lvai_set_wire_labels`, `lvai_render_diagrams` |
 | Keep a supplied front panel | `docs/keep-supplied-front-panel.md` | `lvai_graft_diagram`, `lvai_bind_control_references` |
 | Custom controls; control palettes (Fuse/NXG, Silver, any folder of `.ctl`) | `docs/custom-controls.md` | `controlStyle`, AIXML `ctl=`, `lvai_replace_controls` |
+| A control's font | `docs/control-fonts.md` | `lvai_set_control_fonts` |
 | Control references | `docs/control-reference-binding.md` | — |
 | Event structures, user events, `.vit` templates | `docs/labview-vit-templates.md`, `scripts/aixml-skeletons/user-event-two-loops.md` | `lvai_generate_vi_with_events`, `lvai_wire_dynamic_events`, `lvai_set_event_data_fields` |
 | Malleable VIs | `docs/malleable-vis.md` | `lvai_make_malleable` |

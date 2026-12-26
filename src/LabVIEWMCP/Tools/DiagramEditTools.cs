@@ -1,6 +1,7 @@
 // ============================================================================================
 // DiagramEditTools.cs - lvai_delete_node, lvai_insert_node (and, since 2026-12-22, the wire labels of
-// lvai_set_wire_labels on the same route): edits of an EXISTING VI's
+// lvai_set_wire_labels, since 2026-12-26 the control fonts of lvai_set_control_fonts, on the same
+// route): edits of an EXISTING VI's
 // block diagram written into the FILE with no LabVIEW - one node removed (its error chain closed
 // on request), one subVI or primitive put into a wire - every other object, uid, position and
 // wire kept. Before these, an edit of a diagram was a full regeneration (an AIXML edit) or a
@@ -252,6 +253,85 @@ internal sealed class DiagramEditTools
             labels.Add(new JsonObject { ["from"] = from, ["text"] = text });
         }
         return labels;
+    }
+
+    // ================================================================== lvai_set_control_fonts
+
+    internal const string ControlFontsScript = "pylv-set-control-fonts.py";
+
+    [McpServerTool(Name = "lvai_set_control_fonts", Destructive = true, OpenWorld = true,
+                   Title = "Set the font of front-panel controls of an existing VI")]
+    [Description("""
+        Edit: sets FONT SIZE, bold, italic, underline, strikeout, font name, text colour and
+        alignment of front-panel controls and indicators, in the FILE with no LabVIEW: nothing is
+        regenerated, the pinned save version is kept.
+        WITHOUT `fontsJson` it only reads: `controls`, each with the font of its `text`, `label`
+        and `caption`.
+        `fontsJson` is a JSON array of {"control":"Message","part":"text","size":20,"bold":true,
+        "align":"center"}; keys: size, bold, italic, underline, strikeout, name, color "#RRGGBB",
+        align left|center|right. `part` is "text" (default: the value, item or button text),
+        "label" or "caption". `control` is a label or `Cluster.Element`; an array's text is its
+        element's. A key left out stays as it is. ALL controls of a VI in ONE call; an unknown
+        label writes nothing (`controlNotFound`, with the panel's labels).
+        A text taller than its box makes the control grow downwards as in LabVIEW (`grewBy`, px);
+        neighbours are not moved. `dryRun` answers the plan. RUN IT LAST: an AIXML regeneration
+        carries no fonts. Verified from the REBUILT file (`verified`), then `execState`;
+        `backupPath` holds the file as it was. Refused for a VI LabVIEW holds in memory
+        (`viInMemory`). docs/control-fonts.md.
+        """)]
+    public async Task<string> SetControlFontsAsync(
+        [Description("Absolute path to the .vi - it is saved in place")] string viPath,
+        [Description("JSON array of {\"control\",\"part\",\"size\",\"bold\",\"align\",...}; omit to list the panel's fonts")]
+        string? fontsJson = null,
+        [Description("Answer the plan and write nothing (default false)")] bool dryRun = false,
+        [Description("Read executability over ActiveX after the write (default true)")] bool verify = true,
+        [Description("Local budget in seconds, per step")] int timeoutSeconds = 120,
+        CancellationToken ct = default) =>
+        await Rpc.GuardAsync(async () =>
+        {
+            if (Target(viPath) is { } bad) return bad;
+            var fonts = ParseFonts(fontsJson, out var problem);
+            if (problem is not null) return Json.Error("badArguments", problem);
+            var spec = new JsonObject();
+            if (fonts is not null) spec["fonts"] = fonts;
+            return await EditAsync(Path.GetFullPath(viPath), ControlFontsScript, spec, [], dryRun || fonts is null,
+                                   verify, timeoutSeconds, ct);
+        });
+
+    /// <summary>`fontsJson` checked key by key; null for an empty argument (list the fonts).</summary>
+    internal static JsonArray? ParseFonts(string? json, out string? problem)
+    {
+        problem = null;
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        const string shape = "`fontsJson` is a JSON array, e.g. [{\"control\":\"Message\",\"size\":20,\"bold\":true}].";
+        JsonNode? parsed;
+        try { parsed = JsonNode.Parse(json); }
+        catch (JsonException x) { problem = shape + " " + x.Message; return null; }
+        if (parsed is not JsonArray { Count: > 0 } rows) { problem = shape; return null; }
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (rows[i] is not JsonObject row) { problem = $"fontsJson[{i}] is no object. " + shape; return null; }
+            foreach (var (key, value) in row)
+            {
+                var kind = value?.GetValueKind();
+                var text = kind is JsonValueKind.String ? value!.GetValue<string>() : null;
+                var wanted = key switch
+                {
+                    "control" or "name" => string.IsNullOrWhiteSpace(text) ? "a text" : null,
+                    "part" => text is "text" or "label" or "caption" ? null : "\"text\", \"label\" or \"caption\"",
+                    "align" => text is "left" or "center" or "right" ? null : "\"left\", \"center\" or \"right\"",
+                    "color" => text is not null && System.Text.RegularExpressions.Regex.IsMatch(text, "^#[0-9A-Fa-f]{6}$") ? null : "\"#RRGGBB\"",
+                    "size" => kind is JsonValueKind.Number && value!.AsValue().TryGetValue<int>(out var size) && size is >= 4 and <= 200
+                        ? null : "a whole number from 4 to 200",
+                    "bold" or "italic" or "underline" or "strikeout" => kind is JsonValueKind.True or JsonValueKind.False ? null : "true or false",
+                    _ => "no key of this tool; the keys are control, part, size, bold, italic, underline, strikeout, name, color, align",
+                };
+                if (wanted is not null) { problem = $"fontsJson[{i}] \"{key}\": {wanted}. " + shape; return null; }
+            }
+            if (row["control"] is null) { problem = $"fontsJson[{i}] names no `control`. " + shape; return null; }
+            if (row.All(p => p.Key is "control" or "part")) { problem = $"fontsJson[{i}] sets nothing. " + shape; return null; }
+        }
+        return (JsonArray)rows.DeepClone();
     }
 
     // ================================================================== the shared file route
