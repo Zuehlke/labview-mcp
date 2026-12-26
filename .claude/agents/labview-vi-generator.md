@@ -406,8 +406,8 @@ specification, not a suggestion:
   executable, so generate against it at once - but it answers its outputs' DEFAULTS. Gate on
   `executable` then; a run whose values depend on a stubbed callee proves nothing, so name the
   stubbed callees in your report and leave that run to the orchestrator instead of debugging it.
-- **A contract terminal with `ctl` is a TYPEDEF instance**: write that full path as `ctl=` on
-  your Control/Indicator (`\5C` for backslashes) - `mode=verify` holds the binding to it.
+- **A contract terminal with `ctl` is a TYPEDEF instance**: copy that full path as `ctl=` onto
+  your Control/Indicator as the slice prints it (its backslashes are `\5C` already) - `mode=verify` holds the binding to it.
 - **Call an owned VI by the qualified name the contract gives** (`Account Manager.lvlib:Deposit.vi`),
   never by its bare file name - as its slice's `callAs` says: a VI whose library is created after
   the build (`ownerCreatedLater`) is loose until then and is called by its bare name.

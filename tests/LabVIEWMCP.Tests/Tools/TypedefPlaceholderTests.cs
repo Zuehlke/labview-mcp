@@ -30,6 +30,26 @@ public sealed class TypedefPlaceholderTests
         Assert.Equal(["0", "2", "", ""], controls.Select(c => (string?)c.Attribute("value")));
     }
 
+    /// <summary>
+    /// ATM run 46: an element called `Card In?` read as an unknown type, so its field was a string
+    /// placeholder and the bind went to LabVIEW. A type is unfit where a TYPE stands, never by a label.
+    /// </summary>
+    [Theory]
+    [InlineData("cluster{bool.Card In?}", true)]
+    [InlineData("cluster{string.variant,double.ref{x,cluster{int32.a}.tag}", true)]
+    [InlineData("cluster{double.x,variant.v}", false)]
+    [InlineData("variant", false)]
+    [InlineData("cluster{double.x,?0x70.y}", false)]
+    [InlineData("cluster{array1D{ref{Queue}{string}}.q}", false)]
+    [InlineData("array1D{double}", false)]
+    public void A_label_does_not_make_a_type_unfit(string type, bool fits)
+    {
+        var placed = ClassTools.WithTypedefPlaceholders(
+            LvClass.ParseFields("typedef.Mode", allowTypedefMarkers: true), [new("Mode", @"C:\t\Mode.ctl")],
+            new Dictionary<string, (string, string)> { [@"C:\t\Mode.ctl"] = (type, "") });
+        Assert.Equal(fits ? type : "string", Assert.Single(placed).Type);
+    }
+
     [Fact]
     public async Task The_types_are_read_from_the_ctl_files()
     {

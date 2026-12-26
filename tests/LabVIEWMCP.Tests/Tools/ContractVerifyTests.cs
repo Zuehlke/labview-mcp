@@ -317,6 +317,46 @@ public sealed class ContractVerifyTests : IDisposable
         Assert.Contains("suite's name", b["testViNames"]!.GetValue<string>());
     }
 
+    /// <summary>ATM run 46: test agents told to verify their own VIs were refused `not a VI of this contract`.</summary>
+    [Theory]
+    [InlineData("Test Mid.vi")]
+    [InlineData("test mid")]
+    [InlineData("Tests/Mid/Test Mid.vi")]
+    public async Task Verify_takes_the_test_VIs_a_test_agent_writes(string name)
+    {
+        var contract = await TestAgentContractAsync(
+            """[ { "builder": "tests-mid", "tests": "Mid.vi", "writes": ["Test Mid.vi"] } ]""");
+        var tools = new BuildContractTools();
+        var before = await tools.CheckBuildContractAsync(contract, "verify", name);
+        Assert.False(Res.Bool(before, "ok"), before);
+        Assert.Equal("notBuilt", Assert.Single(Res.Arr(before, "results"))!["status"]!.GetValue<string>());
+
+        Directory.CreateDirectory(Path.Combine(_dir, "Tests", "Mid"));
+        await File.WriteAllTextAsync(Path.Combine(_dir, "Tests", "Mid", "Test Mid.vi"), "x");
+        var after = await tools.CheckBuildContractAsync(contract, "verify", name);
+        Assert.True(Res.Bool(after, "ok"), after);
+        var entry = Assert.Single(Res.Arr(after, "results"))!;
+        Assert.Equal(("exists", "tests-mid"), (entry["status"]!.GetValue<string>(), entry["testAgent"]!.GetValue<string>()));
+        Assert.Contains("not a VI of this contract", await tools.CheckBuildContractAsync(contract, "verify", "Test Else.vi"));
+    }
+
+    /// <summary>ATM run 46: the slice's plain path, copied into `ctl=`, was refused by the AIXML check.</summary>
+    [Fact]
+    public async Task The_slice_writes_a_ctl_path_as_AIXML_takes_it()
+    {
+        var contract = Path.Combine(_dir, "build-contract.json");
+        await File.WriteAllTextAsync(contract, $$"""
+            { "root": "{{Root}}", "panePattern": 4833, "vis": [
+              { "path": "A.vi", "builder": "a",
+                "inputs":  [ { "name": "Mode", "type": "uint16{Off,On}", "ctl": "Controls\\Mode.ctl", "conIdx": 0, "connection": "required" },
+                             { "name": "error in", "type": "{{Err}}", "conIdx": 11, "connection": "required" } ],
+                "outputs": [ { "name": "error out", "type": "{{Err}}", "conIdx": 15, "connection": "recommended" } ] } ] }
+            """);
+        var answer = await new BuildContractTools().CheckBuildContractAsync(contract, forBuilder: "a");
+        var ctl = System.Text.Json.Nodes.JsonNode.Parse(answer)!["slice"]!.ToJsonString();
+        Assert.Contains(Path.Combine(_dir, "Controls", "Mode.ctl").Replace(@"\", @"\\5C"), ctl);
+    }
+
     /// <summary>Other.vi has no caller: before, no stub was written for its test to be generated against.</summary>
     [Fact]
     public async Task A_test_agents_subject_is_stubbed_and_waited_for()

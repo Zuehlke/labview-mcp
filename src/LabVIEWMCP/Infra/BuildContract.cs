@@ -248,7 +248,7 @@ internal static class BuildContract
         return list;
     }
 
-    private static string TestViFile(string name)
+    internal static string TestViFile(string name)
     {
         var file = name.Replace('/', '\\').Split('\\')[^1];
         return file.EndsWith(".vi", StringComparison.OrdinalIgnoreCase) ? file : file + ".vi";

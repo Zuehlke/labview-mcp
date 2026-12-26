@@ -259,6 +259,43 @@ public sealed class NewClassFileTests : IDisposable
         Assert.Equal(["Kind.ctl:2048", "Pair.ctl:0", "Row.ctl:2048"], await LinkFlagsAsync(Path.Combine(_dir, "Two", "Two.lvclass")));
     }
 
+    /// <summary>
+    /// ATM run 46: `Display.ctl` with its `Card In?` went to LabVIEW. And route "file" keeps LabVIEW out of
+    /// the bind too: a .ctl that is no typedef is refused, with no class and no project entry left behind.
+    /// </summary>
+    [Fact]
+    public async Task A_typedef_with_a_question_mark_is_bound_and_a_refused_bind_leaves_nothing()
+    {
+        if (!Ready()) return;
+        var project = Path.Combine(_dir, "App.lvproj");
+        var ctl = Path.Combine(_dir, "Display.ctl");
+        Assert.True(Res.Bool(await new TypedefCreateTools().CreateTypedefAsync(
+            ctl, "cluster{string.Message,bool.Card In?}", route: "file"), "ok"));
+        static string Field(string path) => new System.Text.Json.Nodes.JsonObject { ["Display"] = path }.ToJsonString();
+        var answer = await new ClassTools().CreateClassAsync("Good", Path.Combine(_dir, "Good"), "typedef.Display",
+            Field(ctl), projectPath: project, route: "file");
+        Assert.True(Res.Bool(answer, "ok"), answer);
+        Assert.Equal(["Display.ctl:0"], await LinkFlagsAsync(Path.Combine(_dir, "Good", "Good.lvclass")));
+
+        var control = Path.Combine(_dir, "Control.ctl");
+        File.Copy(ctl, control);
+        var kind = await new CtlKindTools().SetCtlKindAsync(control, "control");
+        Assert.True(Res.Bool(kind, "ok"), kind);
+        var refused = await new ClassTools().CreateClassAsync("Bad", Path.Combine(_dir, "Bad"), "typedef.Display",
+            Field(control), projectPath: project, route: "file");
+        Assert.Contains("fileRouteRefused", refused);
+        Assert.Contains("sourceIsNotATypedef", refused);
+        Assert.False(File.Exists(Path.Combine(_dir, "Bad", "Bad.lvclass")));
+        Assert.DoesNotContain("Bad.lvclass", await File.ReadAllTextAsync(project));
+
+        // an overwrite that is refused gives the class back as it was
+        var good = Path.Combine(_dir, "Good", "Good.lvclass");
+        var was = await File.ReadAllBytesAsync(good);
+        Assert.Contains("fileRouteRefused", await new ClassTools().CreateClassAsync("Good", Path.Combine(_dir, "Good"),
+            "typedef.Display", Field(control), projectPath: project, overwrite: true, route: "file"));
+        Assert.Equal(was, await File.ReadAllBytesAsync(good));
+    }
+
     /// <summary>Each typedef link of the private data control, as `name:TypedLinkFlags`.</summary>
     private async Task<string[]> LinkFlagsAsync(string lvclass)
     {

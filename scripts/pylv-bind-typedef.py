@@ -30,6 +30,12 @@ spec.json, a class's private data fields (lvai_bind_class_fields, docs/lvclass-c
   in the consolidated list; the data space and compiled code are DROPPED (DATA_SPACE), which
   LabVIEW derives on load and writes back on its next save of the class.
 
+spec.json, the elements of a TYPEDEF's cluster (lvai_create_typedef elementTypedefsJson,
+docs/typedef-disconnect.md §14a):
+           {"viPath": "C:\\p\\Outer.ctl", "mode": "typedefElements", "pairs": [{"field": ..., "ctlPath": ...}]}
+- main.xml is the typedef pylv-compose-ctl.py made. Bound as a class's fields are, but as LabVIEW
+  2026 saves such a .ctl: TDCC in LIfp only, no VICC (LIvi's LVCC stays empty).
+
 What LabVIEW changes, measured 2026-12-06 on LabVIEW 2026 by a diff of a caller it had saved
 plain against the same caller after lvai_bind_typedef_constants (docs/typedef-constants.md §3c):
 
@@ -242,7 +248,7 @@ class Bind(rep.Edit):
         self.binds.append(("cf", (fpdco, cluster, z), el, inst, ctl, td))
         self.bound.append({"field": label, "typedefPath": ctl})
 
-    def apply_fields(self):
+    def apply_fields(self, vicc=True):
         before = {int(TID.fullmatch(e.text.strip()).group(1)) for r in (self.fp, self.bd) for e in heap_refs(r)}
         holders = {}
         inner_links = {}
@@ -303,7 +309,7 @@ class Bind(rep.Edit):
             else:
                 holders[key] = ("fp", path, aixml2vi.ctl_typedef(path)[0], uids, [])
                 only_nested.add(key)
-        self.write_links(holders, vicc_always=True, nested=only_nested)
+        self.write_links(holders, vicc_always=vicc, nested=only_nested)
 
     @staticmethod
     def retype_element(cluster, label, inst, where):
@@ -740,6 +746,16 @@ def main(argv):
             print(json.dumps({"bound": bind.bound, "dataSpaceDropped": dropped, "flag1": flag1}))
             return 0
         bind = Bind(main_xml, spec["viPath"])
+        if spec.get("mode") == "typedefElements":
+            for pair in spec["pairs"]:
+                bind.prepare_field(pair["field"], os.path.normpath(pair["ctlPath"]))
+            bind.apply_fields(vicc=False)
+            bind.save()
+            stamped = ET.parse(main_xml)        # InStBit13 and 23 both, as LabVIEW's save of a nested one
+            stamped.getroot().find("LVSR/Section/Instrument").set("InStBit23", "1")
+            stamped.write(main_xml, encoding="utf-8", xml_declaration=True)
+            print(json.dumps({"bound": bind.bound}))
+            return 0
         if spec.get("mode") == "pane":
             for pair in spec["pairs"]:
                 bind.prepare_control(pair["terminal"], os.path.normpath(pair["ctlPath"]))

@@ -51,8 +51,8 @@ internal sealed class BuildContractTools
         [Description("plan (default): check the contract, no LabVIEW. verify: compare built VIs with it. " +
                      "callees: wait until what forBuilder's VIs call is real")]
         string mode = "plan",
-        [Description("verify only: the VIs to compare, one per line, as contract paths or names. " +
-                     "Empty: every contract VI that exists on disk")]
+        [Description("verify only: the VIs to compare, one per line, as contract paths or names " +
+                     "(a test agent's `writes` too: existence only). Empty: every contract VI that exists on disk")]
         string? vis = null,
         [Description("plan only: VI names or paths, one per line, whose Call skeleton to return")]
         string? callSkeletonsFor = null,
@@ -507,6 +507,7 @@ internal sealed class BuildContractTools
 
         List<BuildContract.Vi> selected;
         var named = Lines(vis).ToList();
+        var testVis = new List<(string Agent, string Name)>();
         if (named.Count == 0)
             selected = [.. doc.Vis];
         else
@@ -516,6 +517,12 @@ internal sealed class BuildContractTools
             foreach (var name in named)
             {
                 var hit = BuildContract.Resolve(doc, byQualified, name);
+                if (hit is null && doc.TestAgents.FirstOrDefault(t => t.Writes.Contains(BuildContract.TestViFile(name.Trim()),
+                                                                       StringComparer.OrdinalIgnoreCase)) is { } agent)
+                {
+                    testVis.Add((agent.Builder, name.Trim()));
+                    continue;
+                }
                 if (hit is not { Count: 1 })
                     return Json.Error("badArguments",
                         $"'{name}' in vis is {(hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(name))}.",
@@ -541,6 +548,13 @@ internal sealed class BuildContractTools
             }
             results.Add(entry);
         }
+        foreach (var (agent, name) in testVis)
+        {
+            var entry = TestViEntry(doc.Root, agent, name);
+            if (entry["status"]!.GetValue<string>() == "exists") notCompared++;
+            else notBuilt++;
+            results.Add(entry);
+        }
 
         var answer = new JsonObject
         {
@@ -558,6 +572,35 @@ internal sealed class BuildContractTools
             answer["note"] = "Fix the VI, or - if the contract was wrong - change the contract and tell every builder " +
                              "whose VIs call this one. Do not build the next wave against a differing VI.";
         return AixmlBackend.Named(Json.Document(answer), choice);
+    }
+
+    /// <summary>
+    /// A TEST VI a test agent's `writes` names: the contract promises no pane for it, so it exists or it
+    /// does not. A test agent told to verify its VIs was refused "not a VI of this contract" (ATM run 46).
+    /// A bare name is looked for under the root, because `writes` holds file names only.
+    /// </summary>
+    internal static JsonObject TestViEntry(string root, string agent, string name)
+    {
+        var relative = name.Replace('/', '\\');
+        if (!relative.EndsWith(".vi", StringComparison.OrdinalIgnoreCase)) relative += ".vi";
+        var path = Path.GetFullPath(Path.Combine(root, relative));
+        if (!File.Exists(path) && !relative.Contains('\\') && Directory.Exists(root))
+            path = Directory.EnumerateFiles(root, relative, new EnumerationOptions
+                { RecurseSubdirectories = true, IgnoreInaccessible = true }).FirstOrDefault() ?? path;
+        var exists = File.Exists(path);
+        var entry = new JsonObject
+        {
+            ["vi"] = name,
+            ["testAgent"] = agent,
+            ["status"] = exists ? "exists" : "notBuilt",
+        };
+        if (exists)
+        {
+            entry["path"] = path;
+            entry["note"] = "A test VI: the contract promises no pane for it, so only its file was checked. " +
+                            "lvai_exec_state says whether it runs.";
+        }
+        return entry;
     }
 
     /// <summary>One built VI against its contract entry: `status` and what goes with it.</summary>

@@ -179,7 +179,7 @@ internal sealed class ClassTools
             {
                 var (written, kind, detail) = await CreateClassInFileAsync(
                     new ClassFileRoute.Request(classPath, parsed, parentClassPath, interfacePaths, projectPath),
-                    typedefFields, timeoutSeconds, ct);
+                    typedefFields, route == OwnerDescriptionTools.FileRoute, timeoutSeconds, ct);
                 if (written is not null) return written;
                 if (route == OwnerDescriptionTools.FileRoute) return Json.Error("fileRouteRefused", $"{kind}: {detail}");
                 skipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
@@ -556,52 +556,72 @@ internal sealed class ClassTools
     /// provider's creation - the class exists with placeholders - and is reported as that.
     /// </summary>
     private async Task<(string? Answer, string? Kind, string? Detail)> CreateClassInFileAsync(
-        ClassFileRoute.Request request, IReadOnlyList<TypedefField> typedefs, int timeoutSeconds, CancellationToken ct)
+        ClassFileRoute.Request request, IReadOnlyList<TypedefField> typedefs, bool fileOnly, int timeoutSeconds, CancellationToken ct)
     {
         var total = Stopwatch.StartNew();
-        var made = await ClassFileRoute.CreateAsync(request, timeoutSeconds, ct);
-        if (made.Step is null) return (null, made.Kind, made.Detail);
+        // the overwritten class, byte for byte, for a bind that is refused
+        string? before = null;
+        if (fileOnly && typedefs.Count > 0 && File.Exists(request.ClassPath))
+            File.Copy(request.ClassPath, before = Path.GetTempFileName(), true);
+        try { return await CreateAsync(); }
+        finally { if (before is not null) File.Delete(before); }
 
-        var steps = new JsonArray { (JsonNode)made.Step };
-        var name = Path.GetFileNameWithoutExtension(request.ClassPath);
-        var project = EnsureUserProject(request.Project, request.ClassPath, request.ParentClass, ClassFileRoute.RunningStamp());
-        steps.Add(project is { Length: > 0 }
-            ? AddClassToProject(project, request.ClassPath, name, [])
-            : new JsonObject
+        async Task<(string? Answer, string? Kind, string? Detail)> CreateAsync()
+        {
+            var made = await ClassFileRoute.CreateAsync(request, timeoutSeconds, ct);
+            if (made.Step is null) return (null, made.Kind, made.Detail);
+
+            var steps = new JsonArray { (JsonNode)made.Step };
+            var name = Path.GetFileNameWithoutExtension(request.ClassPath);
+            // route "file" is a promise that LabVIEW takes no part, the bind included: bound BEFORE the project
+            // entry, and a refused bind takes the class back (until 2026-12-26 it opened the project)
+            if (fileOnly && typedefs.Count > 0
+                && !await BindTypedefFieldsAsync(typedefs, request.ClassPath, request.Project, steps, timeoutSeconds, ct, fileOnly: true))
             {
-                ["step"] = "projectEntry",
-                ["action"] = "noProject",
-                ["note"] = "No projectPath was given, so it belongs to no project. The .lvclass itself is complete.",
-            });
+                if (before is null) File.Delete(request.ClassPath);
+                else File.Copy(before, request.ClassPath, true);
+                var no = steps[^1]?["answer"];
+                return (null, "typedefFields", $"a typedef field cannot be bound in the file - {no?["errorKind"]}: {no?["error"]}");
+            }
+            var project = EnsureUserProject(request.Project, request.ClassPath, request.ParentClass, ClassFileRoute.RunningStamp());
+            steps.Add(project is { Length: > 0 }
+                ? AddClassToProject(project, request.ClassPath, name, [])
+                : new JsonObject
+                {
+                    ["step"] = "projectEntry",
+                    ["action"] = "noProject",
+                    ["note"] = "No projectPath was given, so it belongs to no project. The .lvclass itself is complete.",
+                });
 
-        if (!await BindTypedefFieldsAsync(typedefs, request.ClassPath, project, steps, timeoutSeconds, ct))
-            return (Routed(Outcome(false, "bindTypedefFields", steps, total, request.ClassPath, null, TypedefBindFailedNote)), null, null);
-        var bind = steps[^1]?["answer"];
-        if (typedefs.Count > 0 && bind?["route"]?.GetValue<string>() == OwnerDescriptionTools.FileRoute)
+            if (!fileOnly && !await BindTypedefFieldsAsync(typedefs, request.ClassPath, project, steps, timeoutSeconds, ct))
+                return (Routed(Outcome(false, "bindTypedefFields", steps, total, request.ClassPath, null, TypedefBindFailedNote)), null, null);
+            var bind = steps.LastOrDefault(s => s?["step"]?.GetValue<string>() == "bindTypedefFields")?["answer"];
+            if (typedefs.Count > 0 && bind?["route"]?.GetValue<string>() == OwnerDescriptionTools.FileRoute)
+                steps.Add(new JsonObject
+                {
+                    ["step"] = "history",
+                    ["keptBecause"] = await ClassFileRoute.RewriteHistoryAsync(request, ct),
+                });
+
+            var info = LvClass.Read(request.ClassPath);
             steps.Add(new JsonObject
             {
-                ["step"] = "history",
-                ["keptBecause"] = await ClassFileRoute.RewriteHistoryAsync(request, ct),
+                ["step"] = "verify",
+                ["isInterface"] = info.IsInterface,
+                ["privateDataBytes"] = info.PrivateDataBytes,
+                ["inheritsFrom"] = info.BaseClass?.Name is { Length: > 0 } b ? b : "LabVIEW Object",
+                ["interfacesImplemented"] = new JsonArray([.. info.Interfaces.Select(i => (JsonNode)i.Name)]),
+                ["parentKindsAreComplete"] = info.ParentKindsAreComplete,
+                ["fieldsAsked"] = request.Fields?.Count,
+                ["fieldsAdded"] = request.Fields?.Count,
             });
-
-        var info = LvClass.Read(request.ClassPath);
-        steps.Add(new JsonObject
-        {
-            ["step"] = "verify",
-            ["isInterface"] = info.IsInterface,
-            ["privateDataBytes"] = info.PrivateDataBytes,
-            ["inheritsFrom"] = info.BaseClass?.Name is { Length: > 0 } b ? b : "LabVIEW Object",
-            ["interfacesImplemented"] = new JsonArray([.. info.Interfaces.Select(i => (JsonNode)i.Name)]),
-            ["parentKindsAreComplete"] = info.ParentKindsAreComplete,
-            ["fieldsAsked"] = request.Fields?.Count,
-            ["fieldsAdded"] = request.Fields?.Count,
-        });
-        return (Routed(Outcome(true, null, steps, total, request.ClassPath, null, request.Fields is null
-            ? "Written in the file as NI's interface provider writes it, and read back: IsInterface, no private data, "
-              + "every parent. It has NO METHODS yet - add them all before the first class that implements it."
-            : $"Written in the file as NI's class provider writes it, and read back: {request.Fields.Count} field(s), "
-              + $"inherits from '{info.BaseClass?.Name ?? "LabVIEW Object"}'. LabVIEW derives the private data's data "
-              + "space when it loads the class.")), null, null);
+            return (Routed(Outcome(true, null, steps, total, request.ClassPath, null, request.Fields is null
+                ? "Written in the file as NI's interface provider writes it, and read back: IsInterface, no private data, "
+                  + "every parent. It has NO METHODS yet - add them all before the first class that implements it."
+                : $"Written in the file as NI's class provider writes it, and read back: {request.Fields.Count} field(s), "
+                  + $"inherits from '{info.BaseClass?.Name ?? "LabVIEW Object"}'. LabVIEW derives the private data's data "
+                  + "space when it loads the class.")), null, null);
+        }
 
         static string Routed(string answer)
         {
@@ -692,8 +712,7 @@ internal sealed class ClassTools
                 ? new LvClass.Field(own.Type, name, Literal: own.Value) : new LvClass.Field("string", name);
         }
         static bool FitsCarrier(string type) =>
-            !type.StartsWith("array", StringComparison.Ordinal)
-            && !new[] { "ref{", "tag{", "variant", "?" }.Any(x => type.Contains(x, StringComparison.Ordinal));
+            !type.StartsWith("array", StringComparison.Ordinal) && !UnfitTypeWord.IsMatch(type);
         var placed = parsed
             .Select(f => f.Type == LvClass.TypedefMarker ? Placeholder(f.Name) : f)
             .ToList();
@@ -703,6 +722,14 @@ internal sealed class ClassTools
             .Select(t => Placeholder(t.Field)));
         return placed;
     }
+
+    /// <summary>
+    /// A type the carrier cannot carry, where a TYPE stands: at the start, after `{` or after `,`. The
+    /// words were looked for ANYWHERE until 2026-12-26, so an element called `Card In?` made its cluster
+    /// an unknown type, its field a string placeholder and the bind LabVIEW's (ATM run 46).
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex UnfitTypeWord =
+        new(@"(?:^|[{,])(?:ref\{|tag\{|variant(?=[.,{}]|$)|\?)", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     private const string TypedefBindFailedNote =
         "THE CLASS WAS CREATED, but binding its typedef field(s) did not complete - read the " +
@@ -715,15 +742,16 @@ internal sealed class ClassTools
     /// </summary>
     private async Task<bool> BindTypedefFieldsAsync(IReadOnlyList<TypedefField> fields,
         string classPath, string? userProject, JsonArray steps, int timeoutSeconds,
-        CancellationToken ct)
+        CancellationToken ct, bool fileOnly = false)
     {
         if (fields.Count == 0) return true;
         var bindings = new JsonArray([.. fields.Select(f => (JsonNode)new JsonObject
         { ["field"] = f.Field, ["ctlPath"] = f.CtlPath })]);
         var bound = Parsed(await new ClassBindTools().BindClassFieldsAsync(
-            classPath, bindings.ToJsonString(), userProject, timeoutSeconds: timeoutSeconds, ct: ct));
+            classPath, bindings.ToJsonString(), fileOnly ? null : userProject, timeoutSeconds: timeoutSeconds,
+            route: fileOnly ? OwnerDescriptionTools.FileRoute : null, ct: ct));
         // the file route opened nothing, so an active project is somebody else's
-        var closed = (bound as JsonObject)?["route"]?.GetValue<string>() == OwnerDescriptionTools.FileRoute ? null
+        var closed = (bound as JsonObject)?["route"]?.GetValue<string>() == OwnerDescriptionTools.FileRoute || fileOnly ? null
             : await new CloseTools().CloseActiveProjectAsync(
                 projectPath: userProject, timeoutSeconds: timeoutSeconds, ct: ct);
         steps.Add(new JsonObject
@@ -821,7 +849,7 @@ internal sealed class ClassTools
             if (route != OwnerDescriptionTools.LabViewRoute)
             {
                 var (written, kind, detail) = await CreateClassInFileAsync(
-                    new ClassFileRoute.Request(interfacePath, null, null, parents, projectPath), [], timeoutSeconds, ct);
+                    new ClassFileRoute.Request(interfacePath, null, null, parents, projectPath), [], false, timeoutSeconds, ct);
                 if (written is not null) return written;
                 if (route == OwnerDescriptionTools.FileRoute) return Json.Error("fileRouteRefused", $"{kind}: {detail}");
                 skipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };

@@ -2744,6 +2744,13 @@ one cluster and turned into the class's typedef by `pylv-compose-ctl.py --privat
 typedef and an array of strings), `Pair.ctl` (`Row.ctl` twice and a 2D array) and `Rows.ctl` (an array of
 clusters) showed what was missing:
 
+**Two gaps of that route, closed 2026-12-26** (`docs/cold-build-atm-pc-oo-46.md`). A typedef with an element
+called `Card In?` was `typeMismatch`: the check for types the carrier cannot hold looked for `?`, `variant`
+and `ref{` anywhere in the type literal, labels included, so the field got a string placeholder. It now
+looks only where a type stands. And `route: "file"` did not reach the binding of the typedef fields, which could open the
+project in LabVIEW. Now a field the binder refuses is `fileRouteRefused`, the `.lvclass` is taken
+back (an overwritten one restored) and the project gets no entry. The default route is unchanged.
+
 - a history entry lists its types depth first, elements before their container, and lists an IDENTICAL one ONCE:
   `Row.ctl` in `Pair.ctl` points at the entries it already has;
 - an array's entry is its dimensions, `ffffffff` for each, and the index of its element;

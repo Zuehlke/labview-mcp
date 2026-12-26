@@ -1517,7 +1517,8 @@ as `fileRouteRefused`):
   time the type was made - a strict typedef's `Flag1` is the time its type last changed, in
   seconds since 1904 UTC; `docs/pylabview-controls.md` §5); measured on LabVIEW's own kind change in §15: the stamp is the time
   the kind became strict, and `lvai_set_ctl_kind` writes it in the file);
-- `elementTypedefs`: they are bound by LabVIEW's `Replace`;
+- `elementTypedefs`, until 2026-12-26: now bound in the file (§14a). An element typedef the binder does
+  not take (a library's, an array typedef) still goes to LabVIEW, under the binder's own reason;
 - `refnumElement`: LabVIEW types such a refnum from a wire;
 - `classObjects`: measured on LabVIEW's route only;
 - `ctlInMemory`: on an overwrite, LabVIEW holds a `.ctl` of that path in memory.
@@ -1533,6 +1534,33 @@ saves in `tests/LabVIEWMCP.Tests/Fixtures/typedef-file`.
 wrapped type is raw bytes to pylabview, and its writer changed them on every rebuild until the patch
 `nested-raw-type-verbatim`: load error code 1 in the VI that used the `.ctl`. Fixtures:
 `tests/LabVIEWMCP.Tests/Fixtures/collection-typedef`.
+
+### 14a. Elements bound to their own typedefs, in the file - measured 2026-12-26
+
+ATM run 46 paid 7.2 s and 4.3 s for `Menu Item.ctl` and `Command.ctl`, a cluster with two enum typedefs
+each, against 0.3 to 0.5 s for the six plain typedefs. `elementTypedefsJson` now takes the file route:
+`pylv-compose-ctl.py` makes the typedef, then `pylv-bind-typedef.py` in mode `typedefElements` binds
+its top-level elements as it binds a class's private data fields. No project is needed.
+
+**What LabVIEW writes**, read from its own saves of `Menu Item`, `Command`, an `Outer` holding `Menu Item`
+and a `Two` using one `.ctl` twice:
+
+- a typedef holder around each element, and the element a `TypeDef` in the wrapped cluster's type;
+- one `TDCC` per `.ctl` in `LIfp`, with one offset per holder. `TypedLinkFlags` is 0 for an element's own
+  `.ctl` and 2048 for one that is only inside another typedef;
+- NO `VICC`: `LIvi` keeps its empty `<LVCC/>`, unlike a class's private data;
+- `InStBit13` and `InStBit23` both 1.
+
+Our `Outer` and `Two` were compared with LabVIEW's: `LIvi`, the expanded type and the panel's object classes
+are the same. The links are the same set. In `Outer` LabVIEW lists the inner ones first and we list them last,
+which made no difference below.
+
+**Verified live.** Nine typedefs were made with no LabVIEW, three of them nested. A class with four of them as fields and
+its 12 accessors, and three VIs with `ctl=` terminals, all read execState 1, and the VIs passed their values
+through (`[1,2.5,[Ja,1,7,2],1]`). Then `Action Kind.ctl` got a seventh value: `lvai_resave_callers` saved
+`Menu Item.ctl`, `Outer.ctl` and their users, all 15 VIs stayed at 1 and value 6 came back as `Transfer` through both levels.
+
+Test: `TypedefFileRouteTests.Element_typedefs_are_bound_in_the_file_as_LabVIEW_saves_them`.
 
 ## 15. A `.ctl`'s KIND changed in the file - measured 2026-12-14
 

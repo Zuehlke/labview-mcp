@@ -533,7 +533,7 @@ typedef to `control` and back: a user that RAN in between stays disconnected (me
 `usersRunWhileControl`, docs/typedef-disconnect.md §15).
 
 A plain typedef is composed IN THE FILE with no LabVIEW and keeps a pinned project's save version
-(`route: "file"`, since 2026-12-06); a strict one, `elementTypedefsJson`, a refnum's element or
+(`route: "file"`), `elementTypedefsJson` included; a strict one, a refnum's element or
 `classesJson` goes through VI Server and the answer's `fileRouteSkipped` says why. Either way it
 needs **no flag patch and no `lvai_resave_ctl`**, and it reads its verdict from the saved file. Do NOT reach for the fixture route below or hand-build a VI Server
 helper: measured 2026-09-25, an agent found this route by hand and needed two failed attempts and six

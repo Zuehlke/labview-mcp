@@ -547,8 +547,8 @@ bind with `{LV.Control}` `Replace`:
 A `.ctl`'s KIND - Control, Type Def, Strict Type Def - changes IN THE FILE with `lvai_set_ctl_kind`
 (as LabVIEW 2026's own kind change writes it; users update on their next load;
 `docs/typedef-disconnect.md` §15). Create a typedef with `lvai_create_typedef` (a plain one COMPOSED IN THE FILE with no LabVIEW, in
-the project's pinned version, `docs/typedef-disconnect.md` §14; VI Server for a
-strict one and the rest, `fileRouteSkipped`; nested typedefs in ONE run; a queue,
+the project's pinned version, `docs/typedef-disconnect.md` §14; NESTED typedefs too since
+2026-12-26, §14a; VI Server for a strict one and the rest, `fileRouteSkipped`; a queue,
 notifier, user-event or DVR REFNUM whose element is a typedef, `docs/typedef-disconnect.md` §7a0; a class
 object inside it names its `.lvclass` in `classesJson` - measured 2026-11-29 with control refnums
 beside it, placed by `ctl=` and nested with no 1154, `docs/typedef-disconnect.md` §7a1). A class field

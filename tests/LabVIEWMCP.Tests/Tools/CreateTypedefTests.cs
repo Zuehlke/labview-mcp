@@ -106,7 +106,6 @@ public sealed class CreateTypedefTests
     [InlineData("exists", "already exists")]
     [InlineData("unknownElement", "not a top-level element")]
     [InlineData("scalarType", "not a cluster")]
-    [InlineData("noProject", "needs projectPath")]
     [InlineData("missingTypedef", "Create the inner typedefs first")]
     [InlineData("notJson", "JSON OBJECT")]
     public void WhatCanBeRefusedWithoutLabviewIsRefusedByName(string arm, string expected)
@@ -129,8 +128,6 @@ public sealed class CreateTypedefTests
                     new JsonObject { ["Mode"] = mode }.ToJsonString(), project, false),
                 "scalarType" => TypedefCreateTools.Request.Parse(target, "uint16{Off,On}", null, false,
                     elements, project, false),
-                "noProject" => TypedefCreateTools.Request.Parse(target, Config, null, false,
-                    elements, null, false),
                 "missingTypedef" => TypedefCreateTools.Request.Parse(target, Config, null, false,
                     new JsonObject { ["Range"] = Path.Combine(dir, "Range.ctl") }.ToJsonString(),
                     project, false),

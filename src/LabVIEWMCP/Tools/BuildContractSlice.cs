@@ -52,10 +52,12 @@ internal static class BuildContractSlice
                         if (terminal?["type"] is JsonValue t && t.TryGetValue<string>(out var type))
                             Collect(type, rawTypes, typeNames, 0);
                         // a typedef the terminal is bound to, as the FULL path the builder writes
-                        // into its AIXML's ctl= (the contract names it relative to the root)
+                        // into its AIXML's ctl= (the contract names it relative to the root), a
+                        // backslash as \5C: two of eight agents copied the plain path and were refused
+                        // (`controlLookRefused`, ATM run 46)
                         if (terminal is JsonObject to && to["ctl"] is not null
                             && vi.Terminals.FirstOrDefault(x => x.Name == (string?)to["name"])?.Ctl is { } ctl)
-                            to["ctl"] = ctl;
+                            to["ctl"] = ctl.Replace(@"\", @"\5C");
                     }
             return entry;
         }
