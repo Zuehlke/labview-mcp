@@ -260,7 +260,18 @@ internal sealed class PyLabviewTools
                 // (2026-12-22, ATM run 33: the layout of Find Account.vi was lost that way)
                 while (true)
                 {
-                    try { ViSwap.Into(part, target); break; }
+                    try
+                    {
+                        if (StaleInMemoryGuard.Rebuilding.Value is { } watch && watch.Paths.Contains(target))
+                        {
+                            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(target, watch.Since, () => ViSwap.Into(part, target),
+                                                                              wait, ct) is { } loaded)
+                                return Json.Error("viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded) + ".",
+                                    new { viPath = target, context = loaded.Context, unsavedChanges = loaded.Modified, nothingWritten = true });
+                        }
+                        else ViSwap.Into(part, target);
+                        break;
+                    }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                     {
                         if (clock.Elapsed >= BusyWait || clock.Elapsed.TotalSeconds >= wait / 2.0)

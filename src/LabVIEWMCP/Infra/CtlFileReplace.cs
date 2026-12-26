@@ -115,7 +115,9 @@ internal static class CtlFileReplace
             }
 
             var backup = InPlaceEditTools.Backup(vi);
-            File.Copy(rebuilt, vi, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(vi, memory, () => File.Copy(rebuilt, vi, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return new(results, [.. toLabview, .. done.Select(r => (r, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded)))], null);
             foreach (var r in done)
                 results.Add(new JsonObject
                 {

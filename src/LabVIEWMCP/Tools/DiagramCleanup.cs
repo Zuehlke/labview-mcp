@@ -155,7 +155,12 @@ internal sealed class DiagramCleanup
             // pipeline took before applying is the VI as it was generated
             if (answer?["backupPath"]?.GetValue<string>() is { } backup && File.Exists(backup))
             {
-                try { File.Copy(backup, full, overwrite: true); step["restored"] = true; }
+                try
+                {
+                    // an unchanged file is not written again: LabVIEW may hold the VI
+                    if (!File.ReadAllBytes(full).AsSpan().SequenceEqual(File.ReadAllBytes(backup))) File.Copy(backup, full, overwrite: true);
+                    step["restored"] = true;
+                }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { step["restored"] = false; }
             }
             step["layout"] = answer?.DeepClone();
@@ -278,7 +283,9 @@ internal sealed class DiagramCleanup
             var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
             if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
                 return (null, "rebuildFailed", rebuild?["error"]?.GetValue<string>() ?? "pylabview could not rebuild the VI");
-            File.Copy(rebuilt, full, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(full, memory, () => File.Copy(rebuilt, full, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return (null, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded));
 
             JsonObject? answer = null;
             try { answer = JsonNode.Parse(run["stdout"]?.GetValue<string>() ?? "") as JsonObject; }

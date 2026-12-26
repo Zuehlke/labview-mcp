@@ -347,7 +347,9 @@ internal sealed class TypedefTools
                                    new { viPath = file, rebuild = rebuild?.DeepClone() }), null, null);
 
             var backup = InPlaceEditTools.Backup(file, InPlaceEditTools.BackupFolder());
-            File.Copy(rebuilt, file, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(file, memory, () => File.Copy(rebuilt, file, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return (null, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded));
 
             JsonArray? bound = null;
             string? callee = null;
@@ -1786,7 +1788,9 @@ internal sealed class TypedefTools
                                    new { viPath = file, rebuild = rebuild?.DeepClone() }), null, null);
 
             var backup = InPlaceEditTools.Backup(file, InPlaceEditTools.BackupFolder());
-            File.Copy(rebuilt, file, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(file, memory, () => File.Copy(rebuilt, file, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return (null, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded));
 
             JsonArray? bound = null;
             try { bound = JsonNode.Parse(bind["stdout"]?.GetValue<string>() ?? "")?["bound"] as JsonArray; }

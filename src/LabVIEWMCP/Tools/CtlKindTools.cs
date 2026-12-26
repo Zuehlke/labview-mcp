@@ -125,7 +125,10 @@ internal sealed class CtlKindTools
                                       new { ctlPath = path, rebuild = rebuild?.DeepClone() });
 
                 var previous = await File.ReadAllBytesAsync(path, ct);
-                File.Copy(rebuilt, path, overwrite: true);
+                if (await StaleInMemoryGuard.WriteUnlessHeldAsync(path, memory, () => File.Copy(rebuilt, path, overwrite: true),
+                                                                  timeoutSeconds, ct) is { } loaded)
+                    return Json.Error("ctlInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded) + ". Close it, and every VI using it, then call again.",
+                                      new { ctlPath = path });
                 var (verified, step) = await VerifyAsync(path, target, work, timeoutSeconds, ct);
                 steps.Add(step);
                 if (!verified)

@@ -125,8 +125,9 @@ internal sealed class BulkTools
         if (problem is not null)
             return Json.Error("badArguments", problem, new { projectPath, searchDirs, nothingWritten = true });
         using var search = ComposerSearch.Use(folders, projectPath);
-        if (await new StaleInMemoryGuard().RefusalAsync([viPath], timeoutSeconds, ct) is { } stale)
-            return stale;
+        var (stale, watch) = await new StaleInMemoryGuard().CheckAsync([viPath], timeoutSeconds, ct);
+        if (stale is not null) return stale;
+        StaleInMemoryGuard.Composing.Value = watch;
         AixmlComposer.Strict.Value = strict;
         var answer = await GenerateViAsync(aiXmlFilePath, viPath, openVI, measurePane, panePattern,
                                            timeoutSeconds, ct, measureDiagram, cleanUpDiagram,
@@ -869,6 +870,14 @@ internal sealed class BulkTools
             if (ErrorCode(convert) is 0 && Parsed(convert)?["executable"]?.GetValue<bool>() == false)
                 return Outcome(false, "convert", steps, total, viPath, null,
                                BrokenNote(Parsed(convert) as JsonObject));
+            // composed, and another call had loaded the VI by then (StaleInMemoryGuard): nothing written
+            if (Field(convert, "errorKind") == "staleInMemory" && Parsed(convert) is JsonObject refused
+                && Parsed(Outcome(false, "convert", steps, total, viPath, null, Field(convert, "error") ?? "")) is JsonObject held)
+            {
+                held["errorKind"] = "staleInMemory";
+                held["detail"] = refused["detail"]?.DeepClone();
+                return held.ToJsonString(Indented);
+            }
             if (Failed(convert))
                 return Outcome(false, "convert", steps, total, viPath, null,
                     (Field(convert, "errorKind") == "composerRefused"
@@ -1624,9 +1633,13 @@ internal sealed class BulkTools
         catch (ArgumentException) { }   // the batch itself answers badArguments
         // ONE READING FOR THE BATCH: what is in memory BEFORE anything is written is what can
         // be stale; an entry generated earlier in the batch is LabVIEW's new copy, not an old one
-        if (requests is not null &&
-            await new StaleInMemoryGuard().RefusalAsync(requests.Select(r => r.Vi), timeoutSeconds, ct) is { } stale)
-            return stale;
+        // - and the composer asks once more where it puts each file in place (Composing)
+        if (requests is not null)
+        {
+            var (stale, watch) = await new StaleInMemoryGuard().CheckAsync(requests.Select(r => r.Vi), timeoutSeconds, ct);
+            if (stale is not null) return stale;
+            StaleInMemoryGuard.Composing.Value = watch;
+        }
         var answer = await GenerateVisAsync(pairsJson, openVI, measurePane, keepAixml, timeoutSeconds,
                                             ct, controlStyle);
         return verbose ? answer : CompactGenerateVisAnswer(answer);

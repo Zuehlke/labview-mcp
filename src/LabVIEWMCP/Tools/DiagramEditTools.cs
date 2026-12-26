@@ -360,10 +360,11 @@ internal sealed class DiagramEditTools
         if (PyLabview.Locate() is not { } bundle) return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts)
             return Json.Error("noScriptsDirectory", "The scripts folder next to the exe is missing.");
+        var memory = StaleInMemoryGuard.Reading.Unknown;
         if (!dryRun)
         {
             // a file LabVIEW holds would be served from memory, and its next save would undo this
-            var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+            memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
             if (memory.Held.TryGetValue(vi, out var where))
                 return Json.Error("viInMemory",
                     $"LabVIEW holds the VI in memory ({where.Context} instance" + (where.Modified ? ", with UNSAVED changes" : "") +
@@ -447,7 +448,10 @@ internal sealed class DiagramEditTools
 
             var backup = File.Exists(vi) ? InPlaceEditTools.Backup(vi) : null;
             Directory.CreateDirectory(Path.GetDirectoryName(vi)!);
-            File.Copy(rebuilt, vi, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(vi, memory, () => File.Copy(rebuilt, vi, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return Json.Error("viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded) + ". Close it or its project, then call again.",
+                                  new { viPath = vi });
 
             done["viPath"] = vi;
             done["saved"] = true;

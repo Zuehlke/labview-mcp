@@ -17878,6 +17878,7 @@ def main(argv):
     validating = False
     icon = None
     rebuild_timeout = 120
+    write_to = None
     i = 0
     while i < len(argv):
         if argv[i] == "--rebuild-timeout":
@@ -17900,6 +17901,11 @@ def main(argv):
         elif argv[i] == "--icon":
             # a 32x32 image written as the VI's icon (write_icon) - no LabVIEW save afterwards
             icon = argv[i + 1]; i += 2
+        elif argv[i] == "--write-to":
+            # the finished VI goes HERE instead of over out_vi, whose name and folder it is still
+            # composed for: the server puts it in place itself, after a last look at whether
+            # LabVIEW has loaded the VI meanwhile
+            write_to = argv[i + 1]; i += 2
         elif argv[i] == "--search":
             # more folders to resolve a Call in, after the output VI's own (an NI export is
             # composed with its callees beside the ORIGINAL VI)
@@ -17937,10 +17943,11 @@ def main(argv):
         # agent's lvai_exec_state of a CALLER could load this file half-written (a contract stub
         # replaced by its builder while another builder checks its VI against it, 2026-12-07);
         # a rename hands LabVIEW either the old file or the new one
-        part = out_vi + ".part~"
+        written = write_to or out_vi
+        part = written + ".part~"
         try:
             lvheap.rebuild(main_xml, part, timeout=rebuild_timeout)
-            replace_file(part, out_vi)
+            replace_file(part, written)
         finally:
             if os.path.exists(part):
                 os.remove(part)
@@ -17949,7 +17956,7 @@ def main(argv):
             shutil.rmtree(bdir, ignore_errors=True)
     for r in c.report:
         print(r)
-    print("wrote %s (%d bytes)%s" % (out_vi, os.path.getsize(out_vi), ", bundle %s" % bdir if keep else ""))
+    print("wrote %s (%d bytes)%s" % (out_vi, os.path.getsize(written), ", bundle %s" % bdir if keep else ""))
     return 0
 
 

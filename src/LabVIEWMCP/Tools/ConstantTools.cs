@@ -229,7 +229,10 @@ internal sealed class ConstantTools
             if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
                 return Json.Error("writeFailed", "The rebuild failed; the VI is untouched.",
                                   new { viPath = vi, rebuild = rebuild?.DeepClone() });
-            File.Copy(rebuilt, vi, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(vi, memory, () => File.Copy(rebuilt, vi, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return Json.Error("viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded) + ". Close it or its project, then call again.",
+                                  new { viPath = vi });
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)

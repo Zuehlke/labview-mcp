@@ -184,6 +184,8 @@ internal static class AixmlComposer
     internal sealed record Result(bool Written, bool Refused, string Message, string[] Report,
                                   long ElapsedMs, int ExitCode, string? Warning = null)
     {
+        /// <summary>Composed, and NOT put in place: LabVIEW holds the VI at the target by now.</summary>
+        public (string Context, bool Modified)? HeldInMemory { get; init; }
         public int ErrorCode => Written ? 0 : Refused ? 2 : 1;
         public string Kind => Written ? "" : Refused ? "composerRefused" : "composerFailed";
     }
@@ -319,6 +321,12 @@ internal static class AixmlComposer
             args.Add(extra);
         }
         if (ProjectFolderOf(context.Root) is { } project) { args.Add("--search"); args.Add(project); }
+        // A VI THE CLIENT REGENERATES is composed beside its place and put there in one step with a last
+        // look at LabVIEW's memory: composing takes seconds, and a call beside this one can have loaded
+        // the VI in them (StaleInMemoryGuard.WriteUnlessHeldAsync)
+        var watch = Tools.StaleInMemoryGuard.Composing.Value;
+        var part = watch?.Paths.Contains(target) == true && File.Exists(target) ? ViSwap.PartOf(target) : null;
+        if (part is not null) { args.Add("--write-to"); args.Add(part); }
         args.Add(Path.GetFullPath(aixmlPath));
         args.Add(target);
 
@@ -326,8 +334,20 @@ internal static class AixmlComposer
             Path.Combine(setup.ComposerDirectory, "aixml2vi.py"), args, timeoutSeconds, ct);
 
         var report = Lines(run.StdOut).Where(l => !l.StartsWith("wrote ", StringComparison.Ordinal)).ToArray();
-        if (run.ExitCode == 0 && File.Exists(target))
-            return new Result(true, false, "No Error", report, run.ElapsedMs, 0);
+        if (run.ExitCode == 0 && File.Exists(part ?? target))
+        {
+            if (part is null) return new Result(true, false, "No Error", report, run.ElapsedMs, 0);
+            try
+            {
+                var held = await Tools.StaleInMemoryGuard.WriteUnlessHeldAsync(target, watch!.Since,
+                    () => ViSwap.Into(part, target), timeoutSeconds, ct, Tools.StaleInMemoryGuard.ReleaseWait);
+                return held is null
+                    ? new Result(true, false, "No Error", report, run.ElapsedMs, 0)
+                    : new Result(false, false, Tools.StaleInMemoryGuard.LoadedMeanwhile(held.Value), report, run.ElapsedMs, 0)
+                        { HeldInMemory = held };
+            }
+            finally { ViSwap.TryDelete(part); }
+        }
 
         var refusal = Lines(run.StdErr).FirstOrDefault(l => l.StartsWith("UNSUPPORTED:", StringComparison.Ordinal));
         return refusal is not null

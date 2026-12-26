@@ -544,9 +544,12 @@ internal sealed class AixmlTools
 
             // only for the CLIENT's own convert: the server's tools that convert onto an
             // existing VI do it inside their own close-and-reopen sequence (StaleInMemoryGuard)
-            if (AixmlBackend.ClientTool.Value == "lvai_convert_aixml_to_vi" &&
-                await new StaleInMemoryGuard().RefusalAsync([viPath], timeoutSeconds, ct) is { } stale)
-                return stale;
+            if (AixmlBackend.ClientTool.Value == "lvai_convert_aixml_to_vi")
+            {
+                var (stale, watch) = await new StaleInMemoryGuard().CheckAsync([viPath], timeoutSeconds, ct);
+                if (stale is not null) return stale;
+                StaleInMemoryGuard.Composing.Value = watch;
+            }
             return await ConvertWithComposerAsync(aiXmlFilePath, viPath, openVI, timeoutSeconds,
                                                   checkExecutable, choice, ct);
         }), choice);
@@ -733,6 +736,14 @@ internal sealed class AixmlTools
                               new { viPath = Path.GetFullPath(viPath), owners = membership.Decision.Owners });
         var result = await AixmlComposer.ComposeAsync(setup, membership.PathForComposer, viPath,
                                                       SearchFolders(aixmlPath, viPath), timeoutSeconds, ct);
+
+        // loaded by another call while it was composed: refused as the check before it would have been
+        if (result.HeldInMemory is { } nowHeld)
+        {
+            var full = Path.GetFullPath(viPath);
+            return StaleInMemoryGuard.RefusalJson([full],
+                new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase) { [full] = nowHeld });
+        }
 
         // A CLASS METHOD COMPOSED AS ITS MEMBER (`X.lvclass\3AM.vi`) is listed in that class BEFORE
         // LabVIEW reads it - otherwise it loads as "the library does not claim to own this VI"

@@ -273,7 +273,9 @@ internal sealed class ViDescriptionTools
                     return Failed(result, "writeFailed", "The rebuilt file does not carry the controls' texts as " +
                                   "asked (`differs` says what it has); the VI is untouched.", (JsonNode?)answer ?? check);
             }
-            File.Copy(rebuilt, entry.ViPath, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(entry.ViPath, memory, () => File.Copy(rebuilt, entry.ViPath, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return Failed(result, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded) + ". Close it or its project, then call again.", null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
