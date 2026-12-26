@@ -295,6 +295,22 @@ values. The scaffold of run 41 with its `ATM Message` constant put back grafts b
 The READER writes `ctl=` for arrays since the same day. Before, a bound array looked unbound in every
 export, and `lvai_check_build_contract` answered `'Actions' is not bound to a typedef` for a bound one.
 
+**A typedef of a REFNUM whose element is a typedef** (queue, notifier, user event, DVR; `Job Queue.ctl` of
+`docs/typedef-disconnect.md` §7a0) is composed bound since 2026-12-26. Until then the composer took the
+refnum for a cluster and ended in `TypeError: 'NoneType' object is not iterable` in `_bind_inside` (cold
+build 5). A refnum keeps its element in a `ddo` of its own, as an array does. What LabVIEW 2026's Replace
+wrote there, and the composer now writes:
+
+| element of the refnum | holder `objFlags` | body `objFlags` |
+|---|---|---|
+| control / indicator | 60 / 61: the element's 0x18 moves to the holder | without 0x38 |
+| constant | 60, its hidden label holding the element's name | without 0x38 |
+
+Loaded executable: control and constant of all four kinds, an array of the queue typedef, and a cluster
+typedef holding it. A job enqueued in a caller came out of the subVI with the bound pane, and a field added
+to `Job.ctl` was in the subVI's queue type at the next load. The `type=` must carry the element's label as
+the `.ctl` has it (`ref{Queue}{cluster{...}.Job}`); without it the answer is "its type is not the terminal's".
+
 Not bound: the list in `docs/aixml-reference.md`, "THE COMPOSER BINDS IT IN THE FILE".
 
 The typedef AROUND a changed one is saved by `lvai_resave_callers` too, since the same day

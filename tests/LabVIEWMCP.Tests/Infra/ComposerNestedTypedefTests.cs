@@ -115,6 +115,54 @@ public sealed class ComposerNestedTypedefTests : IDisposable
         Assert.Contains(flags, f => f.Flags == "0" && f.Link.Contains("Job.ctl", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A typedef of a QUEUE whose element is a typedef too. The composer read the refnum as a cluster and
+    /// ended in a TypeError (ATM cold build 5, 2026-12-26). Both .ctl files are LabVIEW 2026's own; the
+    /// flags are those LabVIEW's Replace saved for the same control, indicator and constant.
+    /// </summary>
+    [Theory]
+    [InlineData("Control", "FPHb", new[] { "60", "61" })]
+    [InlineData("Constant", "BDHb", new[] { "60" })]
+    public async Task A_queue_typedef_is_bound_with_the_typedef_of_its_element(string source, string heap, string[] elementFlags)
+    {
+        const string queue = "ref{Queue}{cluster{string.Name,int32.Count}.Job}";
+        foreach (var name in new[] { "Job.ctl", "Job Queue.ctl" })
+            File.Copy(Path.Combine(Fixtures, "..", "queue-typedef", name), Path.Combine(_dir, name), true);
+        if (await ComposeAsync($"""
+            <{source} _name="In" type="{queue}" ctl="{Ctl("Job Queue.ctl")}" uid="4200" uid_parent="root" value="" outputs="value:4200.value"/>
+            <Indicator _name="Out" type="{queue}" ctl="{Ctl("Job Queue.ctl")}" uid="4201" uid_parent="root" value="" inputs="value:4200.value"/>
+            """) is not { } result) return;
+        Assert.True(result.Written, result.Message);
+        Assert.Equal(2, result.Report.Count(r => r.StartsWith("typedefBound ", StringComparison.Ordinal)));
+
+        var bundle = PyLabview.Locate()!;
+        var xml = Path.Combine(_dir, "x", "a.xml");
+        Directory.CreateDirectory(Path.GetDirectoryName(xml)!);
+        var run = await PyLabview.RunAsync(bundle, bundle.ReadRsrcPy,
+            ["-x", "-i", Path.Combine(_dir, "Probe.vi"), "-m", xml], 120, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        var elements = XDocument.Load(Path.Combine(_dir, "x", $"a_{heap}.xml")).Descendants("ddo")
+            .Where(d => (string?)d.Attribute("class") == "typeDef" && (string?)d.Parent!.Attribute("class") == "stdRefNum").ToList();
+        Assert.Equal(elementFlags, elements.Select(e => e.Element("objFlags")!.Value.Trim()).Order());
+        Assert.All(elements, e => Assert.Equal(0, 0x38 & int.Parse(
+            e.Descendants("SL__arrayElement").Single(b => (string?)b.Attribute("class") == "stdClust").Element("objFlags")!.Value,
+            System.Globalization.CultureInfo.InvariantCulture)));
+
+        // the element's link names the uid of the holder inside the queue
+        var link = XDocument.Load(xml).Descendants("TDCC").Where(l => l.Element("LinkSaveQualName")!.Value.Trim() == "Job.ctl"
+            && (string?)l.Attribute("TypedLinkFlags") == "2048").SelectMany(l => l.Descendants("Offset"))
+            .Select(o => Convert.ToInt32(o.Value.Trim(), 16)).ToHashSet();
+        Assert.All(elements, e => Assert.Contains(int.Parse((string)e.Attribute("uid")!, System.Globalization.CultureInfo.InvariantCulture), link));
+
+        var back = Path.Combine(_dir, "back.xml");
+        Assert.True((await AixmlComposer.ReadAsync(AixmlComposer.Locate(out _)!, Path.Combine(_dir, "Probe.vi"), back, 120, default)).Written);
+        Assert.All(XElement.Load(back).Elements().Where(e => e.Attribute("_name") is not null), e =>
+        {
+            Assert.EndsWith("Job Queue.ctl", (string?)e.Attribute("ctl"), StringComparison.Ordinal);
+            Assert.Equal(queue, ((string)e.Attribute("type")!).Replace(" ", "", StringComparison.Ordinal));
+        });
+    }
+
     /// <summary>A .ctl whose nested typedef is gone would be bound to nothing: left plain and named.</summary>
     [Fact]
     public async Task A_missing_nested_typedef_is_refused_by_name()

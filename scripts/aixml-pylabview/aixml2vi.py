@@ -4548,9 +4548,12 @@ class Composer:
         td.text = "TypeID(%d)" % self.heap_tid(tree)
 
     def _bind_inside(self, where, rec, tree, ctl, element=None):
-        """Every typedef inside a cluster or array record `rec`, now of type `tree`: `element` is the
-        .ctl of an array's own element, else the paths come from the links of `ctl`."""
-        if tree.get("Type") == "Array":
+        """Every typedef inside a cluster, array or refnum record `rec`, now of type `tree`: `element` is
+        the .ctl of an array's own element, else the paths come from the links of `ctl`. A queue,
+        notifier, user event or DVR holds its element in a `ddo` of its own, as an array does; read as a
+        cluster it raised a TypeError (Job Queue.ctl, 2026-12-26)."""
+        refnum = tree.get("Type") == "Refnum"
+        if refnum or tree.get("Type") == "Array":
             pairs_ = [(rec, rec.find("ddo"), elem_of(tree))]
         else:
             z = rec.find("paneHierarchy/zPlaneList")
@@ -4571,7 +4574,8 @@ class Composer:
             index = child.attrib.pop("index", None)
             holder_list.remove(child)
             outer.append(child)
-            self._bind_holder(where, outer, child, f, path.replace("\\", "\\5C"), tree.get("Type") == "Array")
+            self._bind_holder(where, outer, child, f, path.replace("\\", "\\5C"),
+                              refnum or tree.get("Type") == "Array", refnum)
             holder = outer.find("ddo")
             holder.tag = tag
             if index is not None:
@@ -4592,8 +4596,12 @@ class Composer:
         ET.SubElement(tr, "bgColor").text = "01000000"
         return blank
 
-    def _bind_holder(self, where, outer, ddo, td, ctl, array_element=False):
-        """One typedef holder in place of the record `ddo` of `outer`, with those inside it."""
+    def _bind_holder(self, where, outer, ddo, td, ctl, array_element=False, refnum_element=False):
+        """One typedef holder in place of the record `ddo` of `outer`, with those inside it. The element
+        of a refnum is a dead object: its holder takes the bits 0x18 and its body loses 0x38, on the
+        panel (61 and 60, 6299653) and in a constant (60, 6291460) as LabVIEW 2026's Replace saved
+        them, 2026-12-26."""
+        element_name = next((c.get("Label") for c in td if c.tag == "TypeDesc"), None)
         inner = lvheap.strip_label(next(c for c in td if c.tag == "TypeDesc"))
         inner.attrib.pop("Nested", None)
         fp = where == "fp"
@@ -4616,7 +4624,8 @@ class Composer:
         # out until 2026-12-22, LabVIEW pasted the terminal as a CONTROL and lvai_graft_diagram
         # lost its wire (docs/keep-supplied-front-panel.md)
         ET.SubElement(holder, "objFlags").text = str((524324 | (flags & 1) if fp and not array_element else 36 | (flags & 1))
-                                                     | (flags & FP_HIDDEN_BIT))
+                                                     | (flags & FP_HIDDEN_BIT)
+                                                     | (flags & 0x18 if refnum_element else 0))
         ET.SubElement(holder, "bounds").text = "(%d, %d, %d, %d)" % (t, l, b, r)
         hparts = ET.SubElement(holder, "partsList")
         for p in labels:
@@ -4631,6 +4640,8 @@ class Composer:
         if label is None and array_element:
             # an array constant's element has no label part; LabVIEW's holder of it has a blank one
             hparts.append(self._blank_label("1507662", "8010", -15, 0))
+            if refnum_element and element_name:
+                hparts[-1].find("textRec/text").text = '"%s"' % lv_text(unescape(element_name))
         if not fp:
             glyph = ET.SubElement(hparts, "SL__arrayElement", {"class": "cosm", "uid": str(self.alloc())})
             for tag, text in (("objFlags", "2096"), ("partID", "120"), ("masterPart", "9"),
@@ -4655,8 +4666,9 @@ class Composer:
             for e in self.bd.iter("ddoUID"):
                 if (e.text or "").strip() == holder.get("uid"):
                     e.text = ddo.get("uid")
-        if flags & FP_HIDDEN_BIT:
-            ddo.find("objFlags").text = str(flags & ~FP_HIDDEN_BIT)
+        dropped = 0x38 if refnum_element else FP_HIDDEN_BIT
+        if flags & dropped:
+            ddo.find("objFlags").text = str(flags & ~dropped)
         at = list(ddo).index(ddo.find("objFlags")) + 1 if ddo.find("objFlags") is not None else 0
         ddo.insert(at, ET.Element("partID"))
         ddo[at].text = "8010"
