@@ -708,8 +708,11 @@ between two runs of the old in-place write as between the old and the new route
 not read RSRC 0 Header` in one agent while another generated that VI). A reader that polled the path saw files of 0 bytes and
 of part of the length. Every write of a `.vi`, `.vit`, `.vim`, `.ctl` or `.ctt` by the server and every `pylv` rebuild now
 goes to `<name>.<id>.part~` beside the target and is renamed over it (`ViSwap`). A target held open for longer than 2 s, a
-read-only one or a link is written in place as before. The composer also reads an unreadable callee again, up to
-six times, for as long as its bytes change; one that stays broken is refused at once.
+read-only one or a link is written in place as before. The composer also reads an unreadable callee again
+whenever its bytes change, for 10 s at most, and refuses one whose bytes stayed the same for 1 s. Until 2026-12-27 it was six
+reads, and one look 0.25 s after a read that found the bytes unchanged ended it: the test of it failed that way in the v4.2.2
+release run. Reproduced with a file written in 21 steps: refused 1 of 4 with one pause of 0.7 s, 1 of 4 at 150 ms a step and
+4 of 4 at 250 ms; none of these 12 since. A write of 12.6 s is still refused, at 10 s.
 
 **A caller read while its callee is being written** (ATM run 47, 2026-12-26). The write itself is whole, but the callee may
 be BROKEN between two versions of it, and the caller's `execState` then is 0 with `ROOT CAUSE: Dependency is broken`. Four

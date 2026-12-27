@@ -218,9 +218,13 @@ public sealed class ComposerOperandTypeTests : IDisposable
         }
     }
 
-    /// <summary>A callee another agent is writing right now is read again; one that stays broken is refused.</summary>
-    [Fact]
-    public async Task A_callee_half_written_is_read_once_it_is_whole()
+    /// <summary>A callee another agent is writing right now is read again, also when the writer pauses
+    /// or is slow; one that stays broken is refused.</summary>
+    [Theory]
+    [InlineData(20, 60, 0)]
+    [InlineData(10, 60, 500)]       // a pause half way
+    [InlineData(12, 250, 0)]        // about 3 s in all
+    public async Task A_callee_half_written_is_read_once_it_is_whole(int steps, int everyMs, int pauseMs)
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return;
         var (made, failed, callee) = await ComposeAsync(setup, Operand(4200, "In", "int32").Replace("_name=", "conIdx=\"0\" _name="), "Callee");
@@ -230,10 +234,10 @@ public sealed class ComposerOperandTypeTests : IDisposable
         System.IO.File.WriteAllBytes(callee, []);
         var compose = ComposeAsync(setup, body, "Caller");
         var size = 0;
-        while (!compose.IsCompleted && size < whole.Length)      // grows every 60 ms, whole after about 1.2 s
+        for (var step = 0; !compose.IsCompleted && size < whole.Length; step++)
         {
-            await Task.Delay(60);
-            size = Math.Min(whole.Length, size + whole.Length / 20 + 1);
+            await Task.Delay(everyMs + (step == steps / 2 ? pauseMs : 0));
+            size = Math.Min(whole.Length, size + whole.Length / steps + 1);
             try { System.IO.File.WriteAllBytes(callee, whole[..size]); } catch (IOException) { }
         }
         System.IO.File.WriteAllBytes(callee, whole);
