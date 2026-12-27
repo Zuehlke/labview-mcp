@@ -17,10 +17,7 @@ public sealed class ReaderInstallationTypedefTests
     public async Task A_typedef_of_the_installation_is_named_or_reported(string example, string expected, string unwanted)
     {
         // NI's `<vilib>|...|X.ctl` links were dropped with no word: 75 bindings in 56 shipping examples
-        if (AixmlComposer.Locate(out _) is not { } setup) return;
-        var ni = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "National Instruments");
-        var vi = !Directory.Exists(ni) ? null : Directory.EnumerateDirectories(ni, "LabVIEW 20*").Select(d => Path.Combine(d, "examples", example)).LastOrDefault(File.Exists);
-        if (vi is null) return;
+        if (AixmlComposer.Locate(out _) is not { } setup || ShippingExamples.Find(example) is not { } vi) return;
         using var tree = new TempTree("lvmcp-reader-");
         var back = tree.PathOf("back.xml");
         var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"), [vi, back], 300, default);

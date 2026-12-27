@@ -30,18 +30,18 @@ public sealed class TypedefNotCarriedTests
     }
 
     [Fact]
-    public async Task Both_export_tools_name_the_array_typedef_of_a_matrix()
+    public async Task Both_export_tools_name_a_typedef_inside_a_plain_control()
     {
         if (AixmlComposer.Locate(out _) is not { } setup ||
-            ShippingExamples.Find(@"Mathematics\Linear Algebra\Matrix to a Power.vi") is not { } vi) return;
+            ShippingExamples.Find(@"Design Patterns\Actor Framework\Utilities\Build Order.vi") is not { } vi) return;
         using var tree = new TempTree("lvmcp-notcarried-");
         var one = JsonNode.Parse(await AixmlTools.ReadViCoreAsync(vi, tree.PathOf("one.xml"), returnContent: false,
             maxContentChars: 1000, timeoutSeconds: 180, refresh: false, roots: []))!;
-        Assert.Contains("RealMatrix.ctl", one["typedefNotCarried"]!.ToJsonString());
+        Assert.Contains("Drink Type.ctl", one["typedefNotCarried"]!.ToJsonString());
         Assert.Contains("lvai_bind_pane_typedef", (string?)one["typedefNote"]);
 
         var many = JsonNode.Parse(await new AixmlTools().ConvertVisToAixmlCoreAsync(vi, tree.PathOf("many"),
             returnContent: false, maxContentChars: 1000, timeoutSeconds: 180, refresh: false, roots: []))!;
-        Assert.Matches("typedefNotCarried[^]]*RealMatrix.ctl", many.ToJsonString());
+        Assert.Matches("typedefNotCarried[^]]*Drink Type.ctl", many.ToJsonString());
     }
 }
