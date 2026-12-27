@@ -37,7 +37,8 @@ public sealed class PatchEditTests
     private sealed record Result(int Exit, string Error, XElement Before, XElement? After, bool Written);
 
     /// <summary>Composes the probe, exports it, edits the export and patches the file.</summary>
-    private static async Task<Result?> PatchAsync(Action<XElement> edit, string? example = null)
+    private static async Task<Result?> PatchAsync(Action<XElement> edit, string? example = null,
+                                                   Func<AixmlComposer.Setup, string, Task>? written = null)
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return null;
         using var tree = new TempTree("lvmcp-patch-");
@@ -48,7 +49,7 @@ public sealed class PatchEditTests
             return (run.ExitCode, run.StdErr);
         }
         var vi = P("Probe.vi");
-        if (example is not null) File.Copy(example, vi);
+        if (example is not null) CopyWithNeighbours(example, tree.Root, ref vi);
         else
         {
             await File.WriteAllTextAsync(P("p.xml"), Probe);
@@ -66,8 +67,24 @@ public sealed class PatchEditTests
         {
             Assert.Equal(0, (await Run("vi2aixml.py", P("Out.vi"), P("is.xml"))).Exit);
             after = XDocument.Load(P("is.xml")).Root;
+            if (written is not null) await written(setup, P("Out.vi"));
         }
         return new Result(exit, error, before, after, File.Exists(P("Out.vi")));
+    }
+
+    /// <summary>The example's folder copied: its class or subVIs are found beside it.</summary>
+    private static void CopyWithNeighbours(string example, string to, ref string vi)
+    {
+        var from = Path.GetDirectoryName(example)!;
+        var dir = Path.Combine(to, "example");
+        foreach (var f in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(dir, Path.GetRelativePath(from, f));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(f, target);
+            File.SetAttributes(target, FileAttributes.Normal);
+        }
+        vi = Path.Combine(dir, Path.GetFileName(example));
     }
 
     private static XElement Uid(XElement vi, string uid) => vi.Descendants().Single(e => e.Attribute("uid")?.Value == uid);
@@ -102,6 +119,26 @@ public sealed class PatchEditTests
         var made = r.After!.Elements("Indicator").Single(e => e.Attribute("_name")!.Value == "root");
         Assert.Contains(Uid(r.After!, "4240").Attribute("outputs")!.Value.Split(':')[1], node.Attribute("inputs")!.Value);
         Assert.Contains(made.Attribute("inputs")!.Value.Split(':')[1], node.Attribute("outputs")!.Value);
+    }
+
+    [Fact]
+    public async Task New_terminals_take_the_slot_and_the_kind_the_edit_names()
+    {
+        (string Name, string Slot, string? Kind)[] made = [("a", "0", "required"), ("b", "1", "optional"), ("c", "2", "recommended"), ("d", "3", null)];
+        var r = await PatchAsync(vi =>
+        {
+            foreach (var (name, slot, kind) in made)
+                Add(vi, $"<Control _name=\"{name}\" type=\"double\" uid=\"9000{slot}\" uid_parent=\"root\" value=\"0\" conIdx=\"{slot}\""
+                        + (kind is null ? "" : $" connection=\"{kind}\"") + $" outputs=\"value:9000{slot}.v\"/>");
+        });
+        if (r is null) return;
+        Assert.True(r.Exit == 0, r.Error);
+        AssertUntouched(r.Before, r.After!);
+        foreach (var (name, slot, kind) in made)
+        {
+            var c = r.After!.Elements("Control").Single(e => e.Attribute("_name")!.Value == name);
+            Assert.Equal((slot, kind ?? "required"), (c.Attribute("conIdx")!.Value, c.Attribute("connection")!.Value));
+        }
     }
 
     [Fact]
@@ -169,5 +206,68 @@ public sealed class PatchEditTests
         Assert.True(r.Exit == 0, r.Error);
         AssertUntouched(r.Before, r.After!);
         Assert.Contains(r.After!.Elements("Indicator"), e => e.Attribute("_name")!.Value == "added");
+    }
+
+    /// <summary>BDEx holds one entry per link record: a call exchanged is one off and one on. One short was "error of type 200"
+    /// on load (2026-12-27); a plain append or a plain delete counted right.</summary>
+    [Fact]
+    public async Task A_class_call_exchanged_leaves_one_link_count_per_record()
+    {
+        if (ShippingExamples.Find(@"Object-Oriented Programming\Data Encapsulation\Data Encapsulation.vi") is not { } example) return;
+        (int Count, int Records)? counted = null;
+        var r = await PatchAsync(vi =>
+        {
+            var call = vi.Descendants("Call").First(c => c.Attribute("target")!.Value.Contains("Write data member A"));
+            var old = call.Attribute("uid")!.Value;
+            call.SetAttributeValue("uid", "990001");
+            foreach (var a in vi.Descendants().Attributes().Where(a => a.Name == "inputs" || a.Name == "outputs"))
+                a.Value = System.Text.RegularExpressions.Regex.Replace(a.Value, $@"(?<=[:,]){old}\.", "990001.");
+        }, example, async (setup, vi) =>
+        {
+            var dir = Path.Combine(Path.GetDirectoryName(vi)!, "back");
+            Directory.CreateDirectory(dir);
+            var main = Path.Combine(dir, "Out.xml");
+            var run = await PyLabview.RunAsync(setup.Bundle, setup.Bundle.ReadRsrcPy, ["-x", "-i", vi, "-m", main], 120, default);
+            Assert.True(run.ExitCode == 0, run.StdErr);
+            var root = XDocument.Load(main).Root!;
+            var data = await File.ReadAllBytesAsync(Path.Combine(dir, root.Element("BDEx")!.Element("Section")!.Attribute("File")!.Value));
+            counted = ((data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3],
+                       root.Element("LIbd")!.Element("Section")!.Elements().First().Elements().Count());
+        });
+        if (r is null) return;
+        Assert.True(r.Exit == 0, r.Error);
+        Assert.True(counted!.Value.Count > 0);
+        Assert.Equal(counted.Value.Records, counted.Value.Count);
+    }
+
+    /// <summary>The server writes `X.lvlib:Y.vi` as `X.lvlib\3AY.vi` before it compares: the same callee, not an exchanged call.</summary>
+    [Fact]
+    public async Task A_target_with_its_colon_escaped_is_the_same_call()
+    {
+        if (ShippingExamples.Find(@"Object-Oriented Programming\Data Encapsulation\Data Encapsulation.vi") is not { } example) return;
+        var r = await PatchAsync(vi =>
+        {
+            foreach (var c in vi.Descendants("Call")) c.SetAttributeValue("target", c.Attribute("target")!.Value.Replace(":", @"\3A"));
+            Add(vi, "<Constant type=\"double\" uid=\"990001\" uid_parent=\"root\" value=\"7.5\" outputs=\"value:990001.v\"/>");
+            Add(vi, "<Indicator _name=\"added\" type=\"double\" uid=\"990002\" uid_parent=\"root\" value=\"0\" inputs=\"value:990001.v\"/>");
+        }, example);
+        if (r is null) return;
+        Assert.True(r.Exit == 0, r.Error);
+        AssertUntouched(r.Before, r.After!);
+    }
+
+    /// <summary>A primitive the composer has by name and the reader only by number is found again in the written file.</summary>
+    [Fact]
+    public async Task A_primitive_the_reader_has_no_name_for_passes_the_reading_back()
+    {
+        if (ShippingExamples.Find(@"Collections\Map Collection - Word Counting.vi") is not { } example) return;
+        var r = await PatchAsync(vi =>
+        {
+            var map = vi.Descendants("Indicator").First(i => i.Attribute("type")!.Value.StartsWith("map{")).Attribute("inputs")!.Value.Split(':', 2)[1];
+            Add(vi, $"<Node _name=\"Collection Size\" uid=\"990001\" uid_parent=\"root\" inputs=\"collection:{map}\" outputs=\"size:990001.s\"/>");
+            Add(vi, "<Indicator _name=\"added\" type=\"int32\" uid=\"990002\" uid_parent=\"root\" value=\"0\" inputs=\"value:990001.s\"/>");
+        }, example);
+        if (r is null) return;
+        Assert.True(r.Exit == 0, r.Error);
     }
 }

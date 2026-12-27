@@ -557,7 +557,7 @@ and listed callers saved). Callers of a changed typedef keep the old type on dis
 | what you are doing | route |
 |---|---|
 | create a NEW VI | AIXML (`lvai_generate_vi`) |
-| edit an EXISTING VI | `pylv_route` first; an AIXML edit is a FULL REGENERATION |
+| edit an EXISTING VI | `lvai_edit_vi` with the edited AIXML export: the difference is written into the ORIGINAL file, everything else stays; only what it refuses (`notPatched`) is a FULL REGENERATION (`docs/in-place-edits.md` §17) |
 | widen or change a numeric's type, or swap a primitive of the same shape, in EXISTING code | `lvai_set_representation`, `lvai_replace_primitive` - in place, nothing regenerated; a representation is written into the FILE by default where its wire reaches only indicators and subVI inputs - byte for byte LabVIEW's save, the pin kept - and goes to LabVIEW otherwise (`fileRouteSkipped`, `docs/in-place-edits.md` §12); a primitive likewise for a same-family pair replacing every match (Add/Subtract, Greater?/Less?, And/Exclusive Or, ...; §13) |
 | a Boolean's palette look in EXISTING code (Push Button -> Vertical Slide Switch, Round LED -> Square LED) | `lvai_replace_controls` `{"control","look"}` - written into the FILE by default, as LabVIEW 2026's Replace saves it: diagram and type table byte-identical, the body's top-left kept (NOT centred, as a 2025 hand-over said), same-part colours carried; a ring or a held VI goes to LabVIEW (`fileRouteSkipped`), `docs/custom-controls.md` "Palette looks in the file" |
 | a custom `.ctl`'s or a palette's look (Fuse, Silver, a folder) for EXISTING controls | `lvai_replace_controls` `ctl`/`controlStyle` - each control BUILT IN THE FILE from its `.ctl`'s object by default (issue #259), as a palette drop builds it; LabVIEW's Replace kept classic colours, widths and text modes and renamed labels, so it is the fallback only (a typedef, a constant, a held VI: `fileRouteSkipped`), `docs/custom-controls.md` "Existing VIs" |
@@ -585,10 +585,11 @@ under the `grpc` key and are still served. `docs/aixml-backends.md`.
 Tests put the reader, composer and ActiveX run in their hands with `PyLabviewStandIn.Use()`; no
 test reaches a real LabVIEW through it.
 
-**THERE IS NO SURGICAL EDIT: `lvai_apply_aixml_to_vi` answered `errorCode 0` and changed nothing, and
-was removed with NI's gRPC tools on 2026-12-21** (`docs/grpc-removal-plan.md`). So an edit is a full regeneration, and **a VI whose existing
-front panel must survive cannot be edited**: say so and let the user choose - EXCEPT two edits
-made in place through VI Server, which keep panel, layout, icon and typedef links: a numeric's representation (`lvai_set_representation`, on a
+**AN EDIT GOES INTO THE ORIGINAL FILE WITH `lvai_edit_vi`** (2026-12-27; this rule said "there is no surgical edit" until
+then - NI's `lvai_apply_aixml_to_vi` changed nothing and was removed on 2026-12-21). It keeps panel, layout, icon and wires of
+all that was not edited, reads the file back, and regenerates only what it refuses, saying so (`route`,
+`notPatched`). **For a VI whose existing front panel must survive pass `regenerate: false`**; refused there, say so and let the
+user choose. `docs/in-place-edits.md` §17. Two smaller edits are made in place through VI Server, which keep panel, layout, icon and typedef links: a numeric's representation (`lvai_set_representation`, on a
 VI or a typedef `.ctl`, whose callers are backed up and saved with `projectPath`) and a primitive
 of the SAME SHAPE (`lvai_replace_primitive`). Both refuse a VI that is broken before the edit; a
 primitive of another shape is saved BROKEN and reported, with a backup - never repaired by
@@ -803,6 +804,7 @@ document; `experiments/` does not ship.
 | LUnit; mocks | `docs/labview-lunit-testing.md`, `docs/labview-lmock-mocking.md` | `lvai_lunit_*`, `lvai_generate_mock_class` |
 | Placeholders and swaps | `docs/labview-unit-testing.md` §3a | `lvai_placeholder_subvi`, `lvai_swap_subvis` |
 | Change one constant | `docs/in-place-edits.md` §11, `docs/cold-build-typedef-gdevcon.md` §7 | `lvai_set_constant` |
+| Edit an existing VI from its AIXML, the original kept | `docs/in-place-edits.md` §17 | `lvai_edit_vi` |
 | Change a numeric's representation, replace a primitive, delete a node or insert one into a wire, in place | `docs/in-place-edits.md` | `lvai_set_representation`, `lvai_replace_primitive`, `lvai_delete_node`, `lvai_insert_node` |
 | pylabview route and edits | `docs/pylabview-controls.md`, `docs/connector-pane-repair.md` | `pylv_route`, `pylv_apply` |
 | Stale compiled code | `docs/pylabview-stale-compiled-code.md` | `pylv_apply` |

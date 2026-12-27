@@ -760,8 +760,6 @@ class DiagramEdit:
             raise Refusal("noLinkBlock", "the VI's %s block holds no record list" % block)
         if block == "LIbd":
             self.bdex_add = getattr(self, "bdex_add", 0) + 1
-            self.bdex_records_before = getattr(self, "bdex_records_before",
-                                               len([r for r in holder if isinstance(r.tag, str)]))
         holder.append(rec)
 
     def compose_donor(self, what, i_name, o_name, src_tree, snk_tree, compose_args):
@@ -1257,7 +1255,10 @@ class DiagramEdit:
         path = os.path.join(self.dir, sec.get("File"))
         data = _read(path)
         n = int.from_bytes(data[:4], "big") if len(data) >= 4 else -1
-        if n <= 0 or len(data) != 4 + 4 * n or n != getattr(self, "bdex_records_before", -1):
+        holder = self.main_raw.find("LIbd/Section/*")
+        # against the records as they are now: an edit that also REMOVES one (a call exchanged) found the count of
+        # before the append and left the entry out, "error of type 200" on load (2026-12-27)
+        if n <= 0 or len(data) != 4 + 4 * n or holder is None or n + add != len([r for r in holder if isinstance(r.tag, str)]):
             return      # the composer's empty form loads whatever the records
         _write(path, (n + add).to_bytes(4, "big") + data[4:] + b"\0" * (4 * add))
 

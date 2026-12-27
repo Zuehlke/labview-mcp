@@ -22,12 +22,15 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-import aixml2vi
-import heap_edit
-import lvheap
-import vi2aixml
-import wire_route
-from heap_edit import Refusal, _set_count, copy_el
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import aixml2vi  # noqa: E402
+import heap_edit  # noqa: E402
+import lvheap  # noqa: E402
+import vi2aixml  # noqa: E402
+import wire_route  # noqa: E402
+from heap_edit import Refusal, _set_count, copy_el  # noqa: E402
 
 PARTS = heap_edit.PARTS
 un = aixml2vi.unescape
@@ -38,6 +41,9 @@ NETS = {"count": ("#count", False), "maxin": ("#maxin", True), "maxout": ("#maxo
 BORDER = ("Tunnel", "ShiftReg", "Left", "Right", "CaseFrame", "Condition")      # parts of a structure, no objects of a diagram
 SHELLS = ("While Loop", "For Loop", "Case Structure")      # the structures whose border this writes to
 GAP = 16
+# a pane terminal's kind: the bit on its control, the bit in the two pane types (pylv-conpane.py says where from)
+WRAPPER = {"required": 0x80, "recommended": 0x200, "optional": 0}
+SLOT = {"required": 0x1000, "recommended": 0x800, "optional": 0}
 
 
 def ports(el, attr):
@@ -53,10 +59,14 @@ def ports(el, attr):
 class Doc:
     """One AIXML document: elements by uid, and its nets as (source end, sink ends); an end is (uid, terminal, k-th of it)."""
 
-    def __init__(self, path):
-        with open(path, encoding="utf-8") as f:
-            self.text = f.read()
-        self.root = ET.fromstring(self.text)
+    def __init__(self, source):
+        """source: a file, or the root element of a document read already (which has no trailers)."""
+        if isinstance(source, ET.Element):
+            self.text, self.root = "", source
+        else:
+            with open(source, encoding="utf-8") as f:
+                self.text = f.read()
+            self.root = ET.fromstring(self.text)
         self.tail = re.findall(r"<\?lvmcp .*?\?>", self.text[self.text.rindex("</VI>") if "</VI>" in self.text else 0:], re.S)
         self.el, self.up = {}, {}
         self.nets = {}
@@ -107,7 +117,11 @@ class Doc:
 
     def rest(self, u):
         """Every attribute that is neither a net nor the element's place."""
-        return {k: v for k, v in self.el[u].attrib.items() if k not in NETS and k not in ("inputs", "outputs", "uid", "uid_parent")}
+        out = {k: v for k, v in self.el[u].attrib.items() if k not in NETS and k not in ("inputs", "outputs", "uid", "uid_parent")}
+        for k in ("target", "instance"):      # `X.lvclass:Y.vi` and `X.lvclass\3AY.vi` are one callee: the server writes the second
+            if k in out:
+                out[k] = un(out[k])
+        return out
 
 
 class Patch(heap_edit.DiagramEdit):
@@ -172,12 +186,18 @@ class Patch(heap_edit.DiagramEdit):
     # ---- what differs ------------------------------------------------------------------------
     def plan(self, was, now):
         self.was, self.now = was, now
-        lone = [t for t in now.tail if t not in was.tail]
-        gone = [t for t in was.tail if t not in now.tail]
-        if gone or lone:
-            raise Refusal("trailerChanged", "a trailer after </VI> differs: %s" % (lone or gone)[0][:120])
-        if {k: v for k, v in was.root.attrib.items()} != dict(now.root.attrib):
-            raise Refusal("viAttribute", "an attribute of <VI> differs")
+        # what the reader says about the linked files changes with THEIR dates: no part of the document
+        said = lambda t: re.match(r"<\?lvmcp (linkcheck|typedef|subvi)\b", t)
+        lone = [t for t in now.tail if t not in was.tail and not said(t)]
+        gone = [t for t in was.tail if t not in now.tail and not said(t)]
+        if lone:
+            raise Refusal("trailerChanged", "a trailer after </VI> differs: %s" % lone[0][:120])
+        self.notes = ["the document lacks %d of the export's lines after </VI>; the VI keeps what they say" % len(gone)] if gone else []
+        a, b = dict(was.root.attrib), dict(now.root.attrib)
+        self.description = None if a.get("description") == b.get("description") else un(b.get("description") or "")
+        diff = sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k) and k not in ("description", "_name"))
+        if diff:
+            raise Refusal("viAttribute", "%s of <VI> differs, which is not patched yet" % ", ".join(diff))
         if was.loose() != now.loose():
             raise Refusal("netNoSource", "a net without a source differs: %s" % sorted(set(map(str, now.loose())) ^ set(map(str, was.loose())))[:3])
         self.added = [u for u in now.el if u not in was.el]
@@ -194,9 +214,9 @@ class Patch(heap_edit.DiagramEdit):
             same = a.tag == b.tag and not diff and self.grown(was.names(u), now.names(u)) is None
             if same:
                 continue
-            if b.tag == "Constant" or (b.tag in ("Node", "Call", "FixedConst") and a.tag not in BORDER):
+            if b.tag == "Constant" or (b.tag in ("Node", "Call", "FixedConst", "FreeLabel") and a.tag == b.tag):
                 self.replaced.append(u)
-            elif b.tag in ("Control", "Indicator") and diff and set(diff) <= {"value", "items"} and self.grown(was.names(u), now.names(u)) is None:
+            elif b.tag in ("Control", "Indicator") and diff and set(diff) <= {"value", "items", "description"} and self.grown(was.names(u), now.names(u)) is None:
                 self.values.append(u)
             elif b.tag in ("Control", "Indicator") and not diff:
                 continue
@@ -220,7 +240,7 @@ class Patch(heap_edit.DiagramEdit):
         old = set(self.removed)
         self.lost = [u for u in self.removed if was.up[u] not in old]
         for u in self.lost:
-            if was.el[u].tag in BORDER + ("FreeLabel",):
+            if was.el[u].tag in BORDER:
                 raise Refusal("borderChanged", "%s %s is gone, which is not patched yet" % (was.el[u].tag, u))
 
     @staticmethod
@@ -338,6 +358,10 @@ class Patch(heap_edit.DiagramEdit):
                 code = aixml2vi.main(args + ["--keep", bundle, xml, vi])
             if code:
                 raise Refusal("composerRefused", (err.getvalue() or out.getvalue()).strip()[-1500:])
+            self.notes += [l for l in out.getvalue().splitlines() if l.startswith("WARNING")]
+            loose = next((l for l in out.getvalue().splitlines() if l.startswith(aixml2vi.TYPEDEF_NOT_BOUND_REPORT)), None)
+            if loose:      # lvai_generate_vi binds these with LabVIEW's Replace; here the binding would be lost in silence
+                raise Refusal("typedefNotBound", loose[len(aixml2vi.TYPEDEF_NOT_BOUND_REPORT):].replace("|", ": "))
             main = os.path.join(bundle, os.path.splitext(os.path.basename(vi))[0] + ".xml")
             self.donor = Patch(main, vi)
             self.donor.called = self.names_of(root, self.donor.aixml)
@@ -358,7 +382,8 @@ class Patch(heap_edit.DiagramEdit):
             for side, e in ((0, a), (1, b)):
                 for c in e:
                     if isinstance(c.tag, str) and c.get("uid"):
-                        kind = (c.tag, re.sub(r"\d+", "", c.get("_id") or "")) if c.tag in BORDER else (c.tag, c.get("uid"))
+                        kind = (c.tag, re.sub(r"\d+", "", c.get("_id") or "")) if c.tag in BORDER \
+                            else (c.tag, c.get("comment") if c.tag == "FreeLabel" else c.get("uid"))
                         by.setdefault(kind, ([], []))[side].append(c)
             for (tag, _), (x, y) in by.items():
                 if tag == "Tunnel":
@@ -384,7 +409,7 @@ class Patch(heap_edit.DiagramEdit):
     def object_of(self, u):
         """The donor's heap object of element u: a node, a constant's or a panel terminal's term."""
         d = self.donor
-        e = d.defs.get(u)
+        e = d.defs.get(next((k for k, v in d.called.items() if v == u), u))
         hit = [t for (x, n, k, s), t in d.ends().items() if x == u]
         if e is not None and self.now.el[u].tag not in ("Constant", "FixedConst", "Control", "Indicator"):
             return e
@@ -1012,7 +1037,9 @@ class Patch(heap_edit.DiagramEdit):
             res = self.route(touched)
             self.sound()
             self.stamp()
-            return {"added": len(self.added), "replaced": len(self.replaced), "removed": len(self.removed), "values": len(self.values),
+            return {"unchanged": not (work or self.lost or touched or self.description is not None),
+                    "fresh": sorted(self.replaced), "warnings": self.notes, "description": self.description is not None,
+                    "added": len(self.added), "replaced": len(self.replaced), "removed": len(self.removed), "values": len(self.values),
                     "wiresWritten": len(touched), "wiresRouted": res["wiresRouted"], "objectsMoved": len(self.pushed)}
         finally:
             if hasattr(self, "scratch"):
@@ -1120,17 +1147,14 @@ class Patch(heap_edit.DiagramEdit):
             f.remove(num)
         fl = f.find("objFlags")
         out = el.tag == "Indicator"
-        rec = {"required": 0x10000, "optional": 0x40000}.get(el.get("connection"), 0x200 + 0x10000)
+        kind = el.get("connection") or "required"      # as the composer reads one left out
+        if kind not in WRAPPER:
+            raise Refusal("connectionKind", "a new terminal that is `%s` is not written yet" % kind)
         if fl is None:
             fl = ET.Element("objFlags")
             f.insert(0, fl)
-        fl.text = str({"required": 66048 | 0, "optional": 66048}.get("", 66048) + (1 if out else 0)) if el.get("connection") in (None, "recommended") \
-            else self.other_flags(el.get("connection"), out)
-        self.slots = getattr(self, "slots", []) + [(slot, f, out, el.get("connection") or "required")]
-
-    @staticmethod
-    def other_flags(conn, out):
-        raise Refusal("connectionKind", "a new terminal is `recommended` here; %r is not written yet" % conn)
+        fl.text = str(int(fl.text or 0) & ~0x280 | 0x10000 | WRAPPER[kind] | (1 if out else 0))
+        self.slots = getattr(self, "slots", []) + [(slot, f, out, kind)]
 
     def set_default(self, u):
         """A control's default value, or a ring's or enum's items: out of the composed twin, the control itself stays."""
@@ -1142,6 +1166,20 @@ class Patch(heap_edit.DiagramEdit):
         old, new = of(self.fp, u), of(self.donor.fp, u)
         tid = lambda e: int(lvheap.TYPEID_RE.fullmatch(e.findtext("typeDesc").strip()).group(1))
         was, now = self.was.el[u], self.now.el[u]
+        if was.get("description") != now.get("description"):
+            a, b = old.find("ddo"), new.find("ddo").find("description")
+            c = a.find("description")
+            if c is not None:
+                a.remove(c)
+            if b is not None:
+                b = copy_el(b)
+                if b.get("uid"):
+                    b.set("uid", str(self.alloc()))
+                td = a.find("typeDesc")
+                a.insert(list(a).index(td) if td is not None else len(a), b)
+            self.fp_dirty = True
+        if was.get("value") == now.get("value") and was.get("items") == now.get("items"):
+            return
         if was.get("items") != now.get("items"):
             if old.find("ddo").get("class") != new.find("ddo").get("class") or old.find("ddo").get("class") != "stdRing":
                 raise Refusal("elementChanged", "the items of %s %s cannot be changed: it is a %s" % (now.tag, u, old.find("ddo").get("class")))
@@ -1170,6 +1208,15 @@ class Patch(heap_edit.DiagramEdit):
                 if n > 0 and len(data) == 4 + 4 * n and n == self.fpex_before:
                     heap_edit._write(p, (n + self.fpex_add).to_bytes(4, "big") + data[4:] + b"\0" * (4 * self.fpex_add))
         super().save()
+        if self.description is not None:
+            text = os.path.join(self.dir, "lvmcp-description.txt")
+            heap_edit._write(text, self.description.encode("utf-8"))
+            import contextlib, io, runpy
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = runpy.run_path(os.path.join(HERE, "..", "pylv-set-description.py"))["main"](["", self.main_xml, text])
+            os.remove(text)
+            if code:
+                raise Refusal("notWritable", "the VI's description could not be written")
 
     def write_slots(self):
         """The two pane types (CONP, CPC2) name each slot's type by flat id: both rewritten at the end of the list."""
@@ -1185,10 +1232,63 @@ class Patch(heap_edit.DiagramEdit):
             for slot, f, out, conn in self.slots:
                 hid = int(lvheap.TYPEID_RE.fullmatch(f.findtext("typeDesc").strip()).group(1))
                 kids[slot].set("TypeID", entry[shift + hid - 1].get("FlatTypeID"))
-                kids[slot].set("Flags", "0x%04X" % (0x800 + (0x100 if out else 0)))
+                kids[slot].set("Flags", "0x%04X" % (SLOT[conn] | (0x100 if out else 0)))
             sec.insert(list(sec).index(top), fn)
             entry[cid].set("FlatTypeID", str(len(flat)))
             flat.append(fn)
+
+
+def differences(was, now, is_, fresh=()):
+    """What the written file (`is_`, read back) holds that the edited document does not, and the other way round: [] when
+    they are the same. An element of the original goes by its uid, a new or exchanged one (`fresh`) by its kind and name."""
+    fresh = set(fresh)
+
+    def key(doc, u, back):
+        if u in was.el and (back or u not in fresh):
+            return u
+        e = doc.el[u]
+        # a polymorphic call goes by the instance: the one composed may name nothing else
+        name = un(e.get("_name") or e.get("instance") or e.get("target") or "") if e.tag not in BORDER + ("Constant", "FreeLabel") else ""
+        return "new %s %s" % (e.tag, re.split(r"[:\\\\/]", name)[-1])
+
+    def facts(doc, back):
+        out = collections.Counter()
+        for u, e in doc.el.items():
+            k = key(doc, u, back)
+            p = doc.up[u]
+            out["%s stands on %s" % (k, "root" if p == "root" else key(doc, p, back))] += 1
+            if k == u:
+                for a, v in doc.rest(u).items():
+                    out["%s %s %s has %s=%s" % (e.tag, u, un(e.get("_name") or ""), a, plain(v) if a == "value" else v)] += 1
+        for src, sinks in doc.wires().items():
+            out["a wire from %s %s to %s" % (key(doc, src[0], back), src[1], "; ".join(
+                sorted("%s %s" % (key(doc, x[0], back), x[1]) for x in sinks)))] += 1
+        out["the VI's description: " + un(doc.root.get("description") or "").replace("\r\n", "\n")] += 1
+        return out
+
+    def plain(v):
+        try:
+            return repr(float(v))
+        except ValueError:
+            return v
+    a, b = facts(now, False), facts(is_, True)
+    return ["not in the file: " + x for x in a - b] + ["only in the file: " + x for x in b - a]
+
+
+def read_back(main_xml, vi):
+    """The document of a written file, as vi2aixml.py exports it; vi is the path it stands at, for its links."""
+    p = heap_edit.DiagramEdit(main_xml, os.path.abspath(vi))
+    vi2aixml.set_typedef_ctls(p.aixml, p.reader.b.main, os.path.abspath(vi))
+    vi2aixml.escape_illegal_xml_chars(p.aixml)
+    for e in p.aixml.iter("Node"):      # the composer knows more primitives by name than the reader
+        if (e.get("_name") or "").startswith("?primResID "):
+            e.set("_name", labview_names().get(e.get("_name").split()[1], e.get("_name")))
+    return Doc(p.aixml)
+
+
+def labview_names():
+    with open(os.path.join(HERE, "primitive-names-labview.tsv"), encoding="utf-8") as f:
+        return dict(l.rstrip("\n").split("\t")[:2] for l in f if l.strip() and not l.startswith("#"))
 
 
 def esc(s):
@@ -1202,17 +1302,23 @@ def main(argv):
     try:
         main_xml = lvheap.extract(vi, d)
         p = Patch(main_xml, os.path.abspath(vi))
-        res = p.apply(Doc(x0), Doc(x1), args)
+        was, now = Doc(x0), Doc(x1)
+        res = p.apply(was, now, args)
         p.save()
         base = os.path.splitext(os.path.basename(main_xml))[0]
         import contextlib, io, runpy
         with contextlib.redirect_stdout(io.StringIO()):
-            runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pylv-strip-compiled.py"))["main"](d, base)
+            runpy.run_path(os.path.join(HERE, "..", "pylv-strip-compiled.py"))["main"](d, base)
         tmp = os.path.join(d, "out.vi")
         try:
             lvheap.rebuild(main_xml, tmp)
         except Exception as e:
             raise Refusal("notWritable", str(e)[-300:])
+        back = os.path.join(d, "back")
+        os.mkdir(back)
+        bad = differences(was, now, read_back(lvheap.extract(tmp, back), vi), res["fresh"])
+        if bad:
+            raise Refusal("notVerified", "; ".join(bad[:5]))
         shutil.copyfile(tmp, out)
         print(json.dumps(res))
         return 0

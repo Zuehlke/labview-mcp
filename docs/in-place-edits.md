@@ -8,7 +8,7 @@ Two edits of code that ALREADY EXISTS, made through VI Server so that nothing el
 | `lvai_replace_primitive` | replaces primitive nodes by another primitive, the IDE's right-click > Replace, and saves the VI | `scripts/lvai_replace_primitive.xml` |
 | `lvai_delete_node` | deletes ONE node from a diagram, its chain bypassed on request, in the FILE (section 14) | `scripts/pylv-delete-node.py` |
 | `lvai_insert_node` | puts ONE subVI or primitive into an existing wire, in the FILE (section 15) | `scripts/pylv-insert-node.py` |
-| (no tool yet) | writes a whole AIXML edit into the original file (section 17) | `scripts/aixml-pylabview/patch_edit.py` |
+| `lvai_edit_vi` | writes a whole AIXML edit into the original file and regenerates only where that is refused (section 17) | `scripts/pylv-edit-vi.py`, `scripts/aixml-pylabview/patch_edit.py` |
 
 ## 1. Why these are tools
 
@@ -998,9 +998,9 @@ the source's height, and `room` is false when there is none.
 On the same route as §14 and §15 (memory guard, extract, edit, strip, rebuild, check, backup, `execState`).
 Format, placement and measurements: `docs/diagram-comments.md`, "Wire labels".
 
-## 17. A whole AIXML edit written into the ORIGINAL file: `patch_edit.py`, 2026-12-26 (experiment, no tool yet)
+## 17. A whole AIXML edit written into the ORIGINAL file: `lvai_edit_vi`, 2026-12-27 (an experiment without a tool on 2026-12-26)
 
-An AIXML edit is a full regeneration: what the export does not carry is gone afterwards (a button's text, sizes, tab
+A regeneration loses what the export does not carry (a button's text, sizes, tab
 controls, pictures), the diagram is laid out anew, and a VI with ONE construct the composer has no part for cannot be edited
 at all. `scripts/aixml-pylabview/patch_edit.py` keeps the original and writes only the difference:
 
@@ -1020,14 +1020,27 @@ at all. `scripts/aixml-pylabview/patch_edit.py` keeps the original and writes on
 What it cannot carry it refuses by name (exit 2, `CANNOT PATCH (<kind>)`) and writes nothing: a control taken off the panel
 (`panelRemoved`), a tunnel or frame taken away or added to another structure than a loop or case (`borderChanged`), another
 attribute of a structure or control (`elementChanged`), a split panel (`panelLayout`), generated and locked code
-(`lockedCode`), a changed trailer (`trailerChanged`). The caller can regenerate instead.
+(`lockedCode`), a line after `</VI>` added or changed (`trailerChanged`; one left out changes nothing and is a warning), a
+typedef `ctl=` it cannot bind (`typedefNotBound`), an attribute of `<VI>` other than the description (`viAttribute`).
+Comments and the descriptions of the VI and of its controls are written too, and a new terminal's `connection`.
+
+**The tool.** `lvai_edit_vi viPath aiXmlFilePath` exports the VI afresh, compares, writes, rebuilds, reads the REBUILT file
+back and compares it with the edited document (`notVerified` and the original kept, if they differ), makes a backup and asks
+LabVIEW for `execState`. `route` says what happened:
+
+- `patched`: the edit is in the original. `ok: false` beside it means the VI holds the edit and is not executable.
+- `regenerated`: the edit was refused (`notPatched`: kind and reason) and the whole VI was generated through
+  `lvai_generate_vi`, with a backup. `regenerate: false` stops at the refusal, for a VI whose panel or diagram must survive.
+- `none`: nothing was written.
+
+A VI in LabVIEW's memory (`viInMemory`) and a document with new check errors stop the call; neither is regenerated.
 
 **Measured** (LabVIEW 2026 64-bit, on commit 0d012f2e where nothing else is said):
 
 | | patched | regenerated |
 |---|---|---|
 | 23 edits of NI's examples, run in LabVIEW | 22 right, 1 refused (`no constant encoding for MeasureData`); with `claude/codegen-integration` 23 right | 19 right, 4 refused; with `claude/codegen-integration` 23 right |
-| 136 examples the composer refuses even with `claude/codegen-integration`, a small edit in each | 125 written, everything else exports as before | 0 |
+| 136 of the 147 examples the composer refuses even with `claude/codegen-integration`, a small edit in each | 125 written, everything else exports as before | 0 |
 | 400 random examples, the same small edit (with `claude/codegen-integration`) | 396 written, everything else exports as before | not measured |
 
 The small edit: a new constant, `Increment` and an indicator on the top level, and one existing constant changed.
@@ -1040,7 +1053,21 @@ not loaded.
 ended while loading that file: `DAbort 0x1A7102DF: Fatal insanities(0x00000010)`, `Insane Wire`. `sound` exists since then, and
 `A_changed_constant_keeps_its_wire` tests it.
 
-**Not done:** no MCP tool calls it; two DQMH `Init Module.vi` are refused (`objectNotFound`, a changed constant), cause not looked for; the new wires take the composer's plain routes, not the layout engine's; a new control
+**Through the tool, 2026-12-27** (a server process of this branch, LabVIEW 2026 64-bit): the same 23 edits, 22 patched and 1
+regenerated (`no constant encoding for MeasureData`), all 23 right when run; 1 to 5 s each. The first run through the tool had 19
+right; the script alone had not shown why:
+
+- The server writes a call's `X.lvclass:Y.vi` as `X.lvclass\3AY.vi` before it compares, so every call of a class or library
+  member counted as exchanged. The two spellings are one callee now.
+- An exchanged call takes one link record off and puts one on. BDEx, which counts them, stayed one short: "VI has an error of
+  type 200" on load. `fix_bdex_added` goes by the records as they are now.
+- The check refused right files: a primitive the composer knows by name and the reader by number only, and a polymorphic call,
+  of which this composer writes the instance. Its very first version also read the file back without the typedef links.
+
+The examples the composer refuses are 147, not 136: a time limit had left 11 out unnoticed. With the reading back 134 are written, 13
+refused (8 `lockedCode`, 3 `netTwoSources`, 1 `panelLayout`, 1 `notWritable`), none by the reading back.
+
+**Not done:** two DQMH `Init Module.vi` are refused (`objectNotFound`, a changed constant), cause not looked for; the new wires take the composer's plain routes, not the layout engine's; a new control
 goes under the others at the left. Not measured: classes and libraries saved by another LabVIEW version, the 32-bit LabVIEW.
 
-Tests: `PatchEditTests`.
+Tests: `PatchEditTests`, `EditViToolTests`.
