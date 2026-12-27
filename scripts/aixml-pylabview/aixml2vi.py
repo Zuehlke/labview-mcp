@@ -13477,6 +13477,9 @@ class Composer:
                     # wire, not the quotes, says it is an enum (11 NI VIs refused as a string case)
                     kind = "enum"
                     items = [[self._case_item(x) for x in its] for its in items]
+                elif is_enum(it) and kind == "enum":
+                    # an item's name written WITHOUT quotes, `Voltage`
+                    items = [[self._case_item(x) for x in its] for its in items]
                 elif is_enum(it):
                     # NUMBERS on an enum wire - `Disabled` of a Property Node is one, though it reads as
                     # a uint8: they are item INDEXES. A value past the last item, or an open end written
