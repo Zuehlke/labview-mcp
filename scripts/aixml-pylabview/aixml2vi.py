@@ -12914,13 +12914,18 @@ class Composer:
         for owner, c in self.class_props.items():
             # PNOM per row of a CLASS PROPERTY NODE: the class, then the accessor VI's name
             # nested as 02, length, name; its cache list the propItem. NI's SFTP List
-            # Directory.vi writes the content as an id (3, 4); 0 loads the same (A/B, 2026-11-24)
+            # Directory.vi writes the content as an id (3, 4); 0 loads the same (A/B, 2026-11-24).
+            # ONE record per accessor with every row in its list, as LabVIEW saves DQMH's Main.vi: one per
+            # row was purged at load ("Purging redundant ... reference", ReferenceList, 2026-12-27)
+            rows = {}
             for vi_name, item_uid, key in c["items"]:
+                rows.setdefault((vi_name, key), []).append(item_uid)
+            for (vi_name, key), item_uids in rows.items():
                 name = lvheap.value_bytes(vi_name)
                 vivi = self.prop_accessors[key].get("rec")
                 index = list(lvin).index(vivi) if vivi is not None else 0
                 record(bdhp, "PNOM", owner, self._lit(bytes([2, len(name)]), name=True) + vi_name, index, heap_tail,
-                       cache=[item_uid])
+                       cache=item_uids)
         for owner, c in self.class_consts.items():
             # FPPI names the class objects, DDPI the constants holding them - the same uids for
             # a scalar class constant, the element and the array for an array of classes

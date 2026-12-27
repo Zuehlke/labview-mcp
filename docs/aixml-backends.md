@@ -5171,6 +5171,23 @@ The reader's own export of an unedited NI example did not compose again until th
   node and the report says so (2026-12-25). Checked on 111 automatic calls of 46 NI examples: no call LabVIEW saved is
   judged otherwise, but for one whose cached export names a Build Matrix as Build Array.
 
+## Two DQMH examples composed again and loaded (issue #301, 2026-12-27)
+
+The parts of Matthias Müller's fork taken over for #301 were checked together on Delacor's own examples: every VI
+of Template Example (42) and Thermal Chamber (184) exported, composed over a copy of its project, and the copy
+opened in LabVIEW 2026 (32-bit).
+
+- 224 of 226 composed; `Clone Registration AE.vi` (`cond=` on an output tunnel) and `Test TestStand Manager_DQMH
+  API.vi` (a tunnel of unknown type) are still refused and stayed the originals. All 226 are executable.
+- All 238 typedef instances are bound in the file (1 before), and all 32 polymorphic calls are `polyIUse` nodes with
+  the same `preferredInstIndex` as in the originals.
+- **One `PNOM` per accessor VI, with every row that uses it in its list.** The composer wrote one per property row, 14
+  for one accessor of a `Main.vi`; LabVIEW purged them at load (`Purging redundant ... reference`). Now as LabVIEW saves it.
+- What LabVIEW still logs at load for the composed copies and not for the originals, none of it fatal: repaired wire
+  tables (`WireTable::SanityCheck`), and 10 times `Could not find space in ReferenceList` from the three modules'
+  folders. That one is the DWarn of the composed knob above, but these `Main.vi` hold no knob; the cause is open.
+- Not measured: the recomposed modules RUNNING.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
