@@ -568,7 +568,7 @@ class NotBindable(Exception):
 
 
 # the refnums whose data is an object inside them, and so may be a typedef holder
-DATA_REFNUMS = ("Queue", "Notifier", "UserEvent", "DataValueRef")
+DATA_REFNUMS = ("Queue", "NotifierRef", "UserEvent", "DataValueRef")
 
 
 def with_typedefs_inside(tree, model, ctl, top=True):
