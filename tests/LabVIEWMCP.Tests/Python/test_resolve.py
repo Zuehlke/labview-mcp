@@ -8,6 +8,7 @@ no LabVIEW, no Program Files. The add-on layout copies the real one - <addon>\\<
 lvaddoninfo.json beside vi.lib, and lvai's Targets\\win32 - and the version and bitness rules
 were measured on LabVIEW 26.3.1 (resolve.select_addons).
 """
+import html
 import json
 import os
 import shutil
@@ -158,6 +159,20 @@ class Lookup(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_an_old_style_parent_link_is_followed(self):
+        # a class of LabVIEW 2019 or older has no Parent item, only ParentClassLinkInfo: the properties
+        # DQMH's Cloneable Module Admin inherits were refused as no property (2026-12-24)
+        comps = [b"<vilib>", b"Pkg", b"Base", b"Base.lvclass"]
+        body = struct.pack(">HH", 0, len(comps)) + b"".join(bytes([len(c)]) + c for c in comps)
+        data = b"\0\0\0\1\x0cBase.lvclass" + b"PTH0" + struct.pack(">I", len(body)) + body
+        bits = "".join(format(b, "08b") for b in data)
+        text = "".join(chr(0x21 + int(bits[i:i + 6].ljust(6, "0"), 2)) for i in range(0, len(bits), 6))
+        old = os.path.join(self.lib, "Test", "Old.lvclass")
+        write(old, LVCLASS.format(name="Old", iface="false", parent="").replace(
+            "\t<Item Name=\"Friends", "\t<Property Name=\"NI.LVClass.ParentClassLinkInfo\" Type=\"Bin\">%s</Property>\n"
+            "\t<Item Name=\"Friends" % html.escape(text), 1))
+        self.assertEqual([os.path.basename(p) for p in self.r.class_parents(old)], ["Base.lvclass"])
 
     def test_the_installation_comes_before_every_addon(self):
         # measured (lvaddons-probe4): an add-on copy of vi.lib\Utility\error.llb\Trim Whitespace

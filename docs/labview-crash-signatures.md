@@ -29,6 +29,11 @@ process watcher and turn a suspicion into a measurement.
 
 Search them for `DWarn`, `DAbort`, `minidump id` and `Executing:`.
 
+**The log stops after 100 entries** (measured 2026-12-25 on 26.3.1: exactly 100 `<DEBUG_OUTPUT>` entries, the last one cut
+off in the middle, and not a byte more in the hours of loading after it; `LabVIEW.exe` holds an INI key named
+`MaxDWarnsLogged`). So "it logged nothing" says something only while the file still grows. Count the entries first: a load
+of 520 VIs filled the log part of the way through, and every later comparison read as clean.
+
 ## The signature that was found
 
 Twice, identically, each with a minidump id:

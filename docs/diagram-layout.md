@@ -4152,3 +4152,19 @@ reached 13 px over the class constant beside it in `Test Measure Dispatch.vi`. T
 `lvbd_layout_write.py` writes the size too.
 
 Tests: `LayoutOoStationTests`, `test_layout_write.py`.
+
+### 8zc. A stacked shift register keeps its left terminals apart, 2026-12-27
+
+`Last Two Sum.vi` (a register with two left terminals) showed one of them: `lvbd_layout_write.py` gave EVERY left
+terminal the height of its right one, so a stack fell on one spot, in user code as in composed VIs. LabVIEW puts
+each 12 px under the one before, the first level with the right one (`Feedback Node - Setting a Delay Value.vi`: right
+27, left 27, 39, 51, 63, 75; `DC Centered Spectrum.vi`: 30, 42).
+
+- The writer places them in the order of the register's `lsrDCOList`; the composer does the same (it had them 24 px apart).
+- The dump's last field, `stackbelow` (written only for a loop with a stack), says per register how many px its further terminals take. The planner and the
+  polish step keep that room free of other ports, and level a wire with the terminal it really ends on.
+- `StackFloor` keeps a stack above the iteration terminal: the first fix left the lower terminal 4 px into the `i`.
+
+Measured in LabVIEW: `Last Two Sum.vi` 80, 92 with `i` at 112, executable, `[0,0,1,3]`; a copy of the NI example laid out on
+the file route 50, 62, 74, 86, 98, executable. Test: `ComposerStackedRegisterTests`, red with the old writer
+(27, 27, 27, 27). Not covered: a stacked register that carries the ERROR on the rail.

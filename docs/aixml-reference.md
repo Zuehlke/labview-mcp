@@ -468,7 +468,8 @@ is the same document as the one with every `uid_parent` and both `outputs` writt
 4. An output nobody reads is not created. On a Property Node that means an unread property is
    not on the node - write `outputs` if the node needs it for its own sake.
 5. The nets the reader's trailer names count too: `<?lvmcp dynreg ... net=?>` reads one,
-   `dynout` drives one.
+   `dynout` drives one; `<?lvmcp dynframe uid= in= out=?>` (a frame's own pair of dynamic event
+   terminals, where a frame registers again) drives `in` and reads `out`.
 6. Measured 2026-12-20: 52 AIXML files - written by agents in ATM run 12 and Sprinkler run 2, a
    reader export and the 17 skeletons - shortened this way and composed: the same VI, export for
    export, as the files as written; 25 % fewer characters (`docs/ideen-atm12-sprinkler2.md` §3.1).
@@ -1721,7 +1722,7 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Concatenate Strings` | `string`, `string` (74/108) | `concatenated string` |
 | `Compound Arithmetic` | `value`, `value`, `value` (78/107) | `result` |
 | `Generate User Event` | `user event`, `event data cluster`, `error in`, `priority (normal)` | `user event out`, `error out` |
-| `Feedback Node` | `initializer`, `next value` | `previous value` |
+| `Feedback Node` | `initializer` (in a loop: from AROUND it with no tunnel = read at every start of the loop; from inside = on the VI's first call), `next value`; `delay="5"` returns the value of five iterations ago, and `initializer` may then be an array of five, oldest first | `previous value` |
 | `Decrement` | `x` | `x-1` |
 | `Create User Event` | `user event datatype`, `error in` | `user event`, `error out` |
 | `To More Specific Class` | `reference`, `error in`, `target class` | `specific class reference`, `error out` |
@@ -2909,6 +2910,11 @@ uninitialized feedback node in a loop of three iterations (its previous value pl
 called twice in a row, the second call fed by the first: 3, then 6 - it keeps its value between
 calls. Without the hint the composer refuses by name and says to write it.
 
+Since 2026-12-24 a hinted Feedback Node waits for nothing: until then one whose previous value
+entered a Case Structure that computed its next value - the usual functional global - was refused
+as `case tunnel In1: no typed wire reaches it`, depending on the order of the elements. The reader
+writes the hint for a Feedback Node too (it did for shift registers only).
+
 ### Timestamp literals (pylabview, 2026-11-29)
 
 A `timestamp` Control, Constant, Indicator default or cluster element takes a VALUE - OUR
@@ -3019,6 +3025,13 @@ pointer in a 64-bit LabVIEW, the wizard's minimum-size and error-checking option
 (removed 2026-12-21) refused the node. An EXISTING node keeps travelling as the reader's `<?lvmcp clfn?>`
 after `</VI>` (`aixml-backends.md`).
 
+### Express VI: keep the reader's line after `</VI>` (2026-12-27)
+
+An Express VI's configuration is a VI inside its caller, so an export names it:
+`<?lvmcp express uid="352" id="<hash>" from="<file that holds it>"?>`. **Leave that line in an edited
+export.** Without it the Call is a new Express VI with the template's defaults, executable and with other
+results; with the file gone the composer refuses by name.
+
 ### Python Node: marshalling options (pylabview, 2026-12-16)
 
 The options of a Python Node's shortcut menu are attributes of the Node, each a list of arguments -
@@ -3127,10 +3140,10 @@ LabVIEW route) and kept all three holders and every link.
 
 Composed plain and left to LabVIEW's Replace, named as `typedefNotBound control|<label>|<why>`:
 - a `.ctl` that is no typedef (an NXG custom control);
-- a typedef owned by a library (its link names the library; not composed yet);
-- a typedef holding a typedef the composer cannot bind with it: one owned by a library, one that is
-  itself an array typedef, one inside a refnum's element, one whose file is missing or was changed
-  after the outer `.ctl` was saved;
+- a typedef holding a typedef the composer cannot bind with it: one that is itself an array typedef,
+  one inside a refnum that has no data object, one whose file is missing. (A typedef owned by a library,
+  one holding a library's typedef, and one whose copy of an inner typedef is older than that file were
+  left to Replace until issue #301; they are bound now, linked by the qualified name.)
 - a `.ctl` that is itself an ARRAY typedef;
 - a control with a style or class of its own;
 - a type that is not the terminal's.
@@ -4290,7 +4303,7 @@ LabVIEW draws it with the `.ctl`'s own 32 x 32 icon. The box, read off NI's own 
 `Custom.ctl` constant into `Create User Event`) and LabVIEW's box was not measured. It was measured
 on 2026-12-16 for the layout (`diagram-layout.md` §8w) and the exception was forgotten, so the
 Sprinkler main VI stood with two full clusters. The forum's case renders clean now. A constant that a
-`ctl=` binds through LabVIEW's Replace (a library's typedef) keeps the icon view. Existing VIs: the
+`ctl=` binds through LabVIEW's Replace keeps the icon view. Existing VIs: the
 file route of `lvai_layout_diagram` switches both kinds (§8s there). Tests:
 `ErrorConstantLookTests`, `test_node_widths.py`. Probes: `C:\Temp\LVMCP_ConstIcon` (not shipped).
 

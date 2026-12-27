@@ -157,6 +157,35 @@ public sealed class ComposerClassPropertyNodeTests
         }
     }
 
+    /// <summary>LabVIEW saves one PNOM per accessor with every row in its list; one per row was purged as
+    /// redundant when LabVIEW loaded a recomposed DQMH Main.vi (issue #301, 2026-12-27).</summary>
+    [Fact]
+    public async Task Two_reads_of_one_property_share_one_link_record()
+    {
+        var dir = FixtureCopy();
+        try
+        {
+            if (await ComposeInAsync(dir, """
+                <VI _name="Probe.vi" description="x">
+                  <Constant _name="m" type="ref{UDClassInst}" value="" uid="4200" uid_parent="root" outputs="value:4200.value"/>
+                  <Node _name="Property Node" type="{Motor.lvclass}" fields="read+Speed" uid="4201" uid_parent="root" inputs="reference:4200.value" outputs="reference out:4201.ref,Speed:4201.v"/>
+                  <Node _name="Property Node" type="{Motor.lvclass}" fields="read+Speed" uid="4202" uid_parent="root" inputs="reference:4201.ref" outputs="Speed:4202.v"/>
+                  <Indicator _name="v" type="double" value="0" uid="4203" uid_parent="root" inputs="value:4201.v"/>
+                  <Indicator _name="w" type="double" value="0" uid="4204" uid_parent="root" inputs="value:4202.v"/>
+                </VI>
+                """) is not { } got) return;
+
+            Assert.True(got.run.ExitCode == 0, got.run.StdErr);
+            var record = Assert.Single(System.Text.RegularExpressions.Regex.Matches(got.main, "<PNOM .*?</PNOM>",
+                System.Text.RegularExpressions.RegexOptions.Singleline)).Value;
+            Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(record, "<Offset>").Count);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
     [Fact]
     public async Task A_class_constant_seeding_a_shift_register_takes_its_class_from_the_node_inside()
     {

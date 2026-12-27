@@ -820,8 +820,8 @@ internal static class BuildContract
             (t.ConIdx is { } c ? $" conIdx=\"{c}\"" : "") +
             (t.Connection is { Length: > 0 } k ? $" connection=\"{k}\"" : "");
 
-        // a typedef the contract names is written BOUND when its .ctl exists (the composer binds a
-        // scalar one outside a library in the file; any other it reports typedefNotBound, and the
+        // a typedef the contract names is written BOUND when its .ctl exists (the composer binds it
+        // in the file, a library's too; an array typedef it reports typedefNotBound, and the
         // stub stays a plain copy - which the coercion-dot file route then recognises as drift)
         static string Ctl(Terminal t) =>
             t.Ctl is { } c && File.Exists(c) ? $" ctl=\"{Xml(c).Replace(@"\", @"\5C")}\"" : "";

@@ -513,10 +513,10 @@ the project close, and the next child is created with NO parent and no error. Re
 from the `.ctl` after composing (step `controlLook`) - a BOUND instance, `TDCC` link in the file,
 value and wiring kept; a typedef another library owns as well (measured 2026-11-29: a
 `Shared.lvlib:Mode.ctl` control and indicator, a `Config.ctl` constant as a queue's element type,
-the value through the queue). THE COMPOSER BINDS a typedef outside any
-library IN THE FILE - one holding another typedef and an ARRAY of one too, constants included
-(2026-12-25, `docs/typedef-constants.md` §3e) - (holder, TDCC and VICC as LabVIEW writes them; step
-`typedefsBound`), with no LabVIEW save, so a PINNED project keeps it. A library's typedef, an array
+the value through the queue). THE COMPOSER BINDS a typedef IN THE
+FILE - a library's, one holding another typedef and an ARRAY of one too, constants included
+(`docs/typedef-constants.md` §3e, §3f) - (holder, TDCC and VICC as LabVIEW writes them; step
+`typedefsBound`), with no LabVIEW save, so a PINNED project keeps it. An ARRAY
 typedef or a non-typedef `.ctl` still goes to LabVIEW's Replace (`typedefNotBound`).
 `docs/aixml-reference.md`, "THE COMPOSER BINDS IT IN THE FILE". An AIXML EDIT - export, edit, `lvai_generate_vi` - keeps
 them: the reader writes `ctl=` for every bound instance (from the file's TDCC

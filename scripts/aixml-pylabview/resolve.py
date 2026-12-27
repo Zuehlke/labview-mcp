@@ -50,6 +50,8 @@ import struct
 import time
 import xml.etree.ElementTree as ET
 
+import lvheap
+
 ANCHORS = (("<vilib>", "vi.lib"), ("<userlib>", "user.lib"), ("<instrlib>", "instr.lib"),
            ("<resource>", "resource"),
            # the help folder: the 3D Graph's properties dialog calls <helpdir>\_LaunchHelpUrl.vi
@@ -469,6 +471,19 @@ def libraries_of(vi):
     return []
 
 
+def typedef_owner(qual, ctl, resolver=None, dirs=None):
+    """The library or class file that owns the typedef `ctl`, whose qualified name is `qual`; None for a loose
+    one. Beside the .ctl or in a folder above it, else as a Call's owner is found."""
+    if len(qual) < 2:
+        return None
+    d = os.path.dirname(os.path.abspath(ctl))
+    for _ in range(8):
+        if exists(os.path.join(d, qual[-2])):
+            return os.path.join(d, qual[-2])
+        d = os.path.dirname(d)
+    return next(iter(resolver._owner_files(qual[-2], dirs)), None) if resolver is not None else None
+
+
 class Resolver:
     def __init__(self, lv_root=None, addons_root=None):
         self.lv_root = lv_root or _CONFIGURED["lv_root"] or labview_root()
@@ -623,11 +638,23 @@ class Resolver:
                 if not iface:
                     nxt = cand
                     break
+            if nxt is None and not any(i.get("Type") == "Parent" for i in root.iter("Item")):
+                nxt = self._parent_by_link_info(root, cur)
             if nxt is None:
                 break
             out.append(nxt)
             cur = nxt
         return out
+
+    def _parent_by_link_info(self, root, cls_file):
+        """The parent of a class written before the Parent item (LabVIEW 2019 and older), whose link is only in
+        NI.LVClass.ParentClassLinkInfo: DQMH's Cloneable Module Admin.lvclass, so `External Launch`, declared by
+        its parent, was refused as no property (2026-12-24)."""
+        for p in root.iter("Property"):
+            if p.get("Name") == "NI.LVClass.ParentClassLinkInfo" and p.text:
+                path = lvheap.path_parts(lvheap.parent_link_info(p.text)[1] or b"")
+                return self.linked_file(path[0], path[1], [cls_file]) if path else None
+        return None
 
     def linked_file(self, tp, comps, caller_files):
         """The file a link record's path ref names: TpVal 0 from one of the roots (`<vilib>`,

@@ -334,12 +334,21 @@ class Bind(rep.Edit):
         holds = inner is not None and aixml2vi.holds_typedef(inner)
         if inner is None or holds and not nested:
             raise Refusal("nestedTypedef", "%s holds a typedef of its own" % ctl)
-        why = aixml2vi.nested_typedef_problem(inner, ctl) if holds else None
-        if why:
-            raise Refusal("nestedTypedef", "%s: %s" % (ctl, why))
+        body_tree = tree
+        if holds:
+            inside = next((aixml2vi.typedef_qualified_name(e) for e in inner.iter("TypeDesc")
+                           if ":" in (aixml2vi.typedef_qualified_name(e) or "")), None)
+            if inside:
+                raise Refusal("nestedTypedef", "%s: it holds %s: its link names the library" % (ctl, inside))
+            try:
+                body_tree = aixml2vi.with_typedefs_inside(tree, inner, ctl)
+            except aixml2vi.NotBindable as ex:
+                if str(ex) == "its type is not the terminal's":
+                    raise Refusal("typeMismatch", "%r is not of the type %s defines" % (label, os.path.basename(ctl)))
+                raise Refusal("nestedTypedef", "%s: %s" % (ctl, ex))
         if inner.get("Type") == "Array" or tree.get("Type") == "Array":
             raise Refusal("arrayTypedef", "%r: an array typedef is not bound in the file" % label)
-        if aixml2vi._type_shape(aixml2vi.without_typedefs(inner) if holds else inner) != aixml2vi._type_shape(tree):
+        if not holds and aixml2vi._type_shape(inner) != aixml2vi._type_shape(tree):
             raise Refusal("typeMismatch", "%r is not of the type %s defines" % (label, os.path.basename(ctl)))
         inst = ET.Element("TypeDesc", {k: v for k, v in td.attrib.items() if k != "Format"})
         # Nested right after Type, as LabVIEW's own TypeDefs have it: the type table merges
@@ -349,7 +358,7 @@ class Bind(rep.Edit):
         for k, v in tree.attrib.items():
             if k not in ("Type", "Nested"):
                 body.set(k, v)
-        body.extend(copy.deepcopy(list(inner if holds else tree)))
+        body.extend(copy.deepcopy(list(body_tree)))
         inst.append(body)
         for lab in td.findall("Label"):
             inst.append(copy.deepcopy(lab))

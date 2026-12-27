@@ -51,7 +51,8 @@ internal static class LayoutPolish
         public DObject? Owner;
         public required Diagram Home;
         public int Y0, Y;                // top of the object / of the port
-        public int H;
+        public int H;                    // a stacked register's with its further left terminals (Below)
+        public int Below;
         public Box Ext;                  // what an object covers, label and tied comments included, at Y0
         public List<Box> Parts = [];     // Ext piece by piece: itself, and each comment tied to it
         public bool Movable, Left, Both, Error;
@@ -137,7 +138,8 @@ internal static class LayoutPolish
             var side = left || old.R >= o.Box.R - 4;
             ports[(o, t.ShiftRegister, t.Selector, t.Dynamic, t.Tunnel)] = new Var
             {
-                Port = t, Owner = o, Home = d, Y0 = t.Y, Y = t.Y, H = old.H, Left = left, Both = t.ShiftRegister,
+                Port = t, Owner = o, Home = d, Y0 = t.Y, Y = t.Y, H = old.H + (t.ShiftRegister ? o.Below(t.Tunnel) : 0),
+                Below = t.ShiftRegister ? o.Below(t.Tunnel) : 0, Left = left, Both = t.ShiftRegister,
                 Movable = side && !t.Dynamic && old.H < 30,
             };
         }
@@ -220,7 +222,7 @@ internal static class LayoutPolish
                 {
                     var p = PortAt(o, x, y, out var leftEnd);
                     if (p is null) return new End(null, b.L + x - o.Box.L, 0, b.T + y - o.Box.T + term.Box.H / 2, false);
-                    return new End(p, leftEnd ? b.L : b.R, p.H / 2, 0, false);
+                    return new End(p, leftEnd ? b.L : b.R, Middle(o, p, y, leftEnd), 0, false);
                 }
                 return new End(v, b.L + term.Box.L - o.Box.L + term.Box.W / 2, term.Box.T - o.Box.T + term.Box.H / 2, 0,
                                DiagramLayout.IsTopEntered(o, term));
@@ -229,7 +231,7 @@ internal static class LayoutPolish
             {
                 source = atLeft;
                 var ob = At(owner);
-                return new End(inner, atLeft ? ob.L + 5 : ob.R - 5, inner.H / 2, 0, false);
+                return new End(inner, atLeft ? ob.L + 5 : ob.R - 5, Middle(owner, inner, y, atLeft), 0, false);
             }
             return null;
         }
@@ -240,7 +242,7 @@ internal static class LayoutPolish
             {
                 if (k.Item1 != o || OldPort(o, v.Port!) is not { } old) continue;
                 if (old.Meets(x, y)) return v;
-                if (v.Both && Math.Abs(old.T - y) <= 2 && left) return v;
+                if (v.Both && left && y >= old.T - 2 && y <= old.T + v.Below + 2) return v;
             }
             return null;
         }
@@ -708,6 +710,11 @@ internal static class LayoutPolish
         }
     }
 
+    /// <summary>The middle of the terminal of <paramref name="v"/> a wire ends on: of a stacked register the
+    /// left one of several that stands at <paramref name="y"/>.</summary>
+    private static int Middle(DObject o, Var v, int y, bool left) =>
+        (v.H - v.Below) / 2 + (v.Below > 0 && left && OldPort(o, v.Port!) is { } old ? Math.Clamp(y - old.T, 0, v.Below) : 0);
+
     internal static Box? OldPort(DObject o, LayoutTunnel t) =>
         t.Selector ? o.Selector?.Box
         : t.Dynamic ? o.DynamicTerms.Where(x => (x.Box.L <= o.Box.L + 4) == (t.Tunnel == 0)).Select(x => (Box?)x.Box).FirstOrDefault()
@@ -929,7 +936,7 @@ internal static class LayoutPolish
             // clear of the border's corners and of the frames' labels
             v.Highest = owner.Frames.SelectMany(f => scenes.TryGetValue(f, out var s) ? s.Objects.Where(o => o.Obj!.IsSubdiagramLabel).Select(o => o.Ext.B + 2) : [])
                 .DefaultIfEmpty(box.T + 20).Max();
-            v.Lowest = box.B - 12;
+            v.Lowest = v.Below > 0 && DiagramLayout.StackFloor(owner, box.H) is { } floor ? box.T + floor : box.B - 12;
             // what stands on the border itself - an Event Data Node - hides a wire behind it
             if (v.Left || v.Both)
                 v.Hiding = owner.Frames.SelectMany(f => scenes.TryGetValue(f, out var s)

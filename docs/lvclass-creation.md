@@ -2444,7 +2444,8 @@ own type, so every enum and cluster field was `typeMismatch` and went through La
 now has the `.ctl`'s type and its default, read by `ctl_catalogue.py`. Measured: an enum with default
 item 2 and a cluster bound with `route: "file"`, 5.2 s for the class (8.5 - 12 s through LabVIEW), its 8
 accessors executable, and `Read Mode.vi` returned `Fast`, the `.ctl`'s default. A `.ctl` holding a
-refnum or an array keeps the `string` placeholder, and a library's typedef still goes to LabVIEW.
+refnum or an array keeps the `string` placeholder, and a library's typedef still goes to LabVIEW (this bind of an
+EXISTING class only; a VI composed new binds one in the file, `docs/typedef-constants.md` §3f).
 A `.ctl` renamed on disk still carries its old name inside: the bind reads back that name and
 answers `verifyFailed`, now with the names it read; LabVIEW's route then binds it.
 

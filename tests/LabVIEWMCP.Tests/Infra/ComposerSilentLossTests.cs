@@ -1,4 +1,5 @@
 using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
 using Xunit;
 
 namespace LabVIEWMcp.Tests.Infra;
@@ -254,5 +255,30 @@ public sealed class ComposerSilentLossTests
         if (await ComposeAsync(doc) is not { } result) return;
 
         Assert.True(result.Written, result.Message);
+    }
+
+    [Fact]
+    public async Task An_XControl_methods_signature_leaves_out_the_states_LabVIEW_hands_it()
+    {
+        // with the bound state typedefs counted as parameters every VI holding the XControl was broken
+        const string folder = @"Controls and Indicators\XControls\Dual Mode Thermometer";
+        if (AixmlComposer.Locate(out _) is not { } setup ||
+            ShippingExamples.Find(folder + @"\Convert C to F.vi") is not { } vi) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        foreach (var file in Directory.GetFiles(Path.GetDirectoryName(vi)!))
+        {
+            File.Copy(file, tree.PathOf(Path.GetFileName(file)));
+            File.SetAttributes(tree.PathOf(Path.GetFileName(file)), FileAttributes.Normal);
+        }
+        var method = tree.PathOf("Convert C to F.vi");
+        var (back, bundle) = (tree.PathOf("back.xml"), tree.PathOf("bundle"));
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"), [method, back], 300, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "aixml2vi.py"),
+            [back, method, "--keep", bundle], 300, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        // Degrees Fahrenheit (1) returned, one parameter, Degrees Celsius (10) - NI's own bytes
+        Assert.Equal("000100000001000AFFFF", Convert.ToHexString(await File.ReadAllBytesAsync(
+            Directory.GetFiles(bundle, "*_VIMS.bin").Single())));
     }
 }

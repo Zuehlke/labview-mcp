@@ -175,6 +175,8 @@ internal static class DiagramLayout
     private sealed class Port
     {
         public bool ShiftRegister;
+        /// <summary>What a stacked register's further left terminals take under the first.</summary>
+        public int Below;
         public bool Selector;
         /// <summary>An event structure's dynamic event terminal; Index 0 left, 1 right.</summary>
         public bool Dynamic;
@@ -2200,6 +2202,7 @@ internal static class DiagramLayout
         // was tall enough and its rail halfway down, and six ports came out on one spot (2026-12-22)
         if (shape.Rail is { } r2 && (s.Terms.Any(t => IsError(t.Name)) || s.Tunnels.Concat(s.ShiftRegs).Any(b => OuterIsError(ctx, s, b))))
             room = Math.Min(room, r2 + 8 - shape.PortTop);
+        if (StackFloor(s, shape.H) is { } floor) room = Math.Min(room, floor - shape.PortTop);
         if (need > room)
         {
             var extra = need - room;
@@ -4441,7 +4444,7 @@ internal static class DiagramLayout
     private static void Ports(Context ctx, DObject s, StructShape shape, int bottomInset)
     {
         var ports = s.Tunnels.Select((b, i) => new Port { Index = i, Old = b })
-            .Concat(s.ShiftRegs.Select((b, i) => new Port { ShiftRegister = true, Index = i, Old = b }))
+            .Concat(s.ShiftRegs.Select((b, i) => new Port { ShiftRegister = true, Index = i, Old = b, Below = s.Below(i) }))
             .ToList();
         // the selector ("?") is not in Tunnels[], and an error cluster wired to it enters every frame
         // through it: left where it was it made the error rail bend down to it and back
@@ -4463,7 +4466,7 @@ internal static class DiagramLayout
             // after a control terminal that feeds it, so the ATM's loops, fed by Obtain Queue's
             // `error out`, had unnamed error tunnels and the producer loop no rail at all
             p.Error = (outer is not null && IsError(outer.Name)) || OuterIsError(ctx, s, p.Old);
-            p.Inner = p.Dynamic ? null : InnerY(ctx, s, shape, p.Old, p.ShiftRegister);
+            p.Inner = p.Dynamic ? null : InnerY(ctx, s, shape, p);
             p.RelY = p.Dynamic ? shape.PortTop + 2 + p.Old.H / 2 : p.Inner ?? (shape.PortTop + 6 + p.Old.H / 2);
             (p.OuterNode, p.OuterOffset) = OuterEnd(ctx, s, p.Old);
             p.Room = PortRoom(p.Old, p.OuterNode);
@@ -4485,13 +4488,15 @@ internal static class DiagramLayout
                 var y = p.Inner is null ? (prev ?? start) : p.RelY;
                 if (prev is { } pv) y = Math.Max(y, pv + p.Old.H + 2);
                 p.RelY = y;
-                prev = y;
+                prev = y + p.Below;
             }
         }
         // a shift register is a PAIR, one register on each border at one height: it counts on both
         // sides. Spread per side alone, a left tunnel of the ATM consumer loop landed on the left
         // register of a pair that was only ever sorted on the right
         var maxBottom = Math.Max(shape.PortTop, shape.H - bottomInset);
+        var stackFloor = Math.Min(maxBottom, StackFloor(s, shape.H) ?? maxBottom);
+        int Floor(Port p) => p.Below > 0 ? stackFloor : maxBottom;
         bool[] SidesOf(Port p) => p.ShiftRegister ? [true, false] : [p.Left];
         // an event frame's Event Data Node covers the left border where it stands, and a wire
         // from a left port at that height runs BEHIND it: the error and queue wires of the ATM's
@@ -4525,7 +4530,7 @@ internal static class DiagramLayout
             var top = keeper.RelY - keeper.Room / 2;
             foreach (var p in errors.Where(p => p != keeper).OrderBy(p => !p.ShiftRegister).ThenByDescending(p => p.Inner ?? int.MinValue))
             {
-                top -= StackGap + p.Room;
+                top -= StackGap + p.Room + p.Below;
                 p.RelY = top + p.Room / 2;
             }
             errTop[side] = top;
@@ -4538,9 +4543,9 @@ internal static class DiagramLayout
         {
             var sides = SidesOf(p);
             var t = Math.Max(p.RelY - p.Room / 2, sides.Max(sd => prevBottom[sd]) + StackGap);
-            t = Math.Min(t, maxBottom - p.Room);
+            t = Math.Min(t, Floor(p) - p.Room - p.Below);
             p.RelY = t + p.Room / 2;
-            foreach (var sd in sides) prevBottom[sd] = t + p.Room;
+            foreach (var sd in sides) prevBottom[sd] = t + p.Room + p.Below;
         }
         var limit = new Dictionary<bool, int>
         {
@@ -4551,8 +4556,8 @@ internal static class DiagramLayout
         {
             var p = rest[i];
             var sides = SidesOf(p);
-            var lim = sides.Min(sd => limit[sd]);
-            if (p.RelY - p.Room / 2 + p.Room > lim) p.RelY = Math.Max(shape.PortTop, lim - p.Room) + p.Room / 2;
+            var lim = Math.Min(Floor(p), sides.Min(sd => limit[sd]));
+            if (p.RelY - p.Room / 2 + p.Room + p.Below > lim) p.RelY = Math.Max(shape.PortTop, lim - p.Room - p.Below) + p.Room / 2;
             foreach (var sd in sides) limit[sd] = p.RelY - p.Room / 2 - StackGap;
         }
     }
@@ -4575,16 +4580,16 @@ internal static class DiagramLayout
     private static int BorderNeed(Context ctx, DObject s)
     {
         int left = 0, right = 0;
-        void Add(Box b, bool both)
+        void Add(Box b, bool both, int below = 0)
         {
             var l = b.L <= s.Box.L + 4;
             var r = b.R >= s.Box.R - 4;
-            var room = PortRoom(b, OuterEnd(ctx, s, b).Node);
+            var room = PortRoom(b, OuterEnd(ctx, s, b).Node) + below;
             if (both || (l && !r)) left += room + StackGap;
             if (both || (r && !l)) right += room + StackGap;
         }
         foreach (var t in s.Tunnels) Add(t, false);
-        foreach (var t in s.ShiftRegs) Add(t, true);
+        for (var i = 0; i < s.ShiftRegs.Count; i++) Add(s.ShiftRegs[i], true, s.Below(i));
         if (s.Selector is { } sel) Add(sel.Box, false);
         foreach (var t in s.DynamicTerms) Add(t.Box, false);
         return Math.Max(left, right) + 4;
@@ -4643,27 +4648,32 @@ internal static class DiagramLayout
     /// has one. Where the wire fans out inside that frame - DQMH's class wire runs to both loops -
     /// the LOWEST end wins: the wire then arrives near the rail, where its source outside sits, and
     /// branches up inside instead of climbing outside and coming back down.</summary>
-    private static int? InnerY(Context ctx, DObject s, StructShape shape, Box port, bool shiftRegister)
+    private static int? InnerY(Context ctx, DObject s, StructShape shape, Port p0)
     {
+        var (port, shiftRegister) = (p0.Old, p0.ShiftRegister);
         // Shift Registers[] gives the RIGHT register; its LEFT twin is the end at the same height
         // on the left border - and only there: a dynamic event terminal level with the register
         // inside counted as the register too, and the port lost its inside end
         bool AtPort((int X, int Y) e) => port.Meets(e.X, e.Y)
-            || (shiftRegister && Math.Abs(e.Y - port.T) <= 2 && e.X <= s.Box.L + port.W + 2);
+            || (shiftRegister && LevelWith(p0, e.Y) && e.X <= s.Box.L + port.W + 2);
         foreach (var (f, (a, dy)) in shape.Frames)
         {
             var found = new List<int>();
             foreach (var w in f.Wires.Where(w => w.Ends.Any(AtPort)))
+            {
+                // a stacked register's lower terminals ask for the height of the FIRST one
+                var under = p0.Below > 0 ? Math.Max(0, w.Ends.First(AtPort).Y - port.T) : 0;
                 foreach (var (ex, ey) in w.Ends.Where(e => !AtPort(e)))
                     foreach (var o in f.Objects)
                     {
                         if (!a.Pos.TryGetValue(o, out var p)) continue;
                         var term = o.Terms.FirstOrDefault(t => t.Box.L == ex && t.Box.T == ey);
                         var oy = a.Pinned.Contains(o) ? 0 : dy;
-                        if (term is not null) { found.Add(shape.Top + oy + p.Y + TermY(ctx, o, term)); break; }
+                        if (term is not null) { found.Add(shape.Top + oy + p.Y + TermY(ctx, o, term) - under); break; }
                         if ((o.IsControlTerminal || o.IsConstant) && o.Box.Contains(ex, ey, 1))
-                        { found.Add(shape.Top + oy + p.Y + o.Box.H / 2); break; }
+                        { found.Add(shape.Top + oy + p.Y + o.Box.H / 2 - under); break; }
                     }
+            }
             if (found.Count > 0) return found.Max();
         }
         return null;
@@ -4675,7 +4685,7 @@ internal static class DiagramLayout
     {
         if (t is null) return Size(ctx, o).H / 2;
         if (ctx.Shapes.TryGetValue(o, out var s) && !s.Opaque && PortOf(s, t.Box.L, t.Box.T) is { } port)
-            return port.RelY;
+            return port.RelY + (port.Below > 0 && port.Old.L > t.Box.L ? Math.Max(0, t.Box.T - port.Old.T) : 0);
         return t.Box.T - o.Box.T + t.Box.H / 2;
     }
 
@@ -4684,7 +4694,11 @@ internal static class DiagramLayout
     /// height on the other border.</summary>
     private static Port? PortOf(StructShape s, int x, int y) =>
         s.Ports.FirstOrDefault(p => p.Old.Meets(x, y))
-        ?? s.Ports.FirstOrDefault(p => p.ShiftRegister && Math.Abs(p.Old.T - y) <= 2);
+        ?? s.Ports.FirstOrDefault(p => p.ShiftRegister && LevelWith(p, y));
+
+    /// <summary>Whether a left terminal at <paramref name="y"/> is this register's: level with the right
+    /// one, or one of the further ones under it on a stacked register.</summary>
+    private static bool LevelWith(Port p, int y) => y >= p.Old.T - 2 && y <= p.Old.T + p.Below + 2;
 
     /// <summary>
     /// Straight wires: each node moves up or down its column so that its terminal is level with the
@@ -5798,6 +5812,13 @@ internal static class DiagramLayout
         }
         return null;
     }
+
+    /// <summary>The lowest a STACKED register may reach on a loop <paramref name="height"/> high: clear of the
+    /// iteration terminal, which PlaceLoopTerminals puts 11 px in at the bottom left while the register is
+    /// 16 px wide. Null where the structure has no stacked register or no such terminal.</summary>
+    internal static int? StackFloor(DObject s, int height) =>
+        s.StackBelow.Any(b => b > 0) && s.Frames.SelectMany(f => f.Objects).FirstOrDefault(o => o.IsLoopTerminal && o.OwnSource) is { } i
+            ? height - 12 - i.Box.H - StackGap : null;
 
     private static void PlaceLoopTerminals(Context ctx, DObject loop, Box box)
     {

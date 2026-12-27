@@ -449,7 +449,7 @@ internal sealed class BuildContractTools
                 if (listing is not null) entry["classMembership"] = listing.Fact();
                 if (joined is not null) entry["libraryMembership"] = joined;
                 // A TYPEDEF THE CONTRACT NAMES (`ctl`): bound by the composer in the file, or left a
-                // plain copy - a .ctl not on disk yet, a library's typedef. A caller saved
+                // plain copy - a .ctl not on disk yet, an array typedef. A caller saved
                 // against a plain copy holds no coercion dot the bound VI will draw; the dots' file
                 // route recognises that drift and asks LabVIEW (measured 2026-12-07, build-contract.md §9)
                 var bound = ControlLook.BoundByComposer(new JsonArray([.. result.Report.Select(r => (JsonNode)JsonValue.Create(r)!)]))
