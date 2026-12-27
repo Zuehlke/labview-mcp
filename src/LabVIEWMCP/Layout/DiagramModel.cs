@@ -44,6 +44,10 @@ internal sealed class DObject
     /// <summary>A loop's shift registers as Shift Registers[] answers them - the RIGHT register
     /// of each pair, measured on the right border; the left one follows it.</summary>
     public List<Box> ShiftRegs { get; init; } = [];
+    /// <summary>Per register of <see cref="ShiftRegs"/>, the height its further LEFT terminals take under
+    /// the first: 12 px each on a STACKED register. Empty where none is stacked, or the dump did not say.</summary>
+    public List<int> StackBelow { get; init; } = [];
+    public int Below(int register) => register < StackBelow.Count ? StackBelow[register] : 0;
     /// <summary>Total Bounds Rect: the object together with its label. Equal to <see cref="Box"/>
     /// when the dump did not carry it.</summary>
     public Box? Total { get; init; }
@@ -124,7 +128,7 @@ internal sealed class Diagram
 /// <summary>
 /// The geometry of a whole block diagram, parsed from lvbd_layout_dump's lines:
 /// <c>D|id|left|top|width|height</c>,
-/// <c>O|id|index|class|left|top|width|height|frames|terminals|tunnels|own|frame|shiftregs|total</c> and
+/// <c>O|id|index|class|left|top|width|height|frames|terminals|tunnels|own|frame|shiftregs|total|text|selectorlabel|stackbelow</c> and
 /// <c>W|id|index|ends</c>. Diagram ids are "0" for the top level and parent.object.frame below it.
 /// </summary>
 internal sealed class DiagramModel
@@ -170,6 +174,7 @@ internal sealed class DiagramModel
                         // a Text's own text, line breaks written as \n and '|' as '/' by the dump
                         Text = f.Length > 15 && f[3] == "Text" ? f[15].Replace("\\n", "\n") : null,
                         SelectorLabelW = f.Length > 16 ? I(f[16]) : 0,
+                        StackBelow = f.Length > 17 ? Items(f[17]).Select(I).ToList() : [],
                     });
                     break;
                 case "W" when f.Length >= 4:

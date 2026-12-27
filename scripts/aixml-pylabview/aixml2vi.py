@@ -16782,14 +16782,25 @@ class Composer:
                 nb = lvheap.parse_bounds(n_tb.text)[2] if n_tb is not None else 34 - 1
                 c.find("dco/termBounds").text = lvheap.fmt_bounds((nb + 1, 0, nb + 17, 16))
             slot = {0: (1 if loop.find("loopLimitDCO") is not None else 0) + len(par), 1: 0}
+            # a STACKED register's further left terminals stand right under its first, as LabVIEW draws them
+            under = {}                   # their DCO -> (the first one's DCO, place)
+            for c in loop.findall("termList/SL__arrayElement/dco[@class='rSR']/lsrDCOList"):
+                us = [x.get("uid") for x in c]
+                under.update({u: (us[0], n) for n, u in enumerate(us) if n})
+            first = {}
             for c in loop.find("termList"):
                 tb = c.find("dco/termBounds")
                 if tb is None or c.find("dco").get("class") in ("lMax", "lpTunConditionDCO", "parForWorkers"):
                     continue
                 out = int(c.find("dco").findtext("objFlags") or 0) & 1
                 tt, tl, tbb, tr = lvheap.parse_bounds(tb.text)
-                y = 20 + lh + 24 * slot[out]
-                slot[out] += 1
+                uid = c.find("dco").get("uid")
+                if uid in under and under[uid][0] in first:
+                    y = first[under[uid][0]] + under[uid][1] * (tbb - tt)
+                else:
+                    y = first[uid] = 20 + lh + 24 * slot[out]
+                    # the slots its stack covers: terminals of 12 px, a slot of 24
+                    slot[out] += 1 + sum(1 for f, n in under.values() if f == uid) // 2
                 x = w - (tr - tl) if out else 0
                 tb.text = lvheap.fmt_bounds((y, x, y + (tbb - tt), x + (tr - tl)))
                 for tdco, cdco in getattr(self, "cond_tunnels", []):

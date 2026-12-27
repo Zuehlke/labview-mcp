@@ -5186,7 +5186,11 @@ opened in LabVIEW 2026 (32-bit).
 - What LabVIEW still logs at load for the composed copies and not for the originals, none of it fatal: repaired wire
   tables (`WireTable::SanityCheck`), and 10 times `Could not find space in ReferenceList` from the three modules'
   folders. That one is the DWarn of the composed knob above, but these `Main.vi` hold no knob; the cause is open.
-- Not measured: the recomposed modules RUNNING.
+- **`Thermal Chamber Controller` RUNS as the original does** (its API tester driven with `lvai_running_vi`: start, ramp and
+  set point, heater on, status request, heater off, stop): all 20 status lines, the heater state and `last error` are the
+  same, only the simulated temperature differs (39.92 and 39.83). Not measured: the other two modules running.
+- The left terminals of a stacked shift register lay on top of each other in every laid-out VI, values right. The layout
+  did it, not the composer: `docs/diagram-layout.md` 8zc.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
