@@ -174,7 +174,8 @@ public sealed class BenchRound2FixesTests : IDisposable
 
     /// <summary>
     /// Through the tool, both spellings of the qualified name compose the same call. SKIPS where
-    /// NI_AALBase.lvlib is not installed.
+    /// NI_AALBase.lvlib is not installed. Mean.vi is polymorphic, so the call names its instance: without
+    /// one it is refused with the list of them (ComposerPolymorphicCallTests).
     /// </summary>
     [Theory]
     [InlineData("NI_AALBase.lvlib:Mean.vi")]
@@ -182,7 +183,8 @@ public sealed class BenchRound2FixesTests : IDisposable
     public async Task A_qualified_call_composes_with_a_literal_colon_or_the_escape(string target)
     {
         if (AixmlComposer.Locate(out _) is null || !InstalledAalBase()) return;
-        var xml = Write("mean.xml", Mean.Replace("{0}", target));
+        var instance = target.Replace("Mean.vi", "Mean (DBL).vi");
+        var xml = Write("mean.xml", Mean.Replace("\"{0}\"", $"\"{target}\" instance=\"{instance}\""));
 
         var composed = await new AixmlTools().ConvertAixmlToViAsync(
             xml, Path.Combine(_dir, "Mean Probe.vi"), checkExecutable: false);
