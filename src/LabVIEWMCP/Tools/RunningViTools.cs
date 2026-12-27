@@ -54,7 +54,8 @@ internal sealed class RunningViTools
         event fires. A LATCHED boolean, which VI Server cannot write (error 1193), is pressed as a
         person presses it: it gets the key focus and a space bar is posted to the panel window
         (`pressedByKey`) - the VI is not changed. That needs the panel OPEN (start opens it) and
-        brings it to the front; a button that is disabled does not react, as for a person. Only
+        brings it to the front; when Windows does not let it there (a locked session, a dialog) no key is
+        sent and the press FAILS. A button that is disabled does not react, as for a person. Only
         a TOP-LEVEL latched boolean: one inside a cluster is driven by signalling the whole cluster.
         signal - signalsJson, a JSON array of {"control":..,"value":..} in order, each written with
         Value (Signaling) (a boolean TRUE/1, a numeric its number, a ring an item name (its VALUE is written) or a whole number, an enum an item name or its number, a tab control a page label - other text is refused, a string its text, a cluster or
@@ -337,7 +338,7 @@ internal sealed class RunningViTools
             if (code == 1193 && IsTrue(value))
             {
                 var (keyCode, inFront, problemHere) = await PressByKeyAsync(vi, name, gapMs, timeoutSeconds, ct);
-                panelInFront ??= inFront;
+                panelInFront = (panelInFront ?? true) && inFront;
                 if (keyCode == 0 && problemHere is null)
                 {
                     code = 0;
@@ -410,7 +411,7 @@ internal sealed class RunningViTools
     /// (measured 2026-11-21, PanelKeys). Then a space bar is
     /// posted to the panel window, and the gap is waited so the VI handles it. Answers the
     /// helper's error code, whether the panel was in front, and what went wrong outside the
-    /// helper (no panel window to post to), if anything.
+    /// helper (no panel window to post to, or it did not come to the front), if anything.
     /// </summary>
     private static async Task<(int? Code, bool InFront, string? Problem)> PressByKeyAsync(
         string vi, string name, int gapMs, int timeoutSeconds, CancellationToken ct)
@@ -429,10 +430,10 @@ internal sealed class RunningViTools
                               "that is open through the project");
         if (!inFront)
         {
-            inFront = window is { } mine ? PanelKeys.BringToFront([mine])
-                                         : PanelKeys.BringToFront(vi, mainInstanceOnly: true);
+            _ = window is { } mine ? PanelKeys.BringToFront([mine])
+                                   : PanelKeys.BringToFront(vi, mainInstanceOnly: true);
             (code, _) = await FocusAsync();
-            if (code != 0) return (code, inFront, null);
+            if (code != 0) return (code, false, null);
         }
         async Task<(int? Code, nint? Window)> FocusAsync()
         {
@@ -443,13 +444,26 @@ internal sealed class RunningViTools
             }, ["error xml", "os window"], timeoutSeconds, ct);
             return (ErrorCode(outputs.GetValueOrDefault("error xml")), PanelKeys.Known(outputs.GetValueOrDefault("os window")));
         }
-        if ((window is { } panel ? PanelKeys.Press([panel]) : PanelKeys.PressSpace(vi, mainInstanceOnly: true)) == 0)
-            return (0, inFront, $"'{name}' has the key focus, but the VI's front panel window was not found " +
-                                "to post the key to - start the VI with its panel open (panel: true). A panel titled " +
-                                "'... on <project>.lvproj' is the project's own copy of the VI, not the running one");
+        IReadOnlyList<nint> targets = window is { } panel ? [panel]
+            : OperatingSystem.IsWindows() ? PanelKeys.PanelWindows(Path.GetFileName(vi), mainInstanceOnly: true) : [];
+        if (targets.Count == 0)
+            return (0, false, $"'{name}' has the key focus, but the VI's front panel window was not found " +
+                              "to post the key to - start the VI with its panel open (panel: true). A panel titled " +
+                              "'... on <project>.lvproj' is the project's own copy of the VI, not the running one");
+        // asked again at the press itself: the helper ran in between
+        if (!PanelKeys.PressInFront(targets))
+            return (0, false, NotInFrontProblem(name, PanelKeys.FrontProcessName()));
         await Task.Delay(Math.Clamp(gapMs, 0, 60_000), ct);
-        return (0, inFront, null);
+        return (0, true, null);
     }
+
+    /// <summary>Why a press sent no key: the panel is not the window in front, and what is.</summary>
+    internal static string NotInFrontProblem(string name, string? frontProcess) =>
+        $"the VI's front panel did not come to the front, so NO KEY was sent to '{name}'" +
+        (frontProcess is null ? "" : $" (in front is a window of {frontProcess})") +
+        (frontProcess is null or "LockApp" or "LogonUI"
+            ? " - the Windows session is probably LOCKED: unlock it and press again"
+            : " - a dialog or another program holds the front: clear it and press again");
 
     /// <summary>
     /// Click the close box of the running VI's panel. The window comes from VI Server (the focus helper
@@ -527,8 +541,12 @@ internal sealed class RunningViTools
             ["panelClosed"] = stop.PanelClosed,
             ["note"] = (!wasRunning ? "The VI was not running."
                 : stop.Aborted ? "The VI did not end within waitMs and was ABORTED: no cleanup it may hold ran."
-                : ended ? (pressed is null ? "The VI ended on its own." : $"The VI ended after '{stopControl}' was pressed.")
+                : ended ? (pressed is null ? "The VI ended on its own."
+                           : pressed["ok"]?.GetValue<bool>() == true ? $"The VI ended after '{stopControl}' was pressed."
+                           : $"The VI ended, but the press of '{stopControl}' FAILED - see `pressedStop`.")
                 : "The VI still runs (abort was false).") +
+                (stop.Aborted && pressed is not null && pressed["ok"]?.GetValue<bool>() != true
+                    ? $" The press of '{stopControl}' FAILED - see `pressedStop`." : "") +
                 (stop.PanelClosed ? " Its panel was closed, which lets an idle VI leave memory: a later read shows " +
                                     "the values saved in the file, not the ones it ended with." : ""),
         });

@@ -199,7 +199,7 @@ of a latch through VI Server does. The tool then presses it the way a person doe
    resets its key focus);
 2. the composed helper `scripts/lvai_focus_control.xml` gives the control the key focus (`Key
    Focus` is writable while the VI runs; the helper finds a TOP-LEVEL control by its label);
-3. a space bar is posted to the panel window (`PanelKeys.PressSpace`), and `signalGapMs` is
+3. a space bar is posted to the panel window (`PanelKeys.PressInFront`), if it is in front, and `signalGapMs` is
    waited.
 
 The answer lists such controls under `pressedByKey`, with `panelInFront`. NOTHING of the VI is
@@ -231,8 +231,11 @@ What it gives up, against the switch it replaces:
   not recorded. After an odd failure around a press, ask and run again before changing the VI.
 - **It needs the panel window, in front.** `start` opens the panel; a scenario takes the
   foreground for each press. A person typing during a scenario can take the key.
-- **Not on a locked screen.** Windows' lock screen is then the window in front and stays there, so presses are lost
-  while the answer still says `ok: true`. `SignalLatchedTests` failed four times out of four on 2026-12-25: three times
+- **Not on a locked screen.** Windows' lock screen is then the window in front and stays there, so presses are lost.
+  Until 2026-12-27 the answer of `lvai_running_vi` still said `ok: true`, with `panelInFront: false` beside it
+  (`docs/cold-build-atm-pc-cold-6.md`). Now a press whose panel is not in front sends NO key and FAILS: `ok: false`,
+  the control under `failed`, and the note names the program in front. `lvai_run_vi_and_read_values` `signalsJson`
+  still presses and only reports `signals.panelInFront`. `SignalLatchedTests` failed four times out of four on 2026-12-25: three times
   1 of 3 presses was made, once 3 were posted and the VI counted fewer. The lock screen was recorded in front for the
   last three. A failed interactive test says nothing until the screen is unlocked.
 - **The press is not confirmed.** The tool knows the key was posted, not that the VI handled it:
