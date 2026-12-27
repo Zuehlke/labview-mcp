@@ -485,10 +485,15 @@ internal sealed class DiagramEditTools
             JsonNode? verdict = null;
             try { verdict = checkRun?["exitCode"]?.GetValue<int>() is 0 ? JsonNode.Parse(checkRun["stdout"]!.GetValue<string>()) : null; }
             catch (JsonException) { }
-            if (verdict?["verified"]?.GetValue<bool>() != true)
+            if (verdict is null)      // the check did not run to its end: that says nothing about the VI, so say so
+                return Json.Error("checkFailed",
+                    "The check of the rebuilt VI failed itself, so nothing was written; the file is untouched. " +
+                    (checkRun?["stderr"]?.GetValue<string>().Trim() is { Length: > 0 } e ? e[^Math.Min(e.Length, 400)..] : "No detail."),
+                    new { viPath = vi, edit = done.DeepClone() });
+            if (verdict["verified"]?.GetValue<bool>() != true)
                 return Json.Error("notVerified",
                     "The rebuilt VI does not hold what the edit says, so it was NOT written; the file is untouched.",
-                    new { viPath = vi, missing = verdict?["missing"]?.DeepClone(), edit = done.DeepClone() });
+                    new { viPath = vi, missing = verdict["missing"]?.DeepClone(), edit = done.DeepClone() });
 
             var backup = InPlaceEditTools.Backup(vi);
             File.Copy(rebuilt, vi, overwrite: true);

@@ -1278,7 +1278,9 @@ def differences(was, now, is_, fresh=()):
 def read_back(main_xml, vi):
     """The document of a written file, as vi2aixml.py exports it; vi is the path it stands at, for its links."""
     p = heap_edit.DiagramEdit(main_xml, os.path.abspath(vi))
-    vi2aixml.set_typedef_ctls(p.aixml, p.reader.b.main, os.path.abspath(vi))
+    # the bundle where the reader takes it whole (claude/codegen-integration), its main tree where it does not
+    whole = "bundle" in vi2aixml.set_typedef_ctls.__code__.co_varnames[:3]
+    vi2aixml.set_typedef_ctls(p.aixml, p.reader.b if whole else p.reader.b.main, os.path.abspath(vi))
     vi2aixml.escape_illegal_xml_chars(p.aixml)
     for e in p.aixml.iter("Node"):      # the composer knows more primitives by name than the reader
         if (e.get("_name") or "").startswith("?primResID "):
