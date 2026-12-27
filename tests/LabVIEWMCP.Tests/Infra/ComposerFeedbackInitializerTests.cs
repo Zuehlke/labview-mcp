@@ -54,6 +54,29 @@ public sealed class ComposerFeedbackInitializerTests
         Assert.True(code == 0, message);
     }
 
+    /// <summary>...and so does what a structure inside the loop hands on, or the loop's own inner N.</summary>
+    [Fact]
+    public async Task A_case_inside_the_loop_composes()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        const string choice = """
+            <Constant _name="Yes" type="bool" value="true" outputs="value:4249.v" uid="4249" uid_parent="4210"/>
+            <Structure _name="Case Structure" selectin="4249.v" uid="4250" uid_parent="4210">
+              <CaseFrame selector="True" selectout="" uid="4251" uid_parent="4250">
+                <Constant _name="a" type="int32" value="7" outputs="value:4252.v" uid="4252" uid_parent="4251"/>
+                <Tunnel _id="Out1" inputs="value:4252.v" uid="4253" uid_parent="4251"/>
+              </CaseFrame>
+              <CaseFrame selector="False" selectout="" uid="4254" uid_parent="4250">
+                <Constant _name="b" type="int32" value="8" outputs="value:4255.v" uid="4255" uid_parent="4254"/>
+                <Tunnel _id="Out1" inputs="value:4255.v" uid="4256" uid_parent="4254"/>
+              </CaseFrame>
+              <Tunnel _id="Out1" outputs="value:4257.v" uid="4257" uid_parent="4250"/>
+            </Structure>
+            """;
+        var (code, message) = await ComposeAsync("", choice, "4257.v");
+        Assert.True(code == 0, message);
+    }
+
     [Fact]
     public async Task A_tunnel_composes()
     {

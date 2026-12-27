@@ -3019,6 +3019,13 @@ pointer in a 64-bit LabVIEW, the wizard's minimum-size and error-checking option
 (removed 2026-12-21) refused the node. An EXISTING node keeps travelling as the reader's `<?lvmcp clfn?>`
 after `</VI>` (`aixml-backends.md`).
 
+### Express VI: keep the reader's line after `</VI>` (2026-12-27)
+
+An Express VI's configuration is a VI inside its caller, so an export names it:
+`<?lvmcp express uid="352" id="<hash>" from="<file that holds it>"?>`. **Leave that line in an edited
+export.** Without it the Call is a new Express VI with the template's defaults, executable and with other
+results; with the file gone the composer refuses by name.
+
 ### Python Node: marshalling options (pylabview, 2026-12-16)
 
 The options of a Python Node's shortcut menu are attributes of the Node, each a list of arguments -

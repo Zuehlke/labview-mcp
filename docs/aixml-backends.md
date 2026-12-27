@@ -4989,7 +4989,8 @@ outputs name one net, which exports made before that day can still hold: export 
 
 - **A Feedback Node's delay** was neither read nor written: `delay="5"` came back as 1 with no word. Its initializer may be
   wired from inside the loop or in any frame now - it sits on the node then, as in Light a Scene.vi - which was refused.
-  Measured: delays 1, 2, 3 and 300, an array initializer.
+  Measured: delays 1, 2, 3 and 300, an array initializer. "From inside" includes what a structure in the loop
+  hands on through its tunnels and the loop's own `i` and inner N, refused at first (2026-12-27).
 ## A primitive's result typed by its part donor, and a double at a case selector (fixed 2026-12-24)
 
 **Symptom.** Documents LabVIEW runs were refused behind an ordinary primitive: `Index Array: a
@@ -5012,6 +5013,13 @@ uint32 is uint32). `NUM_RANK` had the signed one winning. `Divide` of any two in
 int32. It was refused as `an integer case on a NumFloat64 wire`. **The caseSel TERMINAL must be
 typed int32**: with the double on it and a range among the frames (`1..3`, `8..`) LabVIEW dies on
 load - `Fatal insanities(0x00020000)`, DAbort 0x1A7102DF, `fpsane.cpp(560)`.
+
+**Merged with the operand rules of 2026-12-25** (2026-12-27): a comparison stays with `compared_type`,
+which knows clusters, and an enum or a typedef among the operands with `adapt_operands`; only an integer
+that one leaves on a `Divide` still becomes the double. One operand keeps its own type, a typedef included,
+and an error cluster into `Not` answers a boolean. Run in LabVIEW 2026 32-bit against values fixed
+beforehand, composed directly and after an export: coercion at all four widths in both orders, the
+selectors above, `Interleave 1D Arrays` of strings, `And` / `Exclusive Or` of a scalar and an array.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

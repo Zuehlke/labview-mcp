@@ -2359,8 +2359,8 @@ def adapt_operands(types, arithmetic):
 
 def elementwise_type(types):
     """What an ELEMENTWISE primitive makes of these inputs: the array shape of whichever of them is
-    an array, around their joined scalar type. None where the inputs do not say: two array shapes, a cluster, a refnum,
-    scalars that do not join."""
+    an array, around their joined scalar type. None where the inputs do not say: two array
+    shapes, a cluster, a refnum, scalars that do not join."""
     shape, leaves = None, []
     for t in types:
         t = _as_array(typedef_inner(t))
@@ -2407,9 +2407,8 @@ def result_type(name, types, terminal=None):
     if not types:
         return None
     if name in SAME_AS_INPUTS:
-        if len(types) == 1:
-            return unlabel(types[0])     # the one operand's own type, a TYPEDEF kept
-        return elementwise_type(types)
+        t = elementwise_type(types)     # None for an error cluster into Not, which answers a boolean
+        return unlabel(types[0]) if len(types) == 1 and t is not None else t     # a TYPEDEF kept
     if name in FLOAT_OF_INPUTS:
         t = elementwise_type(types)
         if t is None:
@@ -8341,10 +8340,14 @@ class Composer:
             # wired from INSIDE the loop, or in any other frame, the initializer stays on the NODE and
             # is read on the first call, not at every start of the loop (Light a Scene.vi, 2026-12-25)
             loop_el = in_loop[1].owner
-            made_in = next((x for x in loop_el for y in ([x] if x.tag != "ShiftReg" else x)
-                            if init in [n for _, n in pairs(y.get("outputs"))]
-                            and not (x.tag == "Tunnel" and x.get("_id", "").startswith("Out"))), None)
-            if made_in is not None:
+            inside = [loop_el.get("count"), loop_el.get("maxout")]     # `i` and the inner N
+            for x in loop_el:
+                if x.tag == "Tunnel" and x.get("_id", "").startswith("Out"):
+                    continue                                       # the loop's own: its net is outside
+                # a structure in the loop hands its values on through its tunnels and registers
+                made = [x, *x, *x.findall("ShiftReg/*")] if x.tag in ("ShiftReg", "Structure") else [x]
+                inside += [n for y in made for _, n in pairs(y.get("outputs"))]
+            if init in inside:
                 in_loop = None
         # (an Element with no children is falsy, so no `a or b` here)
         try:
