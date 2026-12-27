@@ -19,12 +19,11 @@ public sealed class ComposerSharedLabelTypedefTests
         using var tree = new TempTree("lvmcp-sharedlabel-");
         var ctl = tree.PathOf("State.ctl");
         File.WriteAllText(ctl, "");
-        var document = $"<VI _name=\"t.vi\" description=\"\"><Constant _name=\"\" ctl=\"{ctl.Replace("\", "\5C")}\" type=\"uint16\" value=\"0\" uid=\"4200\" outputs=\"value:\"/></VI>";
+        var document = $"<VI _name=\"t.vi\" description=\"\"><Constant _name=\"\" ctl=\"{ctl.Replace("\\", "\\5C")}\" type=\"uint16\" value=\"0\" uid=\"4200\" outputs=\"value:\"/></VI>";
         var asked = ControlLook.Rewrite(document, null, null, keepTypedefCtl: true).Replacements;
         Assert.Empty(ControlLook.LeftAfterBinding(asked, [(true, "", ctl)]));
         // left by the composer: LabVIEW's Replace has no label to find it by, so it is refused by name
-        var step = await ControlLook.RunAsync(@"C:
-one.vi", ControlLook.LeftAfterBinding(asked, []), 5, default);
+        var step = await ControlLook.RunAsync(@"C:\none.vi", ControlLook.LeftAfterBinding(asked, []), 5, default);
         Assert.False(step["ok"]!.GetValue<bool>());
         Assert.Contains("'State', 'State 2'", step["note"]!.GetValue<string>());
     }
