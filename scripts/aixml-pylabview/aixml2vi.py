@@ -1113,6 +1113,10 @@ def _parent_from_link_info(cls_root):
     return lvheap.parent_link_info(text)[0]
 
 
+CALLEE_QUIET = 1.0          # s a callee's bytes stay the same before an unreadable one is refused
+CALLEE_WAIT = 10.0          # s after which one that is still changing is refused
+
+
 def _extract_callee(path):
     """A callee's bundle, extracted once per process - a coverage run meets the same vi.lib VIs
     hundreds of times. A callee pylabview cannot read in 30 s (several Wovalab VIs hang it) is
@@ -1129,9 +1133,11 @@ def _extract_callee(path):
     got = _CALLEES.get(key) if digest is not None else None
     if got is None:
         # A FILE BEING WRITTEN JUST NOW reads as a broken one (`Could not read RSRC 0 Header`, two agents
-        # in one build, 2026-12-25). Read again for as long as its bytes change; a file that stays as it
-        # is is refused at once
-        for _ in range(6):
+        # in one build, 2026-12-25). Read again whenever its bytes change; refused once they stayed the
+        # same for CALLEE_QUIET. Until 2026-12-27 one unchanged look after 0.25 s, or six reads, refused
+        # it: a writer that paused 0.7 s or took 5 s lost its caller (and the v4.2.2 release its test)
+        start = since = time.monotonic()
+        while True:
             try:
                 d = tempfile.mkdtemp(prefix="callee_")
                 _CALLEE_DIRS.append(d)
@@ -1139,11 +1145,13 @@ def _extract_callee(path):
                 break
             except RuntimeError as ex:
                 got = ex
-            time.sleep(0.25)
             now = _file_digest(real)
-            if now == digest:
+            while now == digest and time.monotonic() - since < CALLEE_QUIET:
+                time.sleep(0.1)
+                now = _file_digest(real)
+            if now == digest or time.monotonic() - start > CALLEE_WAIT:
                 break
-            digest = now
+            digest, since = now, time.monotonic()
             key = (key[0], digest)
         # remembered only when the bytes read are still the bytes hashed: a file replaced while it
         # was extracted is read again next time, never cached under the other content's key
