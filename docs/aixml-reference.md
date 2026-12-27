@@ -3185,17 +3185,11 @@ LabVIEW route) and kept all three holders and every link.
 
 Composed plain and left to LabVIEW's Replace, named as `typedefNotBound control|<label>|<why>`:
 - a `.ctl` that is no typedef (an NXG custom control);
-- a typedef holding a typedef the composer cannot bind with it: one that is itself an array typedef,
-  one inside a refnum that has no data object, one whose file is missing. (A typedef owned by a library,
+- a typedef holding a typedef the composer cannot bind with it: one inside a refnum that has no data object,
+  one whose file is missing. (An ARRAY typedef inside is bound since 2026-12-25. A typedef owned by a library,
   one holding a library's typedef, and one whose copy of an inner typedef is older than that file were
   left to Replace until issue #301; they are bound now, linked by the qualified name.)
-- a `.ctl` that is itself an ARRAY typedef;
-- a typedef holding a typedef of its own as a field (one inside a refnum - a user event's payload - is bound; a
-  typedef owned by a library is bound too since 2026-12-24, and was left to Replace before);
-- a typedef holding a typedef whose `.ctl` is not found (any other typedef field, an ARRAY typedef too, is bound with
-  its own link since 2026-12-25; until then every typedef with a typedef as a field was left to Replace, and until
-  2026-12-24 one owned by a library was);
-- an array (on a Control or Indicator `ctl=` names the element);
+- a `.ctl` that is itself an ARRAY typedef, named by `ctl=` (`arrayctl=` names it, below);
 - a control with a style or class of its own;
 - a type that is not the terminal's.
 
