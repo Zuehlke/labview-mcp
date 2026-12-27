@@ -48,6 +48,10 @@ internal static class OwnerXmlEdit
     internal static byte[] Bytes(Text text) =>
         [.. (text.Bom ? new byte[] { 0xEF, 0xBB, 0xBF } : []), .. new UTF8Encoding(false).GetBytes(text.Content)];
 
+    /// <summary>Write an owner's text back, the BOM as it was read (<see cref="Load"/>); a new file's is asked for.</summary>
+    internal static Task WriteAsync(string path, Text text, CancellationToken ct = default) =>
+        File.WriteAllBytesAsync(path, Bytes(text), ct);
+
     // ------------------------------------------------------------------ the tree
 
     private sealed record Line(string Value, bool Continuation);
@@ -256,6 +260,66 @@ internal static class OwnerXmlEdit
         return Render(doc);
     }
 
+    // ------------------------------------------------------------------ scope
+
+    /// <summary>
+    /// The access scope each item carries of its OWN (1 public, 2 private, 3 protected, 4 community):
+    /// <c>NI.LibItem.Scope</c>, the one LabVIEW enforces; an item without it is public.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, int> Scopes(string xml)
+    {
+        var scopes = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var item in Walk(Parse(xml).Root).Where(n => n.Type != "Folder"))
+            scopes.TryAdd(item.Name, item.Parts.OfType<Line>()
+                .Select(l => Regex.Match(l.Value, "^\t*<Property Name=\"NI\\.LibItem\\.Scope\" Type=\"Int\">(\\d+)<"))
+                .Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value)).FirstOrDefault(1));
+        return scopes;
+    }
+
+    /// <summary>
+    /// The file with each item's scope set as LabVIEW's <c>Set Source Scope</c> writes it (measured
+    /// 2026-12-24): <c>NI.LibItem.Scope</c> after the item's other properties, no line at all for
+    /// public, and on a class member <c>NI.ClassItem.MethodScope</c> beside it - without which LabVIEW
+    /// enforces the scope all the same, while MethodScope alone enforces nothing.
+    /// </summary>
+    internal static string SetScope(string xml, IReadOnlyList<string> items, int scope, bool classMembers)
+    {
+        var doc = Parse(xml);
+        foreach (var name in items)
+        {
+            var hits = Walk(doc.Root).Where(n => n.Type != "Folder" && n.Name == name).ToList();
+            if (hits.Count != 1) throw new FormatException($"{hits.Count} items are named '{name}'.");
+            var item = hits[0];
+            if (item.SelfClosing)
+            {
+                item.Open = Content(item.Open)[..^2].TrimEnd() + ">" + doc.Nl;
+                item.Close = new string('\t', item.Depth) + "</Item>" + doc.Nl;
+            }
+            if (classMembers) Put(item, "NI.ClassItem.MethodScope", "UInt", scope, remove: false, doc.Nl);
+            Put(item, "NI.LibItem.Scope", "Int", scope, remove: scope == 1, doc.Nl);
+        }
+        return Render(doc);
+
+        static void Put(Node item, string key, string type, int value, bool remove, string nl)
+        {
+            var text = new string('\t', item.Depth + 1) + $"<Property Name=\"{key}\" Type=\"{type}\">{value}</Property>" + nl;
+            string? NameOf(object part) =>
+                part is Line { Continuation: false } l && Regex.Match(l.Value, "^\t*<Property Name=\"([^\"]*)\"") is { Success: true } m
+                    ? m.Groups[1].Value : null;
+            var at = item.Parts.FindIndex(p => NameOf(p) == key);
+            if (at >= 0)
+            {
+                if (remove) item.Parts.RemoveAt(at);
+                else item.Parts[at] = new Line(text, false);
+                return;
+            }
+            if (remove) return;
+            // LabVIEW writes an item's properties in name order, before any child item
+            var before = item.Parts.FindIndex(p => p is Node || NameOf(p) is { } n && string.CompareOrdinal(n, key) > 0);
+            item.Parts.Insert(before >= 0 ? before : item.Parts.Count, new Line(text, false));
+        }
+    }
+
     // ------------------------------------------------------------------ folders
 
     /// <summary>
@@ -324,6 +388,200 @@ internal static class OwnerXmlEdit
         }
         var rendered = Render(doc);
         return folder is null ? rendered : MoveToFolder(rendered, folder, [.. items.Select(i => i.Name)]);
+    }
+
+    /// <summary>
+    /// One accessor as NI's wizard lists it: <c>NI.ClassItem.Flags</c> 0 on dynamic dispatch and
+    /// 0x1000000 static, <c>InvokeUsage</c> 1 without error terminals, else 2/3 for a static
+    /// Read/Write and 4/5 for a dynamic one (docs/lvclass-creation.md §11).
+    /// </summary>
+    internal sealed record Accessor(string Name, string Url, string Field, int Flags, int InvokeUsage, int State);
+
+    /// <summary>
+    /// The class with each accessor listed as the wizard's save lists it - its six
+    /// <c>NI.ClassItem</c> properties, in name order, in <paramref name="folder"/> when one is named.
+    /// With <paramref name="asProperties"/> each sits in a <c>Property Definition</c> of its field,
+    /// which is created beside the others when the class has none yet.
+    /// </summary>
+    internal static string AddAccessors(string xml, IReadOnlyList<Accessor> accessors, string? folder, bool asProperties)
+    {
+        var doc = Parse(xml);
+        var target = folder is { Length: > 0 } ? FolderNode(doc, folder) : doc.Root;
+        var attr = (string s) => Escape(s).Replace("\"", "&quot;");
+        foreach (var a in accessors)
+        {
+            if (Walk(doc.Root).Any(n => n.Type == "VI" && string.Equals(n.Name, a.Name, StringComparison.OrdinalIgnoreCase)))
+                throw new FormatException($"An item named '{a.Name}' is listed already.");
+            var into = target;
+            if (asProperties)
+            {
+                into = Walk(doc.Root).FirstOrDefault(n => n.Type == "Property Definition" && n.Name == a.Field)
+                       ?? NewNode(doc, target, $"<Item Name=\"{attr(a.Field)}\" Type=\"Property Definition\">",
+                                  a.Field, "Property Definition",
+                                  [("NI.ClassItem.Property.LongName", "Str", Escape(a.Field)),
+                                   ("NI.ClassItem.Property.ShortName", "Str", Escape(a.Field)),
+                                   ("NI.ClassItem.Property.SortKey", "Int", "-1")]);
+            }
+            NewNode(doc, into, $"<Item Name=\"{attr(a.Name)}\" Type=\"VI\" URL=\"{attr(a.Url)}\">", a.Name, "VI",
+                    [("NI.ClassItem.ExecutionSystem", "Int", "-1"),
+                     ("NI.ClassItem.Flags", "Int", Number(a.Flags)),
+                     ("NI.ClassItem.InvokeUsage", "UInt", Number(a.InvokeUsage)),
+                     ("NI.ClassItem.MethodScope", "UInt", "1"),
+                     ("NI.ClassItem.Priority", "Int", "1"),
+                     ("NI.ClassItem.State", "Int", Number(a.State))]);
+        }
+        return Render(doc);
+    }
+
+    /// <summary>
+    /// The class with its <c>Parent Libraries</c> changed: the links named in <paramref name="remove"/>
+    /// (as the item spells them) out, <paramref name="add"/> in, in name order. The item is made as
+    /// the first one when the class had no parent, and goes with its last link - LabVIEW's own save
+    /// after <c>Write Parent Interfaces</c>, which touches neither the class's version nor its history
+    /// (measured 2026-12-24, docs/lvclass-interfaces.md).
+    /// </summary>
+    internal static string ChangeParents(string xml, IReadOnlyList<(string Name, string Url)> add, IReadOnlyList<string> remove)
+    {
+        var doc = Parse(xml);
+        var parents = doc.Root.Parts.OfType<Node>().FirstOrDefault(n => n.Type == ParentLibraries);
+        foreach (var name in remove)
+        {
+            var link = parents?.Parts.OfType<Node>().FirstOrDefault(n => string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))
+                       ?? throw new FormatException($"No parent item '{name}' is listed.");
+            parents!.Parts.Remove(link);
+        }
+        if (add.Count > 0)
+        {
+            if (parents is null)
+            {
+                parents = new Node
+                {
+                    Open = $"\t<Item Name=\"{ParentLibraries}\" Type=\"{ParentLibraries}\">{doc.Nl}", Close = $"\t</Item>{doc.Nl}",
+                    Name = ParentLibraries, Type = ParentLibraries, Depth = 1,
+                };
+                var first = doc.Root.Parts.FindIndex(p => p is Node);
+                doc.Root.Parts.Insert(first < 0 ? doc.Root.Parts.Count : first, parents);
+            }
+            Opened(doc, parents);
+            foreach (var (name, url) in add)
+            {
+                if (parents.Parts.OfType<Node>().Any(n => string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase)))
+                    throw new FormatException($"A parent item '{name}' is listed already.");
+                InsertSorted(parents, new Node
+                {
+                    Open = $"\t\t<Item Name=\"{Attribute(name)}\" Type=\"Parent\" URL=\"{Attribute(url)}\"/>{doc.Nl}",
+                    Close = null, Name = name, Type = "Parent", Depth = 2,
+                });
+            }
+        }
+        if (parents is not null && !parents.Parts.OfType<Node>().Any()) doc.Root.Parts.Remove(parents);
+        return Render(doc);
+    }
+
+    /// <summary>A friend as its owner lists it: `Friended Library` (a .lvlib or .lvclass) or `Friended VI`.</summary>
+    internal sealed record Friend(string Name, string Type, string Url);
+
+    private const string FriendsList = "Friends List";
+
+    /// <summary>The friends the owner lists, in file order.</summary>
+    internal static IReadOnlyList<Friend> Friends(string xml) =>
+        [.. FriendNodes(Parse(xml)).Select(n => new Friend(n.Name, n.Type, UrlOf(n)))];
+
+    private static IEnumerable<Node> FriendNodes(Doc doc) =>
+        doc.Root.Parts.OfType<Node>().FirstOrDefault(n => n.Type == FriendsList)?.Parts.OfType<Node>() ?? [];
+
+    private static string UrlOf(Node item) =>
+        Regex.Match(Content(item.Open), " URL=\"([^\"]*)\"") is { Success: true } m ? WebUtility.HtmlDecode(m.Groups[1].Value) : "";
+
+    /// <summary>
+    /// The owner with friends added and removed: the list the FIRST item, a new friend last in it, and
+    /// no list left when the last friend goes, as in LabVIEW's own files (docs/lvlib-lvclass-structure.md
+    /// §1a). A friend with the URL of a listed one takes its place - its name changed, as a class's
+    /// does when it joins a library.
+    /// </summary>
+    internal static string ChangeFriends(string xml, IReadOnlyList<Friend> add, IReadOnlyList<string> removeNames)
+    {
+        var doc = Parse(xml);
+        var list = doc.Root.Parts.OfType<Node>().FirstOrDefault(n => n.Type == FriendsList);
+        foreach (var name in removeNames)
+        {
+            var friend = list?.Parts.OfType<Node>().FirstOrDefault(n => string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))
+                         ?? throw new FormatException($"No friend '{name}' is listed.");
+            list!.Parts.Remove(friend);
+        }
+        if (add.Count > 0)
+        {
+            if (list is null)
+            {
+                list = new Node
+                {
+                    Open = $"\t<Item Name=\"{FriendsList}\" Type=\"{FriendsList}\">{doc.Nl}", Close = $"\t</Item>{doc.Nl}",
+                    Name = FriendsList, Type = FriendsList, Depth = 1,
+                };
+                var first = doc.Root.Parts.FindIndex(p => p is Node);
+                doc.Root.Parts.Insert(first < 0 ? doc.Root.Parts.Count : first, list);
+            }
+            Opened(doc, list);
+            foreach (var friend in add)
+            {
+                var node = new Node
+                {
+                    Open = $"\t\t<Item Name=\"{Attribute(friend.Name)}\" Type=\"{friend.Type}\" URL=\"{Attribute(friend.Url)}\"/>{doc.Nl}",
+                    Close = null, Name = friend.Name, Type = friend.Type, Depth = 2,
+                };
+                var at = list.Parts.FindIndex(p => p is Node n && string.Equals(UrlOf(n), friend.Url, StringComparison.OrdinalIgnoreCase));
+                if (at >= 0) list.Parts[at] = node;
+                else list.Parts.Add(node);
+            }
+        }
+        if (list is not null && !list.Parts.OfType<Node>().Any()) doc.Root.Parts.Remove(list);
+        return Render(doc);
+    }
+
+    /// <summary>
+    /// The class with an override listed as NI's provider lists it: <c>NI.ClassItem.Flags</c> is the
+    /// VI's reentrancy (0x1000000, and 0x80 for shared clones), <c>InvokeUsage</c> what the parent's
+    /// item says, the scope the parent's, in both of its properties unless public
+    /// (47 overrides, 2026-12-24). LabVIEW writes the state word anew on its next save.
+    /// </summary>
+    internal static string AddOverride(string xml, string name, string url, int reentrant, int priority, int invokeUsage, int scope)
+    {
+        var doc = Parse(xml);
+        if (Walk(doc.Root).Any(n => n.Type == "VI" && string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new FormatException($"An item named '{name}' is listed already.");
+        List<(string, string, string)> properties =
+        [
+            ("NI.ClassItem.ExecutionSystem", "Int", "-1"),
+            ("NI.ClassItem.Flags", "Int", Number(reentrant)),
+            ("NI.ClassItem.InvokeUsage", "UInt", Number(invokeUsage)),
+            ("NI.ClassItem.MethodScope", "UInt", Number(scope)),
+            ("NI.ClassItem.Priority", "Int", Number(priority)),
+            ("NI.ClassItem.State", "Int", Number(OverrideState)),
+        ];
+        if (scope != 1) properties.Add(("NI.LibItem.Scope", "Int", Number(scope)));
+        NewNode(doc, doc.Root, $"<Item Name=\"{Attribute(name)}\" Type=\"VI\" URL=\"{Attribute(url)}\">", name, "VI", properties);
+        return Render(doc);
+    }
+
+    /// <summary>The state word of a compiled override that calls its parent, as LabVIEW 2026 saved it.</summary>
+    private const int OverrideState = 1353196048;
+
+    private const string ParentLibraries = "Parent Libraries";
+
+    private static string Attribute(string text) => Escape(text).Replace("\"", "&quot;").Replace("'", "&apos;");
+
+    private static string Number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static Node NewNode(Doc doc, Node parent, string open, string name, string type,
+                                IReadOnlyList<(string Key, string Type, string Value)> properties)
+    {
+        var depth = parent.Depth + 1;
+        var tabs = new string('\t', depth);
+        var node = new Node { Open = tabs + open + doc.Nl, Close = $"{tabs}</Item>{doc.Nl}", Name = name, Type = type, Depth = depth };
+        foreach (var (key, kind, value) in properties)
+            node.Parts.Add(new Line($"{tabs}\t<Property Name=\"{key}\" Type=\"{kind}\">{value}</Property>{doc.Nl}", false));
+        InsertSorted(parent, node);
+        return node;
     }
 
     /// <summary>

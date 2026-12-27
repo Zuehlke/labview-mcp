@@ -18,7 +18,7 @@ SUPPLIED `SprinklerTemplate.vi`, which is left as it came; `Sprinkler.vi` has no
 - **The suite's first run after the library gave no report**: Error 1 at `Generate User Event` in Caraya's
   `Send Test Event.vi`. The next three runs were green. The known case of `docs/labview-unit-testing.md`, here after the
   library step re-saved two test VIs. `lvai_run_caraya_tests` answers `ok: false` and does not repeat the run.
-- **Tip strips have no tool.** The ui builder wrote a helper (`Scratch\ui\Set Control Help.vi`: `Tip Strip` and
+- **Tip strips had no tool** (since 2026-12-24 `lvai_set_vi_descriptions` `controls` writes them). The ui builder wrote a helper (`Scratch\ui\Set Control Help.vi`: `Tip Strip` and
   `Description` through VI Server, saved in place) and proved it on a copy; the orchestrator ran it after the graft (120 ms).
   All nine controls read back after the library step.
 - **Two VIs outside the contract**: `Start Sprinkler`, `Shut Down Sprinkler` (private, called by the main VI only).

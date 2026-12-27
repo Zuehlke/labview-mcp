@@ -214,10 +214,54 @@ plus the panel background (`ControlStyleTests`).
 `path`, then `Save.Instrument`) and both panels written with `FP.Get Image`. Fuse, Silver and the
 folder style each matched the drop control for control - indicator fill, right-aligned numerics,
 string and path widths, the error clusters' field layout with `code` inside the frame, the Push
-Button's `Button` text - with the AIXML's labels kept (`Boolean`, `Path`). One difference, Silver's
-own: it has no File Path Indicator, so `Path Out` is the control flipped and keeps its browse button.
+Button's `Button` text - with the AIXML's labels kept (`Boolean`, `Path`). Corrected 2026-12-25: the
+claim did not hold for the ENUM INDICATOR, which was white and kept its arrows (the issue's comment
+of 2026-12-23), and Silver's `Path Out` kept its browse button. The drop had one enum, as a control,
+so there was nothing to compare the indicator with.
+
+**A palette with no indicator of its own** (2026-12-25). Fuse and Silver have ONE enum, ring and time
+stamp `.ctl`, a control, and Silver one path. The composer flipped it by the direction bit alone. What
+LabVIEW 2026 does was measured by dropping ten such `.ctl` files, writing `{LV.Control}` `Indicator`
+and comparing the saved heaps:
+
+- the arrows (parts 2 and 3) and the browse button (8019) get objFlags 0x8, hidden;
+- the field takes the palette's indicator colour: Fuse part 9 `FFFFFF` -> `E8EBED`, Silver's text
+  (parts 10, 11, 12, with `textRec`) `FAFAFA` -> `D2D2D2`;
+- on Silver the frame (three parts 119) and the text grow over the hidden parts' place;
+- a Pict Ring only loses its arrows; a Menu Ring and a Combo Box change nothing but the direction.
+
+`_palette_indicator` writes exactly that, in clusters and arrays too; a path's `annexDDOFlag` goes as
+well. Compared with LabVIEW's flip, Silver's enum and time stamp are identical. One deliberate
+difference: LabVIEW 2026 leaves the arrows' gap at the left of a FUSE field; ours starts at the
+label's edge, as in the issue's picture of the wanted panel and as Fuse's other indicators do.
+Another palette's `.ctl` gets the parts hidden and its colours kept. `lvai_replace_controls` builds
+the same in the file; its `foreignColours` check knows the two colours (`IndicatorColour`) - without
+that it called the right result foreign and fell back to LabVIEW's Replace.
+
+**Several composers cutting one `.ctl` at once** (2026-12-25). The cut was written in place into the
+shared `ctlparts` cache. Found when three servers generated styled VIs together and one VI came back
+without its composer report; six processes on `Error In NI_NXG.ctl` then read an empty file in 31 of
+150 tries ("no element found: line 1, column 0"). `_publish` moves the first finished cut in and leaves
+an equal one alone: 0 of 150.
 
 **Not checked:** LabVIEW 2020's own load of such a VI (only 2026 is installed here).
+
+### Arrays and clusters of Fuse and Silver (issue #295, 2026-12-24)
+
+"A cluster or array is taken only from a `.ctl` of exactly its type" left every array and cluster of a
+styled panel classic, because a palette's own are EMPTY shells. For `"fuse"` and `"silver"` the server
+now writes `ctl=<Array or Cluster shell>` and `paletteParts=` - the palette's control per role - and
+the composer fills the shell: each field and element is built from the palette's control, nested
+clusters, arrays in clusters, clusters in arrays and error clusters included.
+
+- A 1D numeric or string array comes from the palette's own `Array - Numeric` / `Array - String`, which
+  hide the index display; other elements go into the plain `Array` shell, which shows it.
+- A field's place on the panel is its bounds plus the cluster's top-left, the inner pane's top-left and
+  the pane's origin, which is stored (h, v) - swapped, the contents sat outside the frame.
+- LabVIEW's look stays, and is listed under `skipped`: a 2D array, and inside a container an extended
+  numeric, a refnum and a variant. A vendor's FOLDER still needs a `.ctl` of exactly the type.
+- Checked on six VIs (Fuse and Silver; plain, nested, odd types): executable, run, values unchanged,
+  and the panels looked at. `lvai_replace_controls` on an EXISTING VI does not build them yet.
 
 ## Existing VIs: the .ctl built into the file (issue #259, 2026-12-18)
 

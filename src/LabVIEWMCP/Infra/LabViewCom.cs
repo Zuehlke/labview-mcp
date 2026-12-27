@@ -117,6 +117,14 @@ internal static class LabViewCom
             $"Another ActiveX call to LabVIEW was still running after {timeoutSeconds} s, so this " +
             "one never started and changed nothing. Call again when it has finished.");
         TimeSpan Left() => budget - clock.Elapsed > TimeSpan.Zero ? budget - clock.Elapsed : TimeSpan.Zero;
+        // INSIDE AloneAsync the flow has the gates already
+        if (Claimed.Value is { Ended: false } claim)
+        {
+            if (claim.Running is { IsCompleted: false }) throw timedOut;
+            var inside = new System.Runtime.CompilerServices.StrongBox<Task?>();
+            try { return await RunOnLabViewAsync(body, budget, timeoutSeconds, ct, inside); }
+            finally { if (inside.Value is { } left) claim.Running = left; }
+        }
         if (!await ComGate.WaitAsync(budget, ct)) throw timedOut;
         // A WORKER LEFT RUNNING INSIDE LabVIEW - a timeout or a cancellation after dispatch - keeps
         // every lock of this operation until it ends. They were released at once until 2026-12-21:
@@ -189,6 +197,61 @@ internal static class LabViewCom
         }
     }
 
+    /// <summary>
+    /// Runs <paramref name="body"/> while NO OTHER call of this server reaches LabVIEW: what the body's own
+    /// ActiveX operations read of LabVIEW still holds when it acts on it. For "is this VI loaded? no -
+    /// then write its file" (StaleInMemoryGuard.WriteUnlessHeldAsync), which must be one step. The same
+    /// gates as a default operation's, taken once for the whole body, so keep it short. Throws
+    /// <see cref="NotStarted"/>, with the body not run, when LabVIEW was not free in time.
+    /// </summary>
+    internal static async Task<T> AloneAsync<T>(Func<Task<T>> body, int timeoutSeconds, CancellationToken ct)
+    {
+        if (Claimed.Value is { Ended: false }) return await body();
+        var budget = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 3600));
+        var clock = Stopwatch.StartNew();
+        TimeSpan Left() => budget - clock.Elapsed > TimeSpan.Zero ? budget - clock.Elapsed : TimeSpan.Zero;
+        var timedOut = new ComException(NotStarted, $"LabVIEW was not free within {timeoutSeconds} s.");
+        if (!await ComGate.WaitAsync(budget, ct)) throw timedOut;
+        var claim = new Claim();
+        IDisposable? turn = null;
+        try
+        {
+            Task idle;
+            lock (LaneCount) idle = LanesIdle.Task;
+            if (!await idle.WaitAsync(Left(), ct).ContinueWith(t => t.IsCompletedSuccessfully, TaskScheduler.Default))
+                throw timedOut;
+            turn = await AcrossProcesses.LabViewTurnAsync(Left(), ct) ?? throw timedOut;
+            Claimed.Value = claim;
+            return await body();
+        }
+        finally
+        {
+            claim.Ended = true;     // for whatever the body left running in this flow
+            var held = turn;
+            ReleaseWhenSettled(claim.Running, () => { held?.Dispose(); ComGate.Release(); });
+        }
+    }
+
+    /// <summary>One <see cref="AloneAsync{T}"/>: Running is an operation that outlived its timeout.</summary>
+    private sealed class Claim
+    {
+        public volatile bool Ended;
+        public volatile Task? Running;
+    }
+    private static readonly AsyncLocal<Claim?> Claimed = new();
+
+    /// <summary>
+    /// Counts what this server had LabVIEW do that may LOAD a VI, at its start and at its end. Unchanged
+    /// since a reading of LabVIEW's memory means that reading still holds, and nobody needs another. Calls
+    /// of other processes and the user's own clicks are not in it.
+    /// </summary>
+    internal static long Activity => Interlocked.Read(ref _activity);
+    private static long _activity;
+    internal static void NoteActivity() => Interlocked.Increment(ref _activity);
+
+    /// <summary>Set in the flow of a reading of LabVIEW's memory: it loads nothing but its own helper.</summary>
+    internal static readonly AsyncLocal<bool> OnlyLists = new();
+
     /// <summary>The kind of a call that never reached LabVIEW because another one held it: safe to repeat.</summary>
     public const string NotStarted = "comCallNotStarted";
 
@@ -248,10 +311,15 @@ internal static class LabViewCom
             // where the platform analyzer looks (CA1416), and NotReady above cannot vouch for it
             if (!OperatingSystem.IsWindows())
                 throw new ComException("notWindows", "LabVIEW's ActiveX server is reachable on Windows only.");
-            if (FakeApplication.Value is { } fake) return body(fake);
-            var app = Attach();
-            try { return body(app); }
-            finally { Release(app); }
+            if (!OnlyLists.Value) NoteActivity();
+            try
+            {
+                if (FakeApplication.Value is { } fake) return body(fake);
+                var app = Attach();
+                try { return body(app); }
+                finally { Release(app); }
+            }
+            finally { if (!OnlyLists.Value) NoteActivity(); }
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         try
@@ -311,6 +379,7 @@ internal static class LabViewCom
             try
             {
                 if (!OperatingSystem.IsWindows()) { opened.TrySetResult(false); return; }
+                NoteActivity();
                 app = Attach();
                 foreach (var path in viPaths)
                 {
@@ -320,6 +389,7 @@ internal static class LabViewCom
                     }
                     catch (Exception e) when (e is TargetInvocationException or COMException or ArgumentException) { }
                 }
+                NoteActivity();
                 opened.TrySetResult(held.Count > 0);
                 if (held.Count > 0) release.Wait();
             }

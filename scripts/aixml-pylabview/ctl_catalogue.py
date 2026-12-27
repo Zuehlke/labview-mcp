@@ -3,10 +3,11 @@
 its front-panel object holds (as AIXML writes it), its direction and whether it is a typedef. No
 LabVIEW is needed.
 
-    ctl_catalogue.py <folder> [...]
+    ctl_catalogue.py <folder or .ctl> [...]
 
 Prints one JSON object per line on stdout: the last line is {"<folder>": [entries]}, an entry being
-{"path", "name", "indicator", "type", "class", "typedef"} - `class` the
+{"path", "name", "indicator", "type", "class", "typedef", "value"} - `value` the default the .ctl holds
+as an AIXML literal (left out when it does not decode), `class` the
 front-panel object's (stdNum, stdBool, stdString, stdKnob, listbox ...), so a Dial or a Listbox is not
 taken for a numeric field. A file that cannot be read is listed with
 "type": null and "problem". This is what `controlStyle` with a folder maps terminals by
@@ -22,6 +23,21 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's ._pth leaves it off
 import lvheap  # noqa: E402
 import vi2aixml  # noqa: E402
+
+
+class _Values(vi2aixml.Reader):
+    """The reader's value decoding alone, with no VI read."""
+
+    def __init__(self):
+        self.notes = []
+
+
+def default(tree, data):
+    """The control's default as AIXML writes it, None when it does not decode."""
+    try:
+        return _Values().default_value(tree, data)
+    except Exception:
+        return None
 
 
 def entry(path):
@@ -50,6 +66,9 @@ def entry(path):
             out["problem"] = "no data type"
             return out
         out["type"] = vi2aixml.aixml_type(tree)
+        value = default(tree, fpdco.findtext("DefaultData"))
+        if value is not None:
+            out["value"] = value
     except Exception as ex:     # one unreadable file must not cost the palette
         out["problem"] = "%s: %s" % (type(ex).__name__, str(ex)[:200])
     finally:
@@ -60,6 +79,9 @@ def entry(path):
 def main(argv):
     answer = {}
     for folder in argv:
+        if os.path.isfile(folder):
+            answer[folder] = [entry(folder)]
+            continue
         found = []
         for root, _, files in os.walk(folder):
             for f in sorted(files):

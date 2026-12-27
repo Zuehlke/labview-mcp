@@ -57,11 +57,10 @@ internal sealed class TypedefCreateTools
         Typedef: creates a typedef (or strict) `.ctl` from an AIXML type literal -
         `uint16{Off,Voltage,Current}`, `cluster{double.Min,double.Max}`, anything `<Control type=...>`
         accepts. A plain typedef is COMPOSED IN THE FILE with no LabVIEW, in the save version of
-        its project (`route: "file"`); a strict one, element typedefs, a refnum's element or a class
-        object go through VI Server (`fileRouteSkipped` says why).
+        its project (`route: "file"`); a strict one, a refnum's element or a class object go through VI Server (`fileRouteSkipped` says why).
         NESTED TYPEDEFS: `elementTypedefsJson` makes top-level cluster elements instances of EXISTING
-        typedef files, all bound in one run; it NEEDS projectPath. Create the inner typedefs FIRST,
-        then the cluster. Element labels are kept (`labelAfter` gates `ok`).
+        typedef files, all bound in one run, in the file too. Create the inner typedefs FIRST,
+        then the cluster. Element labels are kept.
         A REFNUM'S ELEMENT: `ref{Queue}{cluster{...}.Job}` (or Notifier, UserEvent) with
         {"Job": "<Job.ctl>"} saves a typedef of the refnum whose element is that typedef - place it
         on a pane with ctl= and a field change of Job.ctl reaches it. No projectPath needed.
@@ -85,8 +84,7 @@ internal sealed class TypedefCreateTools
         [Description("Save a STRICT typedef instead of a plain one")] bool strict = false,
         [Description("""
             JSON object: cluster element label (exact, as in `type`) -> absolute path of an EXISTING
-            typedef .ctl, e.g. {"Channel Mode":"C:\\T\\Channel Mode.ctl"}. Needs a cluster `type`
-            and projectPath.
+            typedef .ctl, e.g. {"Channel Mode":"C:\\T\\Channel Mode.ctl"}. Needs a cluster `type`.
             """)]
         string? elementTypedefsJson = null,
         [Description("""
@@ -95,7 +93,7 @@ internal sealed class TypedefCreateTools
             """)]
         string? classesJson = null,
         [Description("""
-            The typedef's .lvproj; required with elementTypedefsJson. The .ctl is listed under
+            The typedef's .lvproj; LabVIEW's route needs it with elementTypedefsJson. The .ctl is listed under
             folderName and the project is left CLOSED.
             """)]
         string? projectPath = null,
@@ -150,6 +148,12 @@ internal sealed class TypedefCreateTools
                     FileRouteSkipped.Value = new JsonObject { ["reason"] = why, ["detail"] = detail };
                     steps.Clear();
                 }
+                if (req.Elements.Count > 0 && req.Refnum is null && req.ProjectPath is null)
+                    return Json.Error("projectNeeded",
+                        "LabVIEW's route binds elements to typedefs with {LV.Control} Replace, a silent no-op " +
+                        "outside the IDE's application instance, which is reached through the active project: " +
+                        "pass projectPath. Nothing was written.",
+                        new { fileRouteSkipped = FileRouteSkipped.Value });
 
                 // ---- 1. the carrier: one control of the requested type and label
                 var carrierVi = Path.Combine(work, "carrier.vi");
@@ -301,8 +305,8 @@ internal sealed class TypedefCreateTools
 
     internal const string TypedefRouteDescription = """
         Omit it: the FILE route - the .ctl composed with no LabVIEW (a project's pinned save version
-        kept) for a plain typedef with no element typedefs and no class object; a strict typedef,
-        elementTypedefsJson, a refnum's element or classesJson run through LabVIEW and
+        kept) for a plain typedef, its elementTypedefsJson included; a strict typedef, a refnum's
+        element, classesJson or an element typedef of a library run through LabVIEW and
         `fileRouteSkipped` says why. "file": that route only, refused where it does not fit.
         "labview": VI Server
         """;
@@ -317,8 +321,6 @@ internal sealed class TypedefCreateTools
             return ("strict", "a strict typedef carries a TypeDef flag LabVIEW derives in a way not measured");
         if (req.Refnum is not null)
             return ("refnumElement", "a refnum whose element is a typedef is typed by LabVIEW from a wire");
-        if (req.Elements.Count > 0)
-            return ("elementTypedefs", "element typedefs are bound by LabVIEW's Replace");
         if (classObjects > 0)
             return ("classObjects", "a class object inside a typedef was measured on LabVIEW's route only");
         return null;
@@ -371,12 +373,32 @@ internal sealed class TypedefCreateTools
             [mainXml, Path.GetFileName(req.CtlPath)], "composeCtl", timeoutSeconds, ct);
         if (made["exitCode"]?.GetValue<int>() is not 0)
             return InPlaceEditTools.ScriptRefusal(made["stderr"]?.GetValue<string>());
+        steps.Add(new JsonObject { ["step"] = "composeCtl", ["answer"] = made["stdout"]?.GetValue<string>()?.Trim() });
+
+        // ELEMENTS BOUND TO THEIR OWN TYPEDEFS (2026-12-26): each a holder, TDCC in LIfp, no VICC, as
+        // LabVIEW's save of the same .ctl holds them (docs/typedef-disconnect.md §14a)
+        if (req.Elements.Count > 0)
+        {
+            var specFile = Path.Combine(work, "elements.json");
+            await File.WriteAllTextAsync(specFile, new JsonObject
+            {
+                ["viPath"] = req.CtlPath,
+                ["mode"] = "typedefElements",
+                ["pairs"] = new JsonArray([.. req.Elements.Select(e => (JsonNode)new JsonObject
+                    { ["field"] = e.Label, ["ctlPath"] = e.TypedefPath })]),
+            }.ToJsonString(), ct);
+            var bind = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-bind-typedef.py",
+                [mainXml, specFile], "bindElements", timeoutSeconds, ct);
+            if (bind["exitCode"]?.GetValue<int>() is not 0)
+                return TypedefTools.BindRefusal(bind["stderr"]?.GetValue<string>());
+            steps.Add(new JsonObject { ["step"] = "bindElements", ["answer"] = bind["stdout"]?.GetValue<string>()?.Trim() });
+        }
+
         var rebuilt = Path.Combine(work, Path.GetFileName(req.CtlPath));
         var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
         if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
             return (Json.Error("writeFailed", "The rebuild failed; nothing was written.",
                                new { ctlPath = req.CtlPath, rebuild = rebuild?.DeepClone() }), null, null);
-        steps.Add(new JsonObject { ["step"] = "composeCtl", ["answer"] = made["stdout"]?.GetValue<string>()?.Trim() });
 
         var previous = File.Exists(req.CtlPath) ? await File.ReadAllBytesAsync(req.CtlPath, ct) : null;
         File.Copy(rebuilt, req.CtlPath, overwrite: true);
@@ -393,10 +415,11 @@ internal sealed class TypedefCreateTools
 
         if (req.ProjectPath is { } project)
             steps.Add(await new TestTools().ListInProjectAsync(
-                project, folderName, [req.CtlPath], timeoutSeconds, ct, reopen: false, moveTargetLevel: true));
+                project, folderName, [req.CtlPath, .. ElementsToList(req)], timeoutSeconds, ct, reopen: false, moveTargetLevel: true));
         return (Outcome(true, null, steps, total, req,
             $"Created typedef '{Path.GetFileName(req.CtlPath)}' in the file with no LabVIEW, as LabVIEW saves " +
-            "one: the control's type wrapped in the TypeDef, an empty diagram. Verified from the saved file; " +
+            "one: the control's type wrapped in the TypeDef, an empty diagram" +
+            (req.Elements.Count > 0 ? $", {req.Elements.Count} element(s) bound to their own typedefs" : "") + ". Verified from the saved file; " +
             "written in the save version of its project (savedAs).", route: "file"), null, null);
     }
 
@@ -470,6 +493,8 @@ internal sealed class TypedefCreateTools
                     "project holding it first, because LabVIEW refuses to save over a loaded file."));
             if (string.IsNullOrWhiteSpace(type))
                 return (null, Json.Error("badArguments", "type is empty. Pass an AIXML type literal."));
+            if (AnsiText.NameProblem("the typedef", Path.GetFileName(ctlPath)) is { } unspellable)
+                return (null, Json.Error("nameNotCp1252", unspellable, new { ctlPath }));
 
             var name = string.IsNullOrWhiteSpace(label)
                 ? Path.GetFileNameWithoutExtension(full)
@@ -545,11 +570,6 @@ internal sealed class TypedefCreateTools
                             "inner typedefs first."));
                     elements.Add(new Element(key, index, path));
                 }
-                if (string.IsNullOrWhiteSpace(projectPath))
-                    return (null, Json.Error("projectNeeded",
-                        "Binding elements to typedefs needs projectPath: {LV.Control} Replace is a " +
-                        "silent no-op outside the IDE's application instance, which is reached " +
-                        "through the active project."));
             }
 
             string? project = null;

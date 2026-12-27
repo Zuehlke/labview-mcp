@@ -271,6 +271,24 @@ public sealed class PatchEditTests
         Assert.True(r.Exit == 0, r.Error);
     }
 
+    /// <summary>An export names the typedef of an array's ELEMENT on the array (2026-12-25). The reading back of the written file
+    /// has to name it as well: without the heaps it did not, and right files were refused as `notVerified`.</summary>
+    [Fact]
+    public async Task An_array_whose_element_is_a_typedef_passes_the_reading_back()
+    {
+        if (ShippingExamples.Find(@"Channels\Replacing The Function At The Heart Of An Algorithm At Run Time\Replacing The Heart - Lesson 6.vi")
+            is not { } example) return;
+        var r = await PatchAsync(vi =>
+        {
+            Add(vi, "<Constant type=\"double\" uid=\"990001\" uid_parent=\"root\" value=\"7.5\" outputs=\"value:990001.v\"/>");
+            Add(vi, "<Indicator _name=\"added\" type=\"double\" uid=\"990002\" uid_parent=\"root\" value=\"0\" inputs=\"value:990001.v\"/>");
+        }, example);
+        if (r is null) return;
+        Assert.Contains(r.Before.Descendants("Indicator"),
+            e => e.Attribute("type")!.Value.StartsWith("array{") && e.Attribute("ctl")?.Value.EndsWith("Person Information.ctl") == true);
+        Assert.True(r.Exit == 0, r.Error);
+    }
+
     /// <summary>Every comment made in LabVIEW owns an `attachment` object. Exchanging the comment left it without an owner, and
     /// LabVIEW ended on loading the VI ("Fatal insanities", 2026-12-27, three VIs of a practice test). The composer's own
     /// comments have none, which is why no probe showed it.</summary>

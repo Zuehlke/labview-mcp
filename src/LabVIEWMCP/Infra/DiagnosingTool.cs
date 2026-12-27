@@ -127,6 +127,13 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
         // Both after the wait: what the call waited for may have written the same files.
         async Task<CallToolResult> RunInPlaceAsync(CancellationToken token)
         {
+            // the class or library this call edits, alone (OwnerTurn) - before its place, so that a
+            // call waiting here is not one a project change waits for
+            var owner = OwnerTurn.OwnerOf(name, supplied);
+            using var turn = owner is null ? null : await OwnerTurn.TakeAsync(owner, token);
+            if (owner is not null && turn is null) return Failure(OwnerTurn.BusyJson(name, owner));
+            if (owner is not null) OwnerTurn.Adopt(owner);
+
             var (taken, refusal) = await ParallelCalls.Shared.EnterAsync(name, changesProject, ParallelCalls.MaxWait, token);
             if (refusal is not null) return Failure(ParallelCalls.RefusalJson(name, refusal));
             place.Take(taken);

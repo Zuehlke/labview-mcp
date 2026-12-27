@@ -46,6 +46,7 @@ import hashlib
 import json
 import os
 import re
+import struct
 import time
 import xml.etree.ElementTree as ET
 
@@ -53,6 +54,8 @@ ANCHORS = (("<vilib>", "vi.lib"), ("<userlib>", "user.lib"), ("<instrlib>", "ins
            ("<resource>", "resource"),
            # the help folder: the 3D Graph's properties dialog calls <helpdir>\_LaunchHelpUrl.vi
            ("<helpdir>", "help"))
+# the anchors whose VIs a user calls by name: the palettes' trees
+PALETTE_ANCHORS = ("<vilib>", "<userlib>", "<instrlib>", "<extravilib>")
 # an XControl is a library too: its members call each other by `X.xctl:Member.vi`, as NI's
 # exporter and the reader write them (the XControl sweep, 2026-10-22)
 OWNER_EXT = (".lvlib", ".lvclass", ".xctl")
@@ -361,7 +364,7 @@ def _carries(container, name):
     # answered "neither near the caller nor in the installation" (2026-11-13)
     data = data.lower()
     try:
-        return name.lower().encode("mac_roman") in data
+        return name.lower().encode("cp1252") in data
     except UnicodeEncodeError:
         return name.lower().encode("utf-8", "ignore") in data
 
@@ -442,11 +445,36 @@ def _stamp(locations, chosen):
     return tuple(out)
 
 
+def libraries_of(vi):
+    """The libraries a VI file names itself (its LIBN block), outermost first; [] for a VI without an
+    owner and for a file nobody can read. From the file's own block table, with no extraction."""
+    try:
+        with open(vi, "rb") as f:
+            data = f.read()
+        u32 = lambda at: struct.unpack_from(">I", data, at)[0]
+        if data[:6] != b"RSRC\r\n":
+            return []
+        info, start = u32(16), u32(24)
+        table = info + u32(info + 44)
+        for entry in range(table + 4, table + 4 + 12 * (u32(table) + 1), 12):
+            if data[entry:entry + 4] == b"LIBN":
+                at = start + u32(table + u32(entry + 8) + 12) + 4
+                count, at, names = u32(at), at + 4, []
+                for _ in range(count):
+                    names.append(data[at + 1:at + 1 + data[at]].decode("cp1252", "replace"))
+                    at += 1 + data[at]
+                return names
+    except (OSError, struct.error, IndexError):
+        pass
+    return []
+
+
 class Resolver:
     def __init__(self, lv_root=None, addons_root=None):
         self.lv_root = lv_root or _CONFIGURED["lv_root"] or labview_root()
         self.lv_version, self.lv_bits = labview_identity(self.lv_root)
         self.roots = []      # (anchor, directory), installation first
+        self.ties = {}       # bare name -> (the VI taken, how many of its tree carry the name)
         if self.lv_root:
             for anchor, sub in ANCHORS:
                 d = os.path.join(self.lv_root, sub)
@@ -477,6 +505,7 @@ class Resolver:
         self._owners = None
         self._llbs = None    # .llb CONTAINER files, installation first
         self._near = {}
+        self._owned = {}     # VI file -> the libraries it names itself
 
     # ---- indexes, built on first use ------------------------------------------------------
     def _index(self):
@@ -681,6 +710,44 @@ class Resolver:
         return self._in_llbs(name, llbs)
 
     # ---- the one call -----------------------------------------------------------------------
+    def _tie(self, target, taken, equals):
+        """True when several VIs of ONE tree carry the bare name, which decides nothing between
+        them; kept in `ties` for the composer's report (issue #290)."""
+        if len(equals) > 1:
+            self.ties[target] = (taken, len(equals))
+        return len(equals) > 1
+
+    def _callable_by_name(self, near, home, target):
+        """`near`, VIs of the name found around a search folder, without the members of a FOREIGN
+        library where something else carries the name. A bare name is how a VI without an owner is
+        called: `Clear Errors.vi` was taken from a class the caller's PROJECT lists - the server hands
+        over every folder a project lists - whose pane is another, and not from the palette (found
+        2026-12-24 by repeating issue #290's example in a project with such a class). Foreign: the
+        library the VI names itself has its file neither in the caller's own folder `home` nor above
+        it. A member nothing competes with is still found."""
+        free = [p for p in near if not self._foreign(p, home)]
+        return free or ([] if self._in_palette(target) else near)
+
+    def _foreign(self, vi, home):
+        if vi not in self._owned:
+            self._owned[vi] = libraries_of(vi)
+        if not self._owned[vi]:
+            return False
+        d = os.path.abspath(home)
+        while not os.path.exists(os.path.join(d, self._owned[vi][-1])):
+            up = os.path.dirname(d)
+            if up == d:
+                return True
+            d = up
+        return False
+
+    def _in_palette(self, target):
+        """Does a palette tree (vi.lib, user.lib, ...) hold a VI of that name, loose or in a container?"""
+        self._index()
+        held = lambda p: (self.symbolic(p) or ("",))[0] in PALETTE_ANCHORS
+        return (any(held(p) for p in self._files.get(target.lower(), []))
+                or bool(self._in_llbs(target, [c for c in self._llbs if held(c)])))
+
     def resolve(self, target, caller_dirs, caller_file=None):
         """-> dict(path, qual=[...], path_ref=(tpval, [..]), lib_ref=(tpval, [..]) or None, kind)
         caller_file decides relative links; it defaults to a file in the first caller dir."""
@@ -729,9 +796,11 @@ class Resolver:
                                     "lib_ref": self.ref(owner, caller_file), "owner": owner, "inherited": True,
                                     "defined_in": parent}
             return {"error": "%s lists no member %r" % (owners[-1], vi_name)}
+        home = os.path.dirname(os.path.abspath(caller_file)) if caller_file else caller_dir
         for d in caller_dirs:
             p = os.path.join(d, target)
-            if os.path.exists(p):
+            if os.path.exists(p) and (os.path.normcase(os.path.abspath(d)) == os.path.normcase(os.path.abspath(home))
+                                      or self._callable_by_name([p], home, target)):
                 # a sibling of the caller FILE is linked as ("", name); one found in another
                 # search folder needs a real relative path, or LabVIEW looks beside the caller
                 # and the VI is broken (a static reference to NI's "Test - Selection List
@@ -749,26 +818,39 @@ class Resolver:
             # export finds its callees beside the ORIGINAL (bisect_vi.py --near)
             near = self._near_index(d)[0].get(target.lower(), [])
             if near:
+                near = self._callable_by_name(near, home, target)
+            if near:
                 return {"path": near[0], "qual": [target], "path_ref": link_ref(caller_file, near[0]),
                         "lib_ref": None, "kind": "near the caller", "ambiguous": len(near) > 1}
         self._index()
-        hits = self._files.get(target.lower(), [])
+        loose = self._files.get(target.lower(), [])
+        # THE PALETTE'S FOLDERS BEFORE LabVIEW'S OWN: a loose namesake under resource\ is NI's
+        # internal code, and it won over the palette's VI where that one sits in an .llb CONTAINER -
+        # LabVIEW 2020's `Clear Errors.vi` (error.llb a file) called resource\importtools' own,
+        # which clears nothing (issue #290). LabVIEW 2026 ships error.llb as a folder.
+        anchor = lambda p: (self.symbolic(p) or ("",))[0]
+        hits = [p for p in loose if anchor(p) in PALETTE_ANCHORS]
         for p in hits:   # the installation's own folders first, then the add-ons
             s = self.symbolic(p)
             if s:
                 return {"path": p, "qual": [target], "path_ref": ("0", [s[0]] + s[1]), "lib_ref": None,
-                        "kind": "bare name", "ambiguous": len(hits) > 1}
-        # last, the .llb CONTAINERS - near the caller first, then the installation's; opened only
+                        "kind": "bare name", "ambiguous": self._tie(target, p, [q for q in hits if anchor(q) == s[0]])}
+        # then the .llb CONTAINERS - near the caller first, then the installation's; opened only
         # now, and only those whose bytes carry the name, because extracting one costs a pylabview run
         for d in (caller_dirs or []):
             near = self._in_llbs(target, self._near_index(d)[2])
             if near:
                 return {"path": near[0], "qual": [target], "path_ref": link_ref(caller_file, near[0]),
                         "lib_ref": None, "kind": "near the caller", "ambiguous": len(near) > 1}
-        hits = self._in_llbs(target, self._llbs)
-        for p in hits:
+        inside = self._in_llbs(target, self._llbs)
+        # the palette's containers, a loose VI elsewhere (resource\, help\), any other container
+        rank = lambda p: 0 if anchor(p) in PALETTE_ANCHORS else 2
+        hits = sorted([(rank(p), True, p) for p in inside] + [(1, False, p) for p in loose], key=lambda h: h[0])
+        for order, llb, p in hits:
             s = self.symbolic(p)
             if s:
-                return {"path": p, "qual": [target], "path_ref": ("0", [s[0]] + s[1]), "lib_ref": None,
-                        "kind": "bare name", "llb": True, "ambiguous": len(hits) > 1}
+                return dict({"path": p, "qual": [target], "path_ref": ("0", [s[0]] + s[1]), "lib_ref": None,
+                             "kind": "bare name", "ambiguous": self._tie(
+                                 target, p, [q for o, _llb, q in hits if o == order and anchor(q) == s[0]])},
+                            **({"llb": True} if llb else {}))
         return {"error": "%r is neither near the caller nor in the installation%s" % (target, NEAR_SCOPE)}

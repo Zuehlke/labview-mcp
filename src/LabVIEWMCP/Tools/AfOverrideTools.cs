@@ -45,17 +45,17 @@ internal sealed class AfOverrideTools
     [McpServerTool(Name = "lvai_create_override", Destructive = true, OpenWorld = true,
         Title = "Create an override of a parent method (AF lifecycle or plain class)")]
     [Description("""
-        AF: creates the override of ONE parent method in a class through NI's provider (the IDE's
-        "New > VI for Override"), so it carries Call Parent and the parent's pane. NEVER build an
-        Actor Framework override with lvai_add_class_method or AIXML: AIXML cannot author Call
-        Parent and a generated override is eBad. parentMethod is an AF lifecycle name (Pre Launch
+        AF: creates the override of ONE parent method in a class, as the IDE's "New > VI for
+        Override" does: the parent's pane, terminals and execution settings, and Call Parent wired
+        terminal by terminal. Written IN THE FILE with no LabVIEW and no project; NI's provider
+        where that does not fit (`fileRouteSkipped`, e.g. LabVIEW holds the class). parentMethod is an AF lifecycle name (Pre Launch
         Init, Actor Core, Stop Core, Handle Error, Handle Last Ack Core), or the parent method's
         .vi path, or its NAME ("Do.vi", "Message.lvclass:Do.vi") - looked up in the class's parent
         classes AND interfaces, so a Message child's Do.vi and an interface method work too.
         Refused from the files before LabVIEW: class missing, ancestry not reaching the parent,
         method already a member or a file at the new path, static parent method.
-        NEEDS A PROJECT OPEN AND ACTIVE - pass projectPath and it is opened. A failure names its
-        stage (`failedAtStep`). Verified from the saved .lvclass: membership, scope (protected for
+        NI's provider needs a project open and active - pass projectPath and it is opened; a failure
+        there names its stage (`failedAtStep`). Verified from the saved .lvclass: membership, scope (protected for
         an AF override; a plain one keeps its parent's) and dynamic dispatch. Then read it cold
         with lvai_exec_state after closing the project, and add bodies with lvai_af_add_hook.
         docs/af-override-tools.md.
@@ -69,8 +69,8 @@ internal sealed class AfOverrideTools
             """)]
         string parentMethod,
         [Description("""
-            The .lvproj to open first; omit only when the class's project is already open and
-            active (otherwise Error 1055).
+            The .lvproj: the file route looks for classes and typedefs in its folder and opens
+            nothing; NI's provider opens it.
             """)]
         string? projectPath = null,
         [Description("""
@@ -78,6 +78,7 @@ internal sealed class AfOverrideTools
             """)]
         string? newViPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
+        [Description(ClassFileRoute.EditRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
@@ -85,11 +86,26 @@ internal sealed class AfOverrideTools
             if (refusal is not null) return refusal;
             if (projectPath is { Length: > 0 } && !File.Exists(projectPath))
                 return Json.Error("badArguments", $"No .lvproj at projectPath '{projectPath}'.");
-            if (StatusTools.ScriptsDirectory() is not { } scripts)
-                return Json.Error("scriptsMissing", "No scripts folder next to the exe.");
+            if (route is { Length: > 0 } && !ClassTools.IsRoute(route))
+                return Json.Error("badArguments", $"route '{route}' is neither \"file\" nor \"labview\".");
 
             var stopwatch = Stopwatch.StartNew();
             var steps = new JsonArray();
+            JsonObject? skipped = null;
+            if (!string.Equals(route, OwnerDescriptionTools.LabViewRoute, StringComparison.OrdinalIgnoreCase))
+            {
+                var (step, kind, detail) = await OverrideFileRoute.CreateAsync(plan!, projectPath, timeoutSeconds, ct);
+                if (step is not null)
+                {
+                    steps.Add((JsonNode)step);
+                    return Json.Document(CreatedInFile(plan!, await VerifyOverrideAsync(plan!, timeoutSeconds, ct), steps, stopwatch));
+                }
+                if (string.Equals(route, OwnerDescriptionTools.FileRoute, StringComparison.OrdinalIgnoreCase))
+                    return Json.Error("fileRouteRefused", $"{kind}: {detail?.TrimEnd('.')}. Nothing was written.");
+                skipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+            }
+            if (StatusTools.ScriptsDirectory() is not { } scripts)
+                return Json.Error("scriptsMissing", "No scripts folder next to the exe.");
             var (project, projectError) = await EnsureProjectAsync(projectPath, steps, timeoutSeconds, ct);
             if (projectError is not null) return projectError;
 
@@ -121,6 +137,7 @@ internal sealed class AfOverrideTools
                         ["classPath"] = plan.ClassPath,
                         ["parentMethodPath"] = plan.ParentVi,
                         ["viNameInMemory"] = plan.ViNameInMemory,
+                        ["fileRouteSkipped"] = skipped,
                         ["steps"] = steps,
                     });
 
@@ -140,6 +157,8 @@ internal sealed class AfOverrideTools
             return Json.Document(new JsonObject
             {
                 ["ok"] = ok,
+                ["route"] = OwnerDescriptionTools.LabViewRoute,
+                ["fileRouteSkipped"] = skipped,
                 ["sourceOnly"] = sourceOnly,
                 ["overridePath"] = plan.NewViPath,
                 ["classPath"] = plan.ClassPath,
@@ -150,11 +169,7 @@ internal sealed class AfOverrideTools
                 ["viNameInMemory"] = plan.ViNameInMemory,
                 ["newItemId"] = DqmhTools.Scalar(values, "NewItemID"),
                 ["verify"] = verify,
-                ["pane"] = pane?.ToJson() ?? new JsonObject
-                {
-                    ["note"] = "A plain override keeps its PARENT's pane. Read the terminal names with " +
-                               "lvai_vi_terminals on the new VI, positions with lvai_connector_pane.",
-                },
+                ["pane"] = pane?.ToJson() ?? ParentPaneNote(),
                 ["projectPath"] = project,
                 ["steps"] = steps,
                 ["elapsedMs"] = stopwatch.ElapsedMilliseconds,
@@ -166,6 +181,42 @@ internal sealed class AfOverrideTools
                       "the new path. Treat this as a failure and read `verify`.",
             });
         }));
+
+    private static JsonObject ParentPaneNote() => new()
+    {
+        ["note"] = "A plain override keeps its PARENT's pane. Read the terminal names with " +
+                   "lvai_vi_terminals on the new VI, positions with lvai_connector_pane.",
+    };
+
+    /// <summary>The answer of the file route: the same facts, and nothing to close or strip.</summary>
+    private static JsonObject CreatedInFile(CreatePlan plan, JsonObject verify, JsonArray steps, Stopwatch stopwatch)
+    {
+        var ok = verify["listed"]?.GetValue<bool>() == true && verify["dynamicDispatch"]?.GetValue<bool?>() is not false;
+        return new JsonObject
+        {
+            ["ok"] = ok,
+            ["route"] = OwnerDescriptionTools.FileRoute,
+            ["overridePath"] = plan.NewViPath,
+            ["classPath"] = plan.ClassPath,
+            ["parentMethodPath"] = plan.ParentVi,
+            ["lifecycleMethod"] = plan.Lifecycle,
+            ["interfaceMethod"] = plan.ParentIsInterface ? true : null,
+            ["body"] = plan.ParentIsInterface
+                ? "This overrides an INTERFACE method: there is no parent to call. The class and the error are wired " +
+                  "through, every other output is unwired. Put the work in with lvai_af_add_hook on the class or error " +
+                  "wire, or compose the member in ONE pass with lvai_generate_vi (docs/class-method-tooling.md §3f)."
+                : null,
+            ["verify"] = verify,
+            ["pane"] = (plan.Lifecycle is { } m ? AfOverrides.PaneFor(m, plan.ClassName) : null)?.ToJson() ?? ParentPaneNote(),
+            ["steps"] = steps,
+            ["elapsedMs"] = stopwatch.ElapsedMilliseconds,
+            ["note"] = ok
+                ? "Written in the files with no LabVIEW and no project, every terminal read back. Executability was " +
+                  "not read: lvai_exec_state once the class is complete - while it owes an interface another " +
+                  "override, every member reads broken."
+                : "The class file does not show a dynamic member at the new path. Treat this as a failure and read `verify`.",
+        };
+    }
 
     /// <summary>The helper's stages in diagram order, each with the name a failure reports.</summary>
     internal static readonly (string Indicator, string Label)[] CreateStages =

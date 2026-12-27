@@ -529,7 +529,9 @@ internal sealed class ClassBindTools
                 File.Copy(backup, classPath, overwrite: true);
                 return (null, "verifyFailed",
                     "the written class did not read back with every asked field bound and the rest as " +
-                    $"before, so it was put back from {backup}");
+                    $"before, so it was put back from {backup}. Read back: " +
+                    (after.Unavailable ?? string.Join(", ", after.Labels.Select((l, i) => $"{l} [{after.TypedefName(i)}]"))) +
+                    "; before: " + string.Join(", ", before.Labels.Select((l, i) => $"{l} [{before.TypedefName(i)}]")));
             }
 
             var accessors = AccessorCount(classPath);
@@ -889,9 +891,9 @@ internal sealed class ClassBindTools
         /// a bound field would become unaddressable by name the moment it was bound.
         /// </summary>
         private static string? FieldLabel(XElement resolved, XElement child) =>
-            (string?)resolved.Attribute("Label")
+            FlatDefaults.FromPyLabview((string?)resolved.Attribute("Label")
             ?? (string?)child.Attribute("Label")
-            ?? (string?)resolved.Elements("TypeDesc").FirstOrDefault()?.Attribute("Label");
+            ?? (string?)resolved.Elements("TypeDesc").FirstOrDefault()?.Attribute("Label"));
 
         /// <summary>The label LabVIEW puts on the cluster holding a class's fields.</summary>
         private const string PrivateDataClusterLabel = "Cluster of class private data";

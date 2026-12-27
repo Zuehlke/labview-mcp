@@ -15,7 +15,7 @@ public sealed class RunningViToolsTests
     {
         var answer = JsonNode.Parse(await RunningViTools.RunningViAsync(@"C:\nowhere\X.vi", "launch"))!;
         Assert.Equal("badArguments", answer["errorKind"]!.GetValue<string>());
-        Assert.Contains("start, read, set, press, signal, stop", answer["error"]!.GetValue<string>());
+        Assert.Contains("start, read, set, press, signal, closeBox, stop", answer["error"]!.GetValue<string>());
     }
 
     /// <summary>A label may hold a comma, so names split on lines only.</summary>

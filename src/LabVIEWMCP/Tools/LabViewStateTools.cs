@@ -187,6 +187,7 @@ internal sealed class LabViewStateTools
     {
         var found = new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase);
         var readAny = false;
+        LabViewCom.OnlyLists.Value = true;      // for this method's own flow
         foreach (var target in new[] { Contexts.Main, Contexts.Project })
         {
             var one = await ReadInstanceAsync(target, null, explicitly: false,

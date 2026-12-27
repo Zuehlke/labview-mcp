@@ -320,6 +320,7 @@ internal sealed class CloseTools
 
         try
         {
+            using var turn = OwnerTurn.Hold(full);
             var (projectText, projectStyle) = LvTextFile.Read(full);
             var (tidied, removed, names) = ClassTools.StripHelperItems(projectText, full);
             if (removed > 0) LvTextFile.Write(full, tidied, projectStyle);

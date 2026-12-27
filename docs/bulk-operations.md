@@ -123,6 +123,10 @@ file came back with the OLD description and `VERSION TWO` gone. With the guard, 
 0.2-0.3 s with `context: project`, the file's SHA-256 unchanged; a VI nobody held and the same VI
 after `lvai_close_active_project` generated normally.
 
+**An entry takes `aixml`, `vi`, `panePattern` and `icon`; any other key is refused by name** (2026-12-24). Until
+then an unknown key was dropped: an agent gave every entry an `icon`, the batch answered ok, and the
+VIs carried derived icons. A `panePattern` that is no number is refused too, where it was ignored.
+
 **`lvai_generate_vis` runs independent entries AT ONCE on pylabview** (2026-12-17, at most eight).
 The composer, the layout and the render are Python processes; only the executability read waits for
 LabVIEW. Measured on the ATM build's own VIs, the old and the new server on fresh copies of it:
@@ -166,6 +170,15 @@ project code with `Error 53`, and cost a reopen and a second batch. The entries 
 now run first, each group in the order given; `results` keeps the order asked for, and `ranLast`
 names the entries that moved. Nothing depended on the old order: generating a VI does not load it,
 so a later entry could never call an earlier one without an open in between anyway.
+
+### The execution state is that of the file you get (2026-12-24)
+
+LabVIEW's verdict used to be read once, right after composing, and pane, panel, diagram and icon steps
+wrote the file after it. A VI with a map typedef was answered `ok: true`, `executable: true`, and the
+layout's rebuild had left a file LabVIEW refused with load error code 1 (issue #293). Where a later step
+changed the file (its SHA-256 differs from the composed one), the state is now read again: step
+`finalState`, whose verdict replaces the first. A VI broken on the way answers `ok: false`,
+`failedAtStep: finalState`. A batch entry deferred to the batch's end was always read last.
 
 ## `pylv_apply`
 

@@ -926,6 +926,10 @@ class DiagramEdit:
             self.trailing_refs = [] if self.end == len(self.top) else [
                 td for blk in raw if blk.tag != "VCTP" for td in blk.iter("TypeDesc")
                 if (td.get("TypeID") or "").isdigit() and int(td.get("TypeID")) > self.end]
+            # a property or invoke node names its class by that index too, as hex text (aixml2vi._om_id)
+            self.trailing_om = [] if self.end == len(self.top) else [
+                om for heap in (edit.bd, edit.fp) if heap is not None for om in heap.iter("oMId")
+                if int(om.text or "0", 16) > self.end]
             self.table = lvheap.TypeTable.__new__(lvheap.TypeTable)
             self.table.flat = [td for td in self.sec if td.tag == "TypeDesc"]
             self.table.canon = {ET.tostring(td, encoding="unicode"): i for i, td in enumerate(self.table.flat)}
@@ -976,6 +980,8 @@ class DiagramEdit:
             n = len(self.new_top)
             for td in self.trailing_refs:
                 td.set("TypeID", str(int(td.get("TypeID")) + n))
+            for om in self.trailing_om:
+                om.text = "%04X" % (int(om.text, 16) + n)
             self.slice.set("Count", str(self.count + n))
             self.added = n
 
@@ -1276,7 +1282,8 @@ class DiagramEdit:
         if n <= 0 or len(data) != 4 + 4 * n:
             return      # the composer's empty form (count 0) loads whatever the records
         entries = [data[4 + 4 * i: 8 + 4 * i] for i in range(n)]
-        for i in sorted(drop, reverse=True):
+        # each index was taken as its record went, the ones before it gone already
+        for i in drop:
             if i < len(entries):
                 del entries[i]
         _write(path, len(entries).to_bytes(4, "big") + b"".join(entries))

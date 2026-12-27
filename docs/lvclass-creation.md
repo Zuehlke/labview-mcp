@@ -1995,6 +1995,22 @@ Over raw stdio with the branch build the same day: one VI in 1.0 s (`verified`, 
 `docs/diagram-layout.md` that used this tool "to have LabVIEW load and save" a VI used the LabVIEW
 route - with the default now the file, such a check needs `route: "labview"`.
 
+**TIP STRIPS and control descriptions go through the same call** (2026-12-24). An entry may carry
+`controls`, beside or instead of `description`:
+
+```json
+[{"viPath":"C:\\p\\Main.vi","controls":[
+  {"control":"Enter","tipStrip":"Confirm your entry (E)","description":"Sends the text."},
+  {"control":"Left Buttons.Func Button","tipStrip":"First choice"}]}]
+```
+
+A key left out keeps that text, `""` clears it, and `Cluster.Element` reaches a field.
+`scripts/pylv-set-control-help.py` writes the front-panel heap (`docs/aixml-reference.md` "Tip
+strip" says where); a label that is missing or occurs twice writes nothing (`controlNotFound`,
+`controlAmbiguous`), and the texts are read back from the rebuilt file BEFORE it replaces the VI.
+Only the file route has it; `route: "labview"` refuses `controls`. Two builds had written their own
+VI Server helper for this (`docs/cold-build-sprinkler-pc-oo-4.md`).
+
 **A VI that never had a description has NO `STRG` block** (measured 2026-12-06). The cold ATM
 build (`docs/cold-build-atm-pc-cold-1.md` §3.3) set the description of the grafted CLD template
 (saved by LabVIEW 17) and the file route answered `writeFailed`, "NO STRG: the bundle has no
@@ -2238,6 +2254,13 @@ library as it was, and as LabVIEW saved it after the first three and after all f
 2026-12-06 (`docs/class-icons.md` §9c). Until that day this paragraph said it stayed on LabVIEW
 because neither format was written by our code. `applyToMembers` still goes to LabVIEW.
 
+**A passing hold is waited out (2026-12-25).** In ATM run 43 `lvai_set_class_description` found the class in memory because
+another agent's test was running, went to LabVIEW's route and answered `noActiveProject`; seven seconds later the file route
+wrote it. With agents at work and no active project that lists the owner, `OwnerMemoryGuard` now looks again every second
+for up to 10 s. If LabVIEW's route still ends without a project, it looks once more: free means the file is written, held
+means `ownerInMemory`. It holds for the description, the folder moves and the access scope. Files that change
+beside the owner while agents are at work are reported in `otherFilesChanged` and no longer make `ok` false.
+
 ### 10g. `lvai_add_to_class` in the FILE (2026-12-06)
 
 **`lvai_add_to_class` writes the membership into the files with no LabVIEW by default.** If LabVIEW
@@ -2397,8 +2420,8 @@ decode`) and extracted before and after (`C:\Temp\LVMCP_BindFld2`):
 1. It refuses if LabVIEW holds the class (`OwnerMemoryGuard`) or a source is no typedef.
 2. It unwraps the control from `NI.LVClass.FlattenedPrivateDataCTL` and extracts it.
 3. The script drops the data space and writes holders, types, `TDCC`, `VICC` and `FPEx`. It
-   refuses a nested field, a styled control, a type mismatch, a library-owned or nested typedef,
-   and an array (`CANNOT BIND (<kind>)`).
+   refuses a nested field, a styled control, a type mismatch, a library-owned typedef,
+   and an array (`CANNOT BIND (<kind>)`). A typedef that HOLDS another one is bound since 2026-12-26 (§11).
 4. It rebuilds the control and wraps it again under the CLASS'S OWN header (`LvClass.Rewrap`:
    the first 29 bytes kept and the length rewritten).
 5. It writes the class text with that property and the history changed, after a backup. It reads
@@ -2414,6 +2437,16 @@ decode`) and extracted before and after (`C:\Temp\LVMCP_BindFld2`):
 
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/bind-class-fields/` (`before` as `lvai_create_class` and
 `lvai_create_typedef` left it, `labview` as LabVIEW's bind left the class).
+
+**A NEW class's typedef fields take the file route since 2026-12-24.** `lvai_create_class` created each
+`typedefFieldsJson` field as a `string` placeholder. The file route binds only a field of the typedef's
+own type, so every enum and cluster field was `typeMismatch` and went through LabVIEW. The placeholder
+now has the `.ctl`'s type and its default, read by `ctl_catalogue.py`. Measured: an enum with default
+item 2 and a cluster bound with `route: "file"`, 5.2 s for the class (8.5 - 12 s through LabVIEW), its 8
+accessors executable, and `Read Mode.vi` returned `Fast`, the `.ctl`'s default. A `.ctl` holding a
+refnum or an array keeps the `string` placeholder, and a library's typedef still goes to LabVIEW.
+A `.ctl` renamed on disk still carries its old name inside: the bind reads back that name and
+answers `verifyFailed`, now with the names it read; LabVIEW's route then binds it.
 
 ### 10i. `lvai_add_class_field` in the FILE (2026-12-06)
 
@@ -2615,3 +2648,153 @@ kept `Mode` there), and the old accessor files deleted after a backup. Refused b
 an accessor another VI links (`hasCallers`; `renameAccessors: false` keeps the accessors' names).
 Measured with the tool: `Mode` -> `Speed` in 11.6 s, `Read Speed.vi`, `Write Speed.vi` and the
 `Rate` accessors executable cold.
+
+### 10l. `lvai_set_member_scope` - public, private, protected, community (2026-12-24)
+
+**The symptom.** In a cold ATM build the class agent had to make four methods private. No tool set a
+class member's scope: `lvai_add_to_library` writes one at the add, for a library. The agent wrote its
+own VI Server helper.
+
+**The file route works, and `NI.LibItem.Scope` is what counts.** Six copies of one class with four static
+methods, a caller outside it, each copy loaded cold by LabVIEW 2026 (`lvai_exec_state`):
+
+| written into the member's `<Item>` | the outside caller |
+|---|---|
+| nothing | executable |
+| `NI.ClassItem.MethodScope` 2 alone | executable - nothing is enforced |
+| `NI.LibItem.Scope` 2 alone | broken, "This VI cannot access the referenced item in private scope" |
+| both | broken, the same text |
+| LabVIEW's own `Set Source Scope` 2 + `Save` | broken, the same text |
+
+The class's own method that calls the private ones stayed executable in each. Protected (3) and
+community (4) written the same way broke the outside caller too, public left it executable. The note of
+2026-10-17 (`docs/lvlib-lvclass-structure.md`) said the scope is never set by a file edit; it had changed
+`MethodScope` only.
+
+**What the tool writes**: both properties, in name order, as LabVIEW does; for public `MethodScope` 1 and
+no `LibItem.Scope` line. LabVIEW also changes `NI.ClassItem.State` on some members; without that the
+scope is enforced all the same, so it is left alone. A `.lvlib` gets `LibItem.Scope` only.
+
+**A caller LabVIEW checked before keeps the OLD scope** while its own file is unchanged, although
+`lvai_vis_in_memory` lists neither it nor the class. A method made public left its outside caller at
+state 0; moving the class file's time on changed nothing, moving the CALLER's gave 1. So the file route
+moves the write time of every outside caller it finds (`callersTimeMoved`, content untouched). With
+it one session answered 1, 0, 1, 0, 1 for public, protected, public, community, public. A caller outside
+the project's folder is not found; it shows the old scope until LabVIEW restarts.
+
+**Refused, nothing written**: a private or community dynamic-dispatch method (`dynamicCannotBePrivate`,
+`dynamicCannotBeCommunity`, read from the member's own pane), private with callers outside the owner (`hasCallers`), an accessor inside a property
+definition, the private data control, protected in a `.lvlib`. Where LabVIEW holds the class the scope
+goes through VI Server (`scripts/lvai_set_member_scope.xml`, `fileRouteSkipped`); a held `.lvlib` is
+`ownerInMemory`.
+
+**Friends (2026-12-26).** `friends` and `removeFriends` write the owner's friends list in the same call
+(`itemNames` `[]` for the list alone), in the file only: a held owner is `ownerInMemory`. The form is
+`docs/lvlib-lvclass-structure.md` §1a. An entry carries the friend's qualified name, read from the friend's file,
+so a class or VI is added after it joined its library; one listed before gets its new name by being added
+again. Community with no friend answers `friendsMissing`. One LabVIEW 2026 session, a static method:
+
+| state of the list | friend VI | member of the friend library | stranger |
+|---|---|---|---|
+| public | runs | runs | runs |
+| community, no list | broken | broken | broken |
+| the library and the VI | runs | runs | broken |
+| the VI taken out | broken | runs | broken |
+| the last friend taken out | broken | broken | broken |
+| only the library's VI, as `Tests.lvlib:Member.vi` | broken | runs | broken |
+| public again | runs | runs | runs |
+
+**A DYNAMIC-DISPATCH METHOD CANNOT BE COMMUNITY.** LabVIEW breaks the method itself ("Dynamic dispatch VIs cannot be
+in community scope"), friends included. The tool wrote it until that day.
+
+**A caller of a dynamic-dispatch method was not found.** Its link (`DyOM`) carries the path of the CLASS and the
+method's name, never the method's file, so `outsideCallers` was empty and LabVIEW went on serving the old scope.
+`ViFile.LinksMember` reads the two names. A friend's file also counted as the owner's own until then.
+
+**Not measured**: a scope on a member whose folder carries one too; a child class calling a member the
+file route made protected; the `.lvlib` arm in LabVIEW (it writes the property §8b of
+`docs/library-creation.md` measured, but not the member's `VILB` link, which a member added by our own
+or LabVIEW's add has).
+
+## 11. A new class, a new interface and the accessors written in the FILES (2026-12-24)
+
+Twelve classes created at once took 1.1 s against 7 s one after another (`docs/cold-build-oo-station.md` §2).
+
+`lvai_create_class`, `lvai_create_interface` and `lvai_create_accessors` need no LabVIEW and no project any
+more. `route` omitted is the file route; what it does not fit goes to NI's provider and the answer says why
+(`fileRouteSkipped`); `"file"` refuses instead (`fileRouteRefused`), `"labview"` is the provider only. §0 to §5
+describe that provider route, which stays as it was.
+
+**The class file**, read off 26 classes and interfaces LabVIEW 2026's providers made that day: UTF-8 with a BOM,
+CRLF, one tab per level, properties in name order, the parents in name order under `Parent Libraries`, then the
+private data.
+
+- `NI.Lib.Version` counts steps: 1.0.0.0 as created, +1 for a parent CLASS, +1 for the fields (all in one step).
+  An interface among the parents counts for nothing.
+- `NI.LVClass.Geneology` has one entry per such step.
+- An interface has `IsInterface`, no private data, no history, and stays at 1.0.0.0.
+- `NI.Lib.SourceVersion` is written only in the running LabVIEW's version.
+
+Composed from the same values and LabVIEW's own private data control, 18 reference classes are LabVIEW's byte for
+byte but for the icon's colour (`NewClassFileTests`, `Fixtures/new-class`). The private data control is composed as
+one cluster and turned into the class's typedef by `pylv-compose-ctl.py --private-data`.
+
+**A TYPEDEF FIELD THAT HOLDS TYPEDEFS OR ARRAYS (2026-12-26).** Until then such a class went to LabVIEW
+(`nestedTypedef`, `fieldType`; `docs/cold-build-atm-pc-oo-45.md`). LabVIEW's own class with `Row.ctl` (an enum
+typedef and an array of strings), `Pair.ctl` (`Row.ctl` twice and a 2D array) and `Rows.ctl` (an array of
+clusters) showed what was missing:
+
+**Two gaps of that route, closed 2026-12-26** (`docs/cold-build-atm-pc-oo-46.md`). A typedef with an element
+called `Card In?` was `typeMismatch`: the check for types the carrier cannot hold looked for `?`, `variant`
+and `ref{` anywhere in the type literal, labels included, so the field got a string placeholder. It now
+looks only where a type stands. And `route: "file"` did not reach the binding of the typedef fields, which could open the
+project in LabVIEW. Now a field the binder refuses is `fileRouteRefused`, the `.lvclass` is taken
+back (an overwritten one restored) and the project gets no entry. The default route is unchanged.
+
+- a history entry lists its types depth first, elements before their container, and lists an IDENTICAL one ONCE:
+  `Row.ctl` in `Pair.ctl` points at the entries it already has;
+- an array's entry is its dimensions, `ffffffff` for each, and the index of its element;
+- an empty array's default is one zero length per dimension;
+- a `.ctl` bound only inside another one is linked with `TypedLinkFlags="2048"`, as on a panel.
+
+The history is LabVIEW's byte for byte but for the time. 3.5 s against about 12 s through LabVIEW. Run in LabVIEW:
+ten accessors executable, a `Pair` written and read back whole, the default 1.5 of a field beside it kept; an item
+added to the innermost `.ctl` arrived through all three levels. An array default WITH elements is still refused, and
+a typedef that IS an array still goes to LabVIEW.
+
+**The accessors** follow the wizard's own: pane 4815, class in 11 and 3, value in 10 (Write) or 2 (Read), errors in
+8 and 0, a case on the error around the Bundle or Unbundle By Name; a static one reentrant, a dynamic one not. All
+fields go in one call - the slices of §5 are the provider's. All or nothing: if one VI cannot be composed the ones
+already written are removed and the wizard gets the whole call. 86 accessors were executable in LabVIEW.
+
+**A class WITHOUT FIELDS needs a real private data control as well**: the first attempt left the empty cluster out
+and LabVIEW ended while loading it. `pylv-compose-ctl.py --empty` writes the one LabVIEW writes.
+
+**ONE QUALIFIED CLASS NAME IS ONE CLASS.** A VI linking `Bare.lvclass` at two paths was eBad and ended LabVIEW 2026
+on load, four times out of four, with no dump. The composer refuses such a VI ("two classes of one name") and
+names both files.
+
+**NAMES WITH UMLAUTS: ONE NAME, TWO ENCODINGS** (measured 2026-12-24 on `Größe.lvclass`, fields `Länge`, `Maß`, made
+by LabVIEW 2026's providers). Until that day such a class was refused by the accessor route's own check and went to
+the provider, because pylabview decodes every string as MacRoman.
+
+| where | encoding |
+|---|---|
+| owner (`LIBN`), VI name (`LVSR`), qualified names in link records, a typedef's and a class refnum's names, labels | Windows-1252 |
+| the components of a path in a link record or a path constant, when one is not ASCII: `PTH2`, a four-letter kind (`rel `, `abs `, `unc `, `!pth`), two-byte lengths | UTF-8 |
+| the same path when all of it is ASCII: `PTH0`, one-byte lengths | - |
+
+- The names are decoded and encoded in pylabview itself (`patches.json`, the `name-text-*` entries), so the XML holds
+  real text and no script converts a NAME. A heap text and a type's `Label` keep pylabview's MacRoman form and go
+  through `lvheap.lv_text` / `pylv_to_text` (`FlatDefaults.FromPyLabview` in the server).
+- We write such a path as `PTH0` in Windows-1252; LabVIEW 2026 loads it and turns it into `PTH2` when it saves.
+- A name Windows-1252 lacks (`Ωmega`, `Прибор`) is `nameNotCp1252` on every route, before anything is written.
+- The server's own scanners read both path forms (`FlatPath`): before, a caller LabVIEW had saved with a link to
+  `Erhöhe.vi` was not seen as one, so `hasCallers` could miss it.
+- A subVI's terminal `Länge` was read as `L‰nge`, so no composed `Call` could wire it (`aixml2vi.vi_label`).
+
+Run in LabVIEW with umlauts in every name: class, child, interface, accessors, overrides (ours and the provider's), a
+method composed in one pass, a typedef on a pane, a class constant, a path constant, swaps on both routes one after
+the other, a graft, a library, a project pinned to 20.0. All VIs executable, all values right. For ASCII names
+nothing changed: 250 of 250 files of the installation rebuild to the same bytes with and without the patches, and 100
+read to the same AIXML.

@@ -25,22 +25,15 @@ namespace LabVIEWMcp.Infra;
 internal static class PanelKeys
 {
     private const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101;
+    private const uint WM_SYSCOMMAND = 0x0112;
+    private const nint SC_CLOSE = 0xF060;
     private const byte VK_SPACE = 0x20;
     private const int SW_RESTORE = 9;
 
     /// <summary>
-    /// Press and release the space bar on every visible front-panel window of the VI at
-    /// <paramref name="viPath"/> in the running LabVIEW. Answers how many windows got it - 0 when
-    /// the panel is not open, or not on Windows. <paramref name="mainInstanceOnly"/> as in
-    /// <see cref="Targets"/>.
+    /// Press and release the space bar on each of a VI's front-panel windows. Answers how many got
+    /// it, 0 when not on Windows. See <see cref="Targets"/> for why a caller keeps its windows.
     /// </summary>
-    internal static int PressSpace(string viPath, bool mainInstanceOnly = false)
-    {
-        if (!OperatingSystem.IsWindows()) return 0;
-        return Press(PanelWindows(Path.GetFileName(viPath), mainInstanceOnly));
-    }
-
-    /// <summary>The same on windows already known - see <see cref="Targets"/> for why a caller keeps them.</summary>
     internal static int Press(IReadOnlyList<nint> windows)
     {
         if (!OperatingSystem.IsWindows()) return 0;
@@ -53,6 +46,18 @@ internal static class PanelKeys
         }
         return windows.Count;
     }
+
+    /// <summary>
+    /// Click the CLOSE BOX of a panel window: what the X sends is WM_SYSCOMMAND with SC_CLOSE, which
+    /// raises the VI's `Panel Close?` event. WM_CLOSE closes the panel PAST that event, whatever
+    /// `Discard?` says - three ATM drives were judged wrong by it (docs/running-vi.md "The close box").
+    /// </summary>
+    internal static bool ClickCloseBox(nint window) =>
+        OperatingSystem.IsWindows() && PostMessage(window, WM_SYSCOMMAND, SC_CLOSE, 0);
+
+    /// <summary>Whether a window is there, and whether a modal dialog has taken its input.</summary>
+    internal static (bool Open, bool Enabled) WindowState(nint window) =>
+        !OperatingSystem.IsWindows() ? (false, false) : (IsWindowVisible(window), IsWindowEnabled(window));
 
     /// <summary>
     /// Bring the VI's panel window to the front BEFORE anything is given the key focus - call it
@@ -91,7 +96,37 @@ internal static class PanelKeys
         return null;
     }
 
-    internal static bool IsInFront(nint window) => OperatingSystem.IsWindows() && GetForegroundWindow() == window;
+    internal static bool IsInFront(nint window) =>
+        InFrontForTest.Value is { } stand ? stand(window) : OperatingSystem.IsWindows() && GetForegroundWindow() == window;
+
+    /// <summary>A test's stand-in for "is this window in front" - a locked session cannot be set up in a test.</summary>
+    internal static readonly AsyncLocal<Func<nint, bool>?> InFrontForTest = new();
+
+    /// <summary>
+    /// Press the space bar only when one of the VI's windows IS in front, and answer whether it was.
+    /// A key posted to a panel behind another window may do nothing: on a locked session every press was
+    /// lost while the answer said pressed (measured 2026-12-25 and 2026-12-27, docs/running-vi.md). So
+    /// nothing is posted then, and a repeated press cannot count twice.
+    /// </summary>
+    internal static bool PressInFront(IReadOnlyList<nint> windows, Action<nint>? press = null)
+    {
+        foreach (var window in windows)
+        {
+            if (!IsInFront(window)) continue;
+            if (press is null) Press([window]); else press(window);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The process owning the window in front, null when there is none or it cannot be read. Never its title.</summary>
+    internal static string? FrontProcessName()
+    {
+        if (!OperatingSystem.IsWindows() || GetForegroundWindow() is var front && front == 0) return null;
+        GetWindowThreadProcessId(front, out var pid);
+        try { using var process = Process.GetProcessById((int)pid); return process.ProcessName; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; }
+    }
 
     /// <summary>Front one window, and wait (up to a second) until Windows says it is in front.</summary>
     private static void Front(nint window)
@@ -185,6 +220,7 @@ internal static class PanelKeys
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint window, StringBuilder text, int max);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint window);
     [DllImport("user32.dll")] private static extern bool PostMessage(nint window, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();

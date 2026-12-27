@@ -619,12 +619,7 @@ def _decode_value(tree, hexstr):
     if t == "Path":
         if len(b) < 12:
             return ""
-        kind, count = struct.unpack(">HH", b[8:12])
-        comps, i = [], 12
-        for _ in range(count):
-            n = b[i]
-            comps.append(lvheap.value_text(b[i + 1:i + 1 + n]))
-            i += 1 + n
+        kind, comps = lvheap.path_parts(b) or (0, [])       # PTH2 where a component is not ASCII
         if kind == 0 and comps:
             return escape_value(comps[0] + ":\\" + "\\".join(comps[1:]))
         # a relative path's EMPTY component is one level up, which NI writes `..`
@@ -678,7 +673,7 @@ def _nested_text(text):
     """A qualified-name string as pylabview writes it - unprintable bytes as literal `&#xNN;` -
     back to its bytes, then expanded like a binary record's nested name."""
     raw = re.sub(r"&#x([0-9A-Fa-f]{2});", lambda m: chr(int(m.group(1), 16)), text)
-    return [x.decode("mac_roman", "replace") for x in _expand_nested(raw.encode("mac_roman", "replace"))]
+    return [lvheap.value_text(x) for x in _expand_nested(lvheap.value_bytes(raw))]
 
 
 def binary_link_records(data):
@@ -708,14 +703,14 @@ def binary_link_records(data):
                 cand, end = _pascal_names(data, s, n)
                 if not cand or not cand[-1].lower().endswith((b".vi", b".vim", b".ctl", b".vit")):
                     continue
-                p = data.find(b"PTH0", end)
+                p = lvheap.find_path(data, end)
                 if 0 <= p and p - end <= 8:
                     names, j = cand, end
                     break
             if names is None:
                 continue
-            names = [x.decode("mac_roman", "replace") for nm in names for x in _expand_nested(nm)]
-            p1 = data.find(b"PTH0", j)
+            names = [lvheap.value_text(x) for nm in names for x in _expand_nested(nm)]
+            p1 = lvheap.find_path(data, j)
             ln = int.from_bytes(data[p1 + 4:p1 + 8], "big")
             path_end = p1 + 8 + ln
             # LinkSaveFlag: the uint32 right after the path (pylabview's BasicLinkSaveInfo) - 2
@@ -723,7 +718,7 @@ def binary_link_records(data):
             flag = int.from_bytes(data[path_end:path_end + 4], "big") if path_end + 4 <= len(data) else None
             path = _path_components(data[p1:path_end])
             nxt = min([k for k in (data.find(t, i + 4) for t in RECORD_TAGS) if k > 0] or [len(data)])
-            p2 = data.find(b"PTH0", path_end)
+            p2 = lvheap.find_path(data, path_end)
             if 0 <= p2 < nxt:
                 end, floor = p2, p1
             else:
@@ -743,19 +738,9 @@ def binary_link_records(data):
 
 
 def _path_components(b):
-    """A flattened PTH0 path -> (type, [components]): type 0 absolute (an anchor such as `<vilib>`
+    """A flattened path -> (type, [components]): type 0 absolute (an anchor such as `<vilib>`
     first), 1 relative to the caller FILE with "" for each level up. None if it is not one."""
-    if len(b) < 12 or b[:4] != b"PTH0":
-        return None
-    kind, count = struct.unpack(">HH", b[8:12])
-    comps, i = [], 12
-    for _ in range(count):
-        if i >= len(b):
-            return None
-        n = b[i]
-        comps.append(b[i + 1:i + 1 + n].decode("mac_roman", "replace"))
-        i += 1 + n
-    return kind, comps
+    return lvheap.path_parts(b)
 
 
 _RESOLVER = None
@@ -840,12 +825,27 @@ def dispatch_owner(class_file, vi_name, depth=0):
     return dispatch_owner(nxt, vi_name, depth + 1)
 
 
+_CALLEE_LIBS = {}       # file -> the libraries it says it belongs to, outermost first
+
+
+def callee_name(path):
+    """A VI file's QUALIFIED name, by the libraries it names itself (LIBN): `L.lvlib:C.lvclass:X.vi`."""
+    callee_slots(path)
+    return ":".join(_CALLEE_LIBS.get(path, []) + [os.path.basename(path)])
+
+
 def callee_slots(path):
     """A VI file -> {conIdx: terminal label}, read off its front panel heap: the pane's `cons`
     array (sparse - an element carries `index=` only where it jumps) names each slot's fPDCO, and
-    the fPDCO's own label is the terminal's name. Cached per file; {} when it cannot be read."""
-    if path in _CALLEE_SLOTS:
-        return _CALLEE_SLOTS[path]
+    the fPDCO's own label is the terminal's name. Cached per file and its time - the server's
+    resident worker (worker.py) outlives an edit of it; {} when it cannot be read."""
+    try:
+        st = os.stat(path)
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = None            # a member of an .llb
+    if _CALLEE_SLOTS.get(path, (0,))[0] == stamp:
+        return _CALLEE_SLOTS[path][1]
     out = {}
     tmp = tempfile.mkdtemp(prefix="callee_")
     try:
@@ -857,6 +857,7 @@ def callee_slots(path):
             real = resolve.materialize(path) or path
         shutil.copyfile(real, cp)
         b = lvheap.Bundle(lvheap.extract(cp, tmp))
+        _CALLEE_LIBS[path] = [l.text.strip() for l in b.main.findall("LIBN/Section/Library") if (l.text or "").strip()]
         dcos = {e.get("uid"): e for e in b.fp.iter("SL__arrayElement") if e.get("class") == "fPDCO"}
         cons = next(b.fp.iter("cons"), None)
         cursor = 0
@@ -872,7 +873,7 @@ def callee_slots(path):
         out = {}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    _CALLEE_SLOTS[path] = out
+    _CALLEE_SLOTS[path] = (stamp, out)
     return out
 
 
@@ -1053,24 +1054,39 @@ def typedef_links_by_uid(main, vi_file):
     return out
 
 
-def set_typedef_ctls(root, main, vi_file):
+def array_element_owners(*heaps):
+    """{uid of an array's ELEMENT record: uid of the array}. `ctl=` on an array names its element's
+    typedef, and the TDCC link names the element's holder, never the array: until 2026-12-25 an export
+    showed no ctl= on such an array, so lvai_check_build_contract called a bound pane `differs`
+    (3 VIs of ATM run 41) and export -> edit -> generate dropped the binding."""
+    out = {}
+    for heap in heaps:
+        for arr in (heap.iter() if heap is not None else ()):
+            if arr.get("class") == "indArr" and arr.get("uid"):
+                elem = arr.find("ddo")
+                if elem is not None and elem.get("class") == "typeDef":
+                    out[elem.get("uid")] = arr.get("uid")
+    return out
+
+
+def set_typedef_ctls(root, main, vi_file, heaps=()):
     """`ctl=` on every exported Control, Indicator and labelled Constant that is a typedef
     instance in the file, so export -> edit -> lvai_generate_vi binds it again (controlLook)
     instead of composing an unbound copy (request of 2026-11-28, point 9: "drops typedef
-    bindings on panes"). A Constant only with a label no other Constant carries - it is found by
-    its label - and only where the .ctl exists."""
+    bindings on panes"), and only where the .ctl exists. Constants SHARING a label are named too
+    since 2026-12-25: the composer binds each on its own element. Until then they were left out,
+    because LabVIEW's Replace finds a constant by its label, and an edit de-linked them in silence."""
     links = typedef_links_by_uid(main, vi_file)
     if not links:
         return
-    import collections
-    labels = collections.Counter(e.get("_name") for e in root.iter("Constant") if e.get("_name"))
+    for elem, arr in array_element_owners(*heaps).items():
+        if elem in links:
+            links.setdefault(arr, links[elem])
     for el in root.iter():
         if el.tag not in ("Control", "Indicator", "Constant") or el.get("ctl"):
             continue
         path = links.get(el.get("uid") or "")
         if not path or not el.get("_name") or not os.path.isfile(path):
-            continue
-        if el.tag == "Constant" and labels[el.get("_name")] != 1:
             continue
         el.set("ctl", path.replace("\\", "\\5C"))
 
@@ -1569,7 +1585,8 @@ class Reader:
         # subVI calls whose callee's pane changed on disk since this file was saved (issue #136's
         # sibling): {call uid: (target, drift | unresolved, [details])}
         self.subvi_findings = {}
-        # per call node: (Call element, [(slot, name, output, coercion dot, into a variant)]) -
+        # per call node: (Call element, [(slot, name, output, coercion dot, into a variant)],
+        # {the slots whose terminal is an OBJECT}) -
         # the file route of lvai_coercion_dots (--coercion-dots)
         self.call_terms = []
         if vi_path:
@@ -1723,7 +1740,7 @@ class Reader:
             if pos >= len(idx):
                 break
             ln = idx[pos]
-            names.append(idx[pos + 1:pos + 1 + ln].decode("mac_roman", "replace"))
+            names.append(lvheap.value_text(idx[pos + 1:pos + 1 + ln]))
             pos += 1 + ln
         out = {}
         for k, nm in enumerate(names):
@@ -1733,7 +1750,7 @@ class Reader:
             data = open(os.path.join(self.b.dir, f), "rb").read()
             m = re.search(rb"Ex_Inst_[^\x00-\x1f]{1,120}?\.vi", data)
             if m:
-                out[nm] = m.group(0).decode("mac_roman", "replace")
+                out[nm] = lvheap.value_text(m.group(0))
                 continue
             # else the template path, then seven zero bytes and a Pascal string: `Localized` after
             # most (File Dialog Source.vi), `NI.LV.AL...` after Dual Channel Spectral Measurement
@@ -1747,7 +1764,7 @@ class Reader:
                     tail = m.group(1)
                     for i in range(len(tail) - 4, -1, -1):
                         if m.start(1) + i > 0 and data[m.start(1) + i - 1] == len(tail) - i:
-                            name = tail[i:].decode("mac_roman", "replace")
+                            name = lvheap.value_text(tail[i:])
                             if not name.startswith("Configure "):
                                 found = name
                             break
@@ -1791,8 +1808,8 @@ class Reader:
                 if not 1 <= n <= 4:
                     continue
                 cand, end = _pascal_names(raw, s, n)
-                if cand and cand[-1].lower().endswith(b".vim") and 0 <= raw.find(b"PTH0", end) - end <= 8:
-                    return ":".join(x.decode("mac_roman", "replace") for nm_ in cand for x in _expand_nested(nm_))
+                if cand and cand[-1].lower().endswith(b".vim") and 0 <= lvheap.find_path(raw, end) - end <= 8:
+                    return ":".join(lvheap.value_text(x) for nm_ in cand for x in _expand_nested(nm_))
             return None
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -1941,17 +1958,19 @@ class Reader:
             # 1 994 of them over NI's 1 784 shipping examples, the reader none until 2026-11-06.
             # It sits on the ddo as a cLStrObj (`<description><strings><SL__arrayElement>"..."`),
             # escaped like the VI's own
-            raw = ddo.findtext("description/strings/SL__arrayElement")
-            if raw is None and ddo.get("class") == "typeDef":
-                # a TYPEDEF'd control keeps it on the control inside (DQMH's semaphore refnum)
-                raw = next((p.findtext("description/strings/SL__arrayElement")
-                            for p in (ddo.find("partsList") if ddo.find("partsList") is not None else [])
-                            if p.find("description") is not None), None)
+            # a TYPEDEF'd control keeps it on the control inside (DQMH's semaphore refnum)
+            # - and `&#x22;`, what our composer wrote for a quote until 2026-12-24, is a quote
+            text, tip = (t.replace("&#x22;", '"') for t in lvheap.read_help(ddo))
             # NI's export drops the TRAILING blanks and line breaks LabVIEW keeps (551 of 551
             # differences over NI's shipping examples were only that)
-            text = heap_text(raw).rstrip(" \t\r\n")
+            text = text.rstrip(" \t\r\n")
             if text:
                 el.set("description", escape_description(text))
+            # the TIP STRIP, the same object's second string (lvheap.set_help) - our extension, NI's
+            # export has none; until 2026-12-24 an export dropped it and an edit lost it
+            tip = tip.rstrip(" \t\r\n")
+            if tip:
+                el.set("tipStrip", escape_description(tip))
             # style, as NI's exports write it: latched (a boolean's mechanical action, ddo
             # objFlags 0x20000 - NI's Stop buttons carry 0x60000), Ring (a stdRing on a plain
             # number, items from its multiLabel buf) and Table (a tableControl)
@@ -2913,7 +2932,7 @@ class Reader:
             name = tree.get("Label") if tree is not None and tree.get("Label") else None
             if name is None:
                 try:
-                    name = bytes.fromhex(d.findtext("id") or "").decode("mac_roman")
+                    name = lvheap.value_text(bytes.fromhex(d.findtext("id") or ""))
                 except ValueError:
                     name = "?"
             out = bool(int(d.findtext("objFlags") or 0) & 1)
@@ -3153,8 +3172,8 @@ class Reader:
                 and self._checked_callee(cpath, exists=False):
             self.subvi_findings[node.get("uid")] = (target, "unresolved", [
                 "its file was not found at %s: the terminals are the caller's copy" % link_target_text(cpath, self.vi_path)])
-        terms = []
-        self.call_terms.append((el, terms))
+        terms, objects = [], set()
+        self.call_terms.append((el, terms, objects))
         gained = []
         if disk is not None:
             # slots the callee GAINED, which the call shows unwired: listed IN SLOT ORDER among
@@ -3206,6 +3225,8 @@ class Reader:
             # the typedef the TERMINAL is, the callee's file first: only such a sink has a .ctl a
             # coerced source can be bound to (issue #232)
             sink_td = disk[i][3] if disk is not None and disk.get(i) is not None else typedef_name(tree)
+            if not out and is_object(inner if inner is not None else tree):
+                objects.add(i)
             terms.append((i, name, bool(out), bool(int(term.findtext("objFlags") or 0) & 0x40000),
                           inner is not None and inner.get("Type") == "LVVariant", sink_td))
             self.term_owner[term.get("uid")] = (el, name, not out)
@@ -4175,7 +4196,7 @@ class Reader:
             # SelectorInfoElement > activeDiag (ExpressionInfo) > Tag0000 (the strings) and
             # activeDiag (the tree, its root's activePlot the operator)
             expr = info.find("activeDiag")
-            strs = [bytes.fromhex(x.text).decode("mac_roman") if x.text else ""
+            strs = [lvheap.value_text(bytes.fromhex(x.text)) if x.text else ""
                     for x in (expr.findall("Tag0000/SL__arrayElement") if expr is not None else [])]
             root_plot = (expr.findtext("activeDiag/SL__arrayElement/activePlot") if expr is not None else None) or ""
             op = "!=" if root_plot.upper() == "FE" else "=="
@@ -5242,6 +5263,14 @@ class Reader:
         return out
 
 
+def is_object(tree):
+    """A class or interface object, or an array of one. A dot on such an INPUT is a child object going
+    to a parent's terminal - the only conversion LabVIEW wires there; the other way is a broken wire."""
+    while tree is not None and tree.get("Type") == "Array":
+        tree = next((c for c in tree if c.tag == "TypeDesc"), None)
+    return tree is not None and tree.get("Type") == "Refnum" and tree.get("RefType") == "UDClassInst"
+
+
 def write_coercion_dots(reader, root, path):
     """Every subVI call's terminals with the coercion dot the FILE holds - the bit LabVIEW writes
     on save and the composer writes as LabVIEW does - and, for an input, what feeds it (a
@@ -5250,13 +5279,15 @@ def write_coercion_dots(reader, root, path):
     stale, and lvai_coercion_dots then asks LabVIEW instead."""
     by_uid = {e.get("uid"): e for e in root.iter() if e.get("uid")}
     calls = []
-    for el, terms in reader.call_terms:
+    for el, terms, objects in reader.call_terms:
         sources = {n: net.split(".")[0] for n, net in aixml2vi.pairs(el.get("inputs")) if net}
         entry = {"uid": el.get("uid"), "subVi": el.get("target") or "?", "terminals": []}
         for slot, name, out, dot, variant, sink_td in terms:
             t = {"terminal": name, "paneSlot": slot, "output": out, "coercionDot": dot}
             if dot and variant:
                 t["intoVariant"] = True
+            if dot and slot in objects:
+                t["intoParentClass"] = True
             if dot and sink_td:
                 t["sinkTypedef"] = sink_td
             src = by_uid.get(sources.get(name)) if not out else None
@@ -5326,7 +5357,7 @@ def main(argv):
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
     if not src.lower().endswith(".xml"):
-        set_typedef_ctls(root, reader.b.main, os.path.abspath(src))
+        set_typedef_ctls(root, reader.b.main, os.path.abspath(src), (reader.b.fp, reader.b.bd))
     if dots_json:
         write_coercion_dots(reader, root, dots_json)
     escape_illegal_xml_chars(root)

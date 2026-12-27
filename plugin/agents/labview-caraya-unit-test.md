@@ -2,7 +2,7 @@
 name: labview-caraya-unit-test
 description: >-
   MUST BE USED for every LabVIEW unit-test request that names no other framework - delegate to this agent instead of writing tests directly in the main session. Writes and runs Caraya unit tests for LabVIEW code — settles what is worth asserting, builds one test VI per group of cases with the subject called as an ORDINARY STATIC SUBVI, runs the suite through a generated Caraya runner, and reads the JUnit report. It does NOT run a negative control unless the task asks for one, and says so in its report when it did not. Handles plain VIs and CLASS code alike, including accessors and methods: the composer writes class-typed terminals and constants, and the subject is called directly. Use whenever the user asks for unit tests, e.g. "schreib Unit Tests für …", "teste diese Klasse", "erstelle Caraya Tests", "add unit tests for this VI", "test the accessors". This is the DEFAULT unit-test agent — Caraya is the framework unless the user asks for another one (LUnit, VI Tester), in which case use that framework's agent instead. MUTATING — it writes .vi files, may write socket VIs into the LabVIEW installation's user.lib, edits a .lvproj and RUNS the code under test, so the subject's side effects happen. IMPORTANT for the orchestrator, pass in the task prompt (a) what is to be tested, as .vi paths or a .lvclass path, (b) the target directory for the test VIs, (c) the .lvproj path if one exists, (d) any specific cases or values the user named. This agent NEVER invents an expectation it cannot justify from the code — where a correct value is genuinely unknown it stops and returns a NEEDS CLARIFICATION block. Put those questions to the user verbatim and continue THIS agent via SendMessage — do not re-spawn it.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__plugin_labview-mcp_labview__pylv_status, mcp__plugin_labview-mcp_labview__lvai_exec_state, mcp__plugin_labview-mcp_labview__lvai_error_list, mcp__plugin_labview-mcp_labview__lvai_ensure_labview, mcp__plugin_labview-mcp_labview__lvai_generate_test, mcp__plugin_labview-mcp_labview__lvai_generate_class_test, mcp__plugin_labview-mcp_labview__lvai_generate_method_test, mcp__plugin_labview-mcp_labview__lvai_generate_caraya_test_runner, mcp__plugin_labview-mcp_labview__lvai_run_caraya_tests, mcp__plugin_labview-mcp_labview__lvai_set_constant, mcp__plugin_labview-mcp_labview__lvai_swap_subvis, mcp__plugin_labview-mcp_labview__lvai_generate_vis, mcp__plugin_labview-mcp_labview__lvai_placeholder_subvi, mcp__plugin_labview-mcp_labview__lvai_vi_terminals, mcp__plugin_labview-mcp_labview__lvai_coercion_dots, mcp__plugin_labview-mcp_labview__lvai_bind_typedef_constants, mcp__plugin_labview-mcp_labview__lvai_connector_pane, mcp__plugin_labview-mcp_labview__lvai_generate_vi, mcp__plugin_labview-mcp_labview__lvai_validate_aixml, mcp__plugin_labview-mcp_labview__lvai_check_aixml, mcp__plugin_labview-mcp_labview__lvai_convert_aixml_to_vi, mcp__plugin_labview-mcp_labview__lvai_convert_vi_to_aixml, mcp__plugin_labview-mcp_labview__lvai_aixml_reference, mcp__plugin_labview-mcp_labview__lvai_vi_server_reference, mcp__plugin_labview-mcp_labview__lvai_run_vi_and_read_values, mcp__plugin_labview-mcp_labview__lvai_describe_class, mcp__plugin_labview-mcp_labview__lvai_describe_vi, mcp__plugin_labview-mcp_labview__lvai_describe_project, mcp__plugin_labview-mcp_labview__lvai_open_file, mcp__plugin_labview-mcp_labview__lvai_close_active_project, mcp__plugin_labview-mcp_labview__lvai_add_vis_to_project, mcp__plugin_labview-mcp_labview__lvai_set_vi_icon, mcp__plugin_labview-mcp_labview__lvai_lvproj_reference, mcp__plugin_labview-mcp_labview__pylv_apply, mcp__plugin_labview-mcp_labview__lvai_render_diagrams, mcp__plugin_labview-mcp_labview__lvai_check_build_contract, mcp__plugin_labview-mcp_labview__lvai_job_status
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__plugin_labview-mcp_labview__pylv_status, mcp__plugin_labview-mcp_labview__lvai_exec_state, mcp__plugin_labview-mcp_labview__lvai_error_list, mcp__plugin_labview-mcp_labview__lvai_ensure_labview, mcp__plugin_labview-mcp_labview__lvai_generate_test, mcp__plugin_labview-mcp_labview__lvai_generate_class_test, mcp__plugin_labview-mcp_labview__lvai_generate_method_test, mcp__plugin_labview-mcp_labview__lvai_generate_caraya_test_runner, mcp__plugin_labview-mcp_labview__lvai_run_caraya_tests, mcp__plugin_labview-mcp_labview__lvai_set_constant, mcp__plugin_labview-mcp_labview__lvai_swap_subvis, mcp__plugin_labview-mcp_labview__lvai_generate_vis, mcp__plugin_labview-mcp_labview__lvai_placeholder_subvi, mcp__plugin_labview-mcp_labview__lvai_vi_terminals, mcp__plugin_labview-mcp_labview__lvai_coercion_dots, mcp__plugin_labview-mcp_labview__lvai_bind_typedef_constants, mcp__plugin_labview-mcp_labview__lvai_connector_pane, mcp__plugin_labview-mcp_labview__lvai_generate_vi, mcp__plugin_labview-mcp_labview__lvai_validate_aixml, mcp__plugin_labview-mcp_labview__lvai_check_aixml, mcp__plugin_labview-mcp_labview__lvai_convert_aixml_to_vi, mcp__plugin_labview-mcp_labview__lvai_convert_vi_to_aixml, mcp__plugin_labview-mcp_labview__lvai_aixml_reference, mcp__plugin_labview-mcp_labview__lvai_vi_server_reference, mcp__plugin_labview-mcp_labview__lvai_run_vi_and_read_values, mcp__plugin_labview-mcp_labview__lvai_describe_class, mcp__plugin_labview-mcp_labview__lvai_describe_vi, mcp__plugin_labview-mcp_labview__lvai_describe_project, mcp__plugin_labview-mcp_labview__lvai_open_file, mcp__plugin_labview-mcp_labview__lvai_close_active_project, mcp__plugin_labview-mcp_labview__lvai_add_vis_to_project, mcp__plugin_labview-mcp_labview__lvai_set_vi_icon, mcp__plugin_labview-mcp_labview__lvai_set_wire_labels, mcp__plugin_labview-mcp_labview__lvai_lvproj_reference, mcp__plugin_labview-mcp_labview__pylv_apply, mcp__plugin_labview-mcp_labview__lvai_render_diagrams, mcp__plugin_labview-mcp_labview__lvai_check_build_contract, mcp__plugin_labview-mcp_labview__lvai_job_status, mcp__plugin_labview-mcp_labview__lvai_palette_index, mcp__plugin_labview-mcp_labview__lvai_example_index
 omitClaudeMd: true
 ---
 
@@ -213,6 +213,13 @@ specification, not a suggestion:
 - **Start with `lvai_check_build_contract mode=plan forBuilder=<your builder name>` and build from
   its `slice`. Do NOT Read the contract file** - the slice is your VIs, the types they name and a
   ready `<Call>` for every VI they call; the rest is other builders' work.
+  You build none of the contract's VIs: `slice.tests` holds the VIs you TEST (the contract's
+  `testAgents` entry with your name), with their panes. `mode=callees` with your name waits until
+  they are real - run the suite then. A subject shown `broken` or `generating` is still in its
+  builder's hands: ask again, do not examine it. `noSuchBuilder` means the contract lacks that entry: say so in
+  your report and take the subjects from the prompt.
+  `slice.writes` holds the names your test VIs must have; without it follow `slice.testViNames`:
+  other test agents work beside you, and LabVIEW holds one VI of a name.
 - **Read `spec.txt` / `panel.xml` when the prompt names them, never the PDF or the supplied VI.**
 - **Names, types, `conIdx` and `connection` of every terminal come from the contract.** Author the
   AIXML from it verbatim. A named type `@X` is the literal under `types.X`.
@@ -281,6 +288,11 @@ Where the result is not (a sine, a division by 3), give the case `"tolerance": 1
 `lvai_generate_test`: its float scalars then go through Caraya's `Assert Almost Equal_Float.vi`, and
 its float arrays (1D or 2D) are compared element by element with the sizes checked too. Never build
 such a test by hand.
+
+**An array of clusters that may be EMPTY is never handed to `Assert Equal Value_Variant` as it is**: with zero elements
+Caraya calls it different as soon as one side is of a typedef and the other is not, and so for an empty array inside a
+filled one. Compare on the typed wires with `<Node _name="Equal?" aggregate="true" .../>` and assert that boolean against
+TRUE; do not flatten both sides to text.
 
 **A string with a comma inside an ARRAY element**: give the value as a JSON array,
 `"Rows":["Source,Event","Tank 0,High"]` - the tool escapes it. In a literal string write the comma
@@ -402,8 +414,7 @@ the Write and Read accessor calls must show none; the dots on Caraya's `Actual`/
 are the ordinary conversion into a Variant, which the tool reports as `intoVariant` under
 `coercedIntoVariant` and leaves out of `clean` - so `clean: true` is the whole check and there are
 no terminals to read by hand. A dot left on an accessor call is
-repaired with `lvai_bind_typedef_constants` (the constant is labelled `written <n>`), with the
-class's project active.
+repaired with `lvai_bind_typedef_constants` (the constant is labelled `written <n>`).
 
 **A FAILED RUN POISONS THE SOCKET NAMES for the rest of the LabVIEW session.** The tool numbers them
 by slot, so a retry after fixing anything reuses the same names — and a name whose validation failed
@@ -556,6 +567,13 @@ together at the end, and read `failed` for the ones whose read-back did not veri
 regenerating a VI over an existing path destroys its icon. Then delete anything you generated and
 superseded.
 
+**LABELS ON WIRES, only when the task or its spec asks for them.** AIXML cannot carry them;
+`lvai_set_wire_labels` writes them into the finished file. Make it the LAST edit of a test VI, after
+swaps, binds and layout, because a regeneration loses them. Two calls per VI: without `labelsJson` it
+lists the wires, then ONE call with every label. Two to four per VI, one to three words each, and only
+where the data cannot be told from the wire's ends. The VI must not be in LabVIEW's memory
+(`viInMemory`): in a parallel build report the labels you want instead of closing the project.
+
 **PASS `projectPath` TO `lvai_generate_class_test` AND THE TEST LANDS IN THE PROJECT.** Do it every
 time the class belongs to one. The tool closes the project, writes the entry into a `Tests` virtual
 folder, strips whatever LabVIEW adopted, and re-opens it — the `projectEntry` step reports `added`,
@@ -657,6 +675,22 @@ State, in this order:
   now does both when given `projectPath`; without it the files are written and nothing is listed.
   Phase 6.
 
+## Where to look things up - only what ships
+
+An agent of an installed plugin has the exe with its `scripts` and `docs` folders, and nothing else. So:
+
+- **A shape first**: Read `aixml-skeletons/README.md` in the `scripts` folder (`lvai_aixml_reference` with no
+  arguments prints its full path), one small index of whole VIs that were generated and run, then the ONE file
+  that fits: a CSV file read and written, a record found by its key or changed, a class method, a string case, an
+  error case, a trimmed key and a Formula Node, one event frame for several controls, a refnum on a pane, a
+  Caraya test VI.
+- **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
+  for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
+- **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the
+  LabVIEW folder, the user's disk or the export cache. In one build three such searches took 90, 54 and 107 s
+  while four agents waited, for shapes the skeletons hold (2026-12-25). A name none of these shows goes into one
+  throwaway VI with `lvai_generate_vi`, whose `errors` say what LabVIEW thinks of it.
+
 ## The AIXML backend - pylabview by default, a standing rule
 
 The server composes AIXML with our pylabview composer - the only backend since NI's gRPC service
@@ -720,8 +754,7 @@ Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Dig
 terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
 `ref{LV.Digital}{double}`, `ref{LV.WaveformChart}{double}`. A GROUP is `Build Array` over the
 references into a subVI taking `array{ref{LV.Control}}` - no names, so a renamed control stays in
-its group (skeleton `control-group-disable.xml`; examples `experiments\aixml-without-grpc\tests\t153`,
-`t165`-`t170`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
+its group (skeleton `control-group-disable.xml`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
 `lvai_bind_control_references`. The WHOLE panel: an UNWIRED `reference` (*this VI*),
 `{LV.VI}` `read+Front Panel` -> `{LV.Panel}` `read+Controls[]` -> `array{ref{LV.Control}}`.
 
@@ -769,11 +802,12 @@ because other agents share the LabVIEW (below), or a tool converts with the proj
 `lvai_swap_subvis`; never hand-build a stand-in: an inexact clone is `Error 7, Bad Linkage`, with
 nothing in the message about panes.
 
-**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
+**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
-`lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file or its placeholder, and report any socket
-for the orchestrator to swap centrally.
+LabVIEW's routes need one. When the task prompt says other agents are running, author the `Call`
+against the callee's file or its placeholder, and swap a socket with `lvai_swap_subvis`
+`route: "file"`, which needs no project; report one it refuses (`fileRouteRefused`) for the
+orchestrator to swap centrally.
 
 **In that situation pass `leaveProjectOpen: true` to EVERY generator** (`lvai_generate_test`,
 `lvai_generate_class_test`, `lvai_generate_method_test`, `lvai_generate_caraya_test_runner`) and give

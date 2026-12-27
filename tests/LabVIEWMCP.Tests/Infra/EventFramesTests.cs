@@ -1,4 +1,5 @@
 using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
 using Xunit;
 
 namespace LabVIEWMcp.Tests.Infra;
@@ -190,13 +191,66 @@ public sealed class EventFramesTests : IDisposable
         Assert.Equal("\"odd\" name", Assert.Single(reading.Frames).UserEvent);
     }
 
-    /// <summary>A filter event carries no control reference either.</summary>
-    [Fact]
-    public void RefusesAFilterEventSelector()
+    /// <summary>
+    /// An event of the VI or the application names no source, so there is nothing to register -
+    /// but it takes its position. ASSERTED THE OPPOSITE UNTIL 2026-12-24
+    /// (<c>RefusesAFilterEventSelector</c>), which refused the graft of the ATM's main VI.
+    /// The spaces are how the reader and NI's exporter write the selector.
+    /// </summary>
+    [Theory]
+    [InlineData("Panel Close?")]
+    [InlineData("Key Down?")]
+    [InlineData("Menu Selection (User)")]
+    [InlineData("VI Activation")]
+    public void ReadsAnEventOfTheViWithNoControl(string trigger)
     {
-        var reading = EventFrames.Read(Document("Panel Close?"));
+        var reading = EventFrames.Read(Document(" Timeout ", $" {trigger} ", Button1));
+
+        Assert.Null(reading.Refusal);
+        Assert.Equal(trigger, reading.Frames[1].Trigger);
+        Assert.True(reading.Frames[1].OfVi);
+        Assert.Null(reading.Frames[1].Control);
+        Assert.Null(reading.Frames[1].UserEvent);
+
+        Assert.False(reading.Frames[0].OfVi);
+        Assert.False(reading.Frames[2].OfVi);
+        Assert.Equal("Button 1", reading.Frames[2].Control);
+        Assert.Equal(2, reading.Frames[2].Index);
+    }
+
+    /// <summary>A control's event without its control, an unnamed event and a second event in the
+    /// frame are still refused: accepting them would graft a frame nobody registers.</summary>
+    [Theory]
+    [InlineData(" Value Change ")]
+    [InlineData(" Mouse Down ")]
+    [InlineData(" ? ")]
+    [InlineData(" Panel Close?; Key Down? ")]
+    public void RefusesASourcelessSelectorItDoesNotKnow(string selector)
+    {
+        var reading = EventFrames.Read(Document(selector));
 
         Assert.Equal("unrecognisedSelector", reading.RefusalKind);
+        Assert.Empty(reading.Frames);
+    }
+
+    /// <summary>
+    /// The list is the composer's own table: every event of the VI or the application a plain VI
+    /// can carry, and the key events, which exist on the VI as well as on a control.
+    /// </summary>
+    [Fact]
+    public void TheUnsourcedEventsAreTheComposersTable()
+    {
+        using var table = System.Text.Json.JsonDocument.Parse(File.ReadAllText(
+            RepoTree.Path("scripts", "aixml-pylabview", "parts", "static-events.json")));
+        var expected = table.RootElement.EnumerateObject()
+            .Where(e => e.Value.ValueKind == System.Text.Json.JsonValueKind.Object
+                        && !e.Value.TryGetProperty("onlyInFacade", out _)
+                        && (e.Value.TryGetProperty("viVariant", out _)
+                            || (e.Value.TryGetProperty("sourceKind", out var kind)
+                                && kind.GetString() is "vi" or "application")))
+            .Select(e => e.Name).Order(StringComparer.Ordinal);
+
+        Assert.Equal(expected, EventFrames.Unsourced.Order(StringComparer.Ordinal));
     }
 
     /// <summary>

@@ -626,9 +626,21 @@ internal static class AixmlCheck
     {
         foreach (var element in root.Descendants())
         {
-            if (element.Attribute("inputs") is null && element.Attribute("outputs") is null) continue;
             if ((string?)element.Attribute("uid") is { Length: > 0 }) continue;
             var name = element.Attribute("_name")?.Value ?? element.Attribute("_id")?.Value ?? "";
+            if (element.Attribute("inputs") is null && element.Attribute("outputs") is null)
+            {
+                // A structure, frame or shift register: what is nested in it names it as uid_parent.
+                // ATM run 42 (2026-12-25): a <ShiftReg> without one ended the composer in a bare
+                // StopIteration; a loop, frame or Event Structure without one was refused with a
+                // message about a NET that crosses a boundary or has no source.
+                if (element.HasElements)
+                    findings.Add(new Finding(Severity.Error, "containerWithoutUid",
+                        $"<{element.Name.LocalName}{(name.Length > 0 ? $" {name}" : "")}> has no uid, and " +
+                        $"{element.Elements().Count()} element(s) are nested in it (first " +
+                        $"<{element.Elements().First().Name.LocalName}>). They name it as uid_parent: give it a uid."));
+                continue;
+            }
             findings.Add(new Finding(Severity.Error, "wireEndWithoutUid",
                 $"<{element.Name.LocalName}{(name.Length > 0 ? $" {name}" : "")}> carries inputs or " +
                 "outputs and has no uid. A net is named uid.terminal, so nothing can wire to it: " +
@@ -1046,11 +1058,11 @@ internal static class AixmlCheck
             else if (policy == PanePolicy.NewVi && kind == "Control" && IsHouseErrorIn(name)
                      && !IsRequired(connection))
                 findings.Add(new Finding(Severity.Warning, ErrorInNotRequired,
-                    $"`error in` is connection=\"{connection}\"; a VI generated completely new has "
-                    + "it REQUIRED (the user's rule of 2026-10-31), so every caller has to put it "
-                    + "into the error chain - no VI is dropped on a diagram and forgotten. "
-                    + "`fix: true` sets it. A VI that already exists keeps its flags: check it "
-                    + "with newVi: false.", uid));
+                    $"`error in` is connection=\"{connection}\", and it is KEPT as written. The house "
+                    + "default for a VI generated completely new is REQUIRED (2026-10-31), so every "
+                    + "caller has to put it into the error chain - no VI is dropped on a diagram and "
+                    + "forgotten. Write required, or leave `connection` out, unless the caller asked "
+                    + "for another flag. A VI that already exists: check it with newVi: false.", uid));
         }
     }
 
@@ -1059,9 +1071,10 @@ internal static class AixmlCheck
 
     /// <summary>
     /// A NEW VI with inputs on its pane and none of them required. Only where there is no house
-    /// `error in` - that one IS the default and is repaired to required. Without it the choice is
-    /// the author's (the most important input), so this is an ERROR that is never repaired: an
-    /// input picked by position would be a guess. A VI with no input on its pane has nothing to
+    /// `error in` - that one has its own finding. Without it the choice is the author's (the most
+    /// important input), so this is never repaired: an input picked by position would be a guess. A
+    /// WARNING since issue #294 (2026-12-24), an error that refused the VI before: every input here
+    /// carries a `connection` its author wrote, and what is written stands. A VI with no input on its pane has nothing to
     /// require. An input with NO `connection` counts as required, because LabVIEW reads it so.
     /// </summary>
     private static void CheckRequiredInput(XElement root, List<Finding> findings)
@@ -1074,12 +1087,12 @@ internal static class AixmlCheck
         if (inputs.Any(e => IsHouseErrorIn(e.Attribute("_name")?.Value ?? ""))) return;
         if (inputs.Any(e => (string?)e.Attribute("connection") is not { Length: > 0 } c || IsRequired(c)))
             return;
-        findings.Add(new Finding(Severity.Error, NoRequiredInput,
+        findings.Add(new Finding(Severity.Warning, NoRequiredInput,
             "This VI is generated completely new, has inputs on its connector pane and no `error in`, "
             + "and none of its inputs is connection=\"required\". The rule (the user's, 2026-10-31): "
             + "a new VI makes `error in` required, or - without one - its MOST IMPORTANT input, so it "
-            + "has to be put into the data flow. Set connection=\"required\" on that input; which one "
-            + "it is, only the author knows. Inputs: "
+            + "has to be put into the data flow. The flags are KEPT as written; set connection=\"required\" "
+            + "on that input unless the caller asked for these flags. Inputs: "
             + string.Join(", ", inputs.Select(e => $"\"{e.Attribute("_name")?.Value}\"")) + "."));
     }
 
@@ -1579,6 +1592,10 @@ internal static class AixmlCheck
                     findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
                         $"Constant '{name}' carries caption=\"{caption}\": a diagram constant has no caption, and "
                         + "the composer ignores it. Remove it.", uid));
+                if ((string?)el.Attribute(FrontPanelState.TipStripAttribute) is { } constantTip)
+                    findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
+                        $"Constant '{name}' carries tipStrip=\"{constantTip}\": a diagram constant has no tip "
+                        + "strip, and the composer ignores it. Remove it.", uid));
                 if ((string?)el.Attribute(FrontPanelState.FormatAttribute) is { } constantFormat)
                     findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
                         $"Constant '{name}' carries format=\"{constantFormat}\": the composer writes a display format "
@@ -1982,6 +1999,7 @@ internal static class AixmlCheck
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pairsMoved = new HashSet<XElement>();
 
         foreach (var element in withUid)
         {
@@ -2005,10 +2023,21 @@ internal static class AixmlCheck
 
             // Only a UNIQUE uid may carry its children with it. For a duplicate we established
             // above that nothing references it, so there is nothing to carry.
+            // `_id` ON A NODE is a uid too: the right border node of an In Place Element Structure
+            // names its left partner with it, and left behind it named nothing (`no left Data Value
+            // Reference Read / Write Element 6`, issue #291). A Tunnel's `_id` is `In1`, no uid.
             if (!isDuplicate)
                 foreach (var child in root.DescendantsAndSelf())
+                {
                     if ((string?)child.Attribute("uid_parent") == uid)
                         child.SetAttributeValue("uid_parent", replacement);
+                    if (child.Name.LocalName == "Node" && (string?)child.Attribute("_id") == uid
+                        && !pairsMoved.Contains(child))
+                    {
+                        child.SetAttributeValue("_id", replacement);
+                        pairsMoved.Add(child);   // a raised number may equal a later low one
+                    }
+                }
 
             repairs.Add(new Repair(
                 isDuplicate ? "duplicateUid" : "uidInReservedRange",
@@ -2017,7 +2046,7 @@ internal static class AixmlCheck
                       + $"element was renumbered to \"{replacement}\". No wire changed - a wire name "
                       + "is a token, not a reference to the uid."
                     : $"uid \"{uid}\" was inside LabVIEW's reserved range; raised to "
-                      + $"\"{replacement}\", with its uid_parent references carried along.",
+                      + $"\"{replacement}\", with its uid_parent and _id references carried along.",
                 replacement));
         }
 
@@ -2081,8 +2110,9 @@ internal static class AixmlCheck
                 + "it unwired.", (string?)indicator.Attribute("uid")));
         }
 
-        // A NEW VI's `error in` IS `required`, AND THIS IS REPAIRABLE FOR THE SAME REASON THE OUTPUT
-        // CASE IS: the rule already decides it, so there is no author intent to guess at. Narrow on
+        // A NEW VI's `error in` WITH NO `connection` BECOMES `required`, spelled out. A connection the
+        // document STATES is the author's intent and stands (issue #294, 2026-12-24; until then a
+        // `recommended` one was turned into `required` as well) - the check still warns. Narrow on
         // purpose - only a Control labelled exactly `error in`, a terminal WE named; a callee's
         // `error in (no error)` is not ours. The user's rule of 2026-10-31, which REPLACED the one
         // this repair enforced before (`recommended`, 2026-09-16): a required error input makes
@@ -2093,13 +2123,11 @@ internal static class AixmlCheck
                      .Where(e => e.Name.LocalName == "Control")
                      .Where(e => (string?)e.Attribute("conIdx") is { Length: > 0 })
                      .Where(e => IsHouseErrorIn(e.Attribute("_name")?.Value ?? ""))
-                     .Where(e => (string?)e.Attribute("connection") is not { Length: > 0 } c
-                                 || !IsRequired(c)))
+                     .Where(e => (string?)e.Attribute("connection") is not { Length: > 0 }))
         {
-            var was = (string?)control.Attribute("connection") ?? "(none)";
             control.SetAttributeValue("connection", "required");
             repairs.Add(new Repair(ErrorInNotRequired,
-                $"`error in` was connection=\"{was}\"; set to \"required\" - a VI generated completely "
+                "`error in` had no `connection`; set to \"required\" - a VI generated completely "
                 + "new makes its error input required, so every caller has to put it into the error "
                 + "chain (the user's rule of 2026-10-31).",
                 (string?)control.Attribute("uid")));

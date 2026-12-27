@@ -42,18 +42,17 @@ internal sealed class OwnerDescriptionTools
     [McpServerTool(Name = "lvai_set_class_description", Destructive = true, OpenWorld = true,
         Title = "Set the description of a LabVIEW class or library")]
     [Description("""
-        Class: set the description (NI.Lib.Description) of ONE .lvclass or plain .lvlib through
-        VI Server, saving only that file. MUTATING.
-        Needs a project OPEN and ACTIVE (errorKind noActiveProject otherwise; pass projectPath to
-        open it). The text is stored as Windows-1252: any other character, and any control
+        Class: set the description (NI.Lib.Description) of ONE .lvclass or plain .lvlib, changing
+        only that file. MUTATING. By default written into the FILE: no LabVIEW, no project. The text is stored as Windows-1252: any other character, and any control
         character but TAB/CR/LF, is REFUSED before LabVIEW (textNotCp1252, each named with a
         replacement; `suggestedText` when all have one). An empty text is refused - clearing is not
         supported. An owner with unsaved changes is left alone (ownerHasUnsavedChanges).
         `verified` comes from the saved file's XML, never LabVIEW's read-back; `filesChanged` lists
         every file under the owner's folder that changed.
-        ROUTE: by default the FILE is written with no LabVIEW (no project needed, a pinned save
-        version kept) - unless LabVIEW holds the owner (a member VI in memory, or the active project
-        lists it), then VI Server as below. `route` answers which; "file" or "labview" forces one.
+        ROUTE: when LabVIEW HOLDS the owner (a member VI in memory, or the active project lists it)
+        it goes through VI Server, which needs a project ACTIVE (projectPath opens it). A hold by
+        another agent's running call is waited out first; still held with no project is
+        `ownerInMemory`, nothing written. `route` answers which; "file" or "labview" forces one.
         """)]
     public async Task<string> SetClassDescriptionAsync(
         [Description("Absolute path to the .lvclass or .lvlib")] string ownerPath,
@@ -116,9 +115,21 @@ internal sealed class OwnerDescriptionTools
             var after = FileStamps.Take([folder]);
 
             var answer = Classify(owner, isClass, wanted, values, helperError, before, after,
-                                  helperVi!, generated, steps);
+                                  helperVi!, generated, steps, OwnerMemoryGuard.AgentsAtWork);
+            answer = await new OwnerMemoryGuard().WithoutProjectAsync(answer, OwnerFile.Read(owner), route, projectPath,
+                check => WriteFile(owner, isClass, wanted, check), timeoutSeconds, ct);
+            // written into the file after all
+            if (JsonNode.Parse(answer)?["route"] is not null) return answer;
             return route is null ? WithRoute(answer, LabViewRoute, "ownerInMemory") : WithRoute(answer, LabViewRoute, null);
         }));
+
+    /// <summary>
+    /// Files beside the target that changed while OTHER calls run are most likely theirs, so they are reported
+    /// and are no failure: ATM run 43's store agent got `ok: false` for a description that was written and
+    /// verified, because a test agent generated its VIs under the same folder (2026-12-25).
+    /// </summary>
+    internal const string OthersByAgents = "Written and verified. Other files under the folder changed during the call " +
+        "(otherFilesChanged); other calls are at work, so they are most likely theirs.";
 
     internal const string FileRoute = "file";
     internal const string LabViewRoute = "labview";
@@ -253,7 +264,7 @@ internal sealed class OwnerDescriptionTools
     internal static string Classify(
         string owner, bool isClass, string wanted, IReadOnlyList<LvValuesXml.Value>? values,
         string? helperError, FileStamps before, FileStamps after, string helperVi, bool generated,
-        JsonArray steps)
+        JsonArray steps, bool agentsAtWork = false)
     {
         if (values is null || values.Count == 0)
             return Json.Error("helperDidNotAnswer",
@@ -299,7 +310,7 @@ internal sealed class OwnerDescriptionTools
 
         return Json.Document(new JsonObject
         {
-            ["ok"] = fileMatches && others.Count == 0,
+            ["ok"] = fileMatches && (others.Count == 0 || agentsAtWork),
             ["verified"] = fileMatches,
             ["ownerPath"] = owner,
             ["ownerKind"] = isClass ? "class" : "library",
@@ -317,6 +328,7 @@ internal sealed class OwnerDescriptionTools
                 ? others.Count == 0
                     ? "Verified from the saved file: NI.Lib.Description is the text asked for, and " +
                       "no other file under the owner's folder changed."
+                    : agentsAtWork ? OthersByAgents
                     : "The description is on disk, but other files under the owner's folder changed " +
                       "during the call - read otherFilesChanged. This call saves only the owner, so " +
                       "something else wrote them, or the Save reached further than measured."

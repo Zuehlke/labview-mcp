@@ -33,10 +33,30 @@ internal static class FlatDefaults
 
     private static readonly Encoding MacRoman = CreateMacRoman();
 
+    private static readonly Encoding MacRomanStrict = Encoding.GetEncoding(
+        10000, EncoderFallback.ExceptionFallback, DecoderFallback.ReplacementFallback);
+
     private static Encoding CreateMacRoman()
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         return Encoding.GetEncoding(10000);
+    }
+
+    /// <summary>
+    /// How pylabview spells a Windows-1252 name LabVIEW stored: `Größe` (F6 DF) reads back as the
+    /// MacRoman characters of the same bytes. For comparing a name asked for with one read back.
+    /// </summary>
+    internal static string AsPyLabview(string name) => MacRoman.GetString(AnsiText.Windows1252.GetBytes(name));
+
+    /// <summary>
+    /// A type's label or enum item as pylabview prints it, back as the text LabVIEW shows: the
+    /// inverse of <see cref="AsPyLabview"/>. The field `Maß` was described as `Maﬂ` until 2026-12-24.
+    /// </summary>
+    internal static string? FromPyLabview(string? text)
+    {
+        if (text is null || text.All(c => c < 0x80)) return text;
+        try { return AnsiText.Windows1252.GetString(MacRomanStrict.GetBytes(text)); }
+        catch (EncoderFallbackException) { return text; }
     }
 
     /// <summary>The payload of a pylabview `DefaultData` element as the bytes LabVIEW stored.</summary>
@@ -93,7 +113,7 @@ internal static class FlatDefaults
             case "String":
                 var length = BinaryPrimitives.ReadInt32BigEndian(Take(data, ref pos, 4));
                 if (length < 0 || pos + length > data.Length) throw new NotDecodable(type);
-                return MacRoman.GetString(Take(data, ref pos, length));
+                return AnsiText.Windows1252.GetString(Take(data, ref pos, length));
 
             case "Boolean": return Take(data, ref pos, 1)[0] != 0;
             case "BooleanU16": return BinaryPrimitives.ReadUInt16BigEndian(Take(data, ref pos, 2)) != 0;
@@ -120,7 +140,7 @@ internal static class FlatDefaults
 
     private static JsonNode Enum(XElement descriptor, ulong value)
     {
-        var items = descriptor.Elements("EnumLabel").Select(e => e.Value).ToList();
+        var items = descriptor.Elements("EnumLabel").Select(e => FromPyLabview(e.Value)!).ToList();
         return new JsonObject
         {
             ["value"] = value,

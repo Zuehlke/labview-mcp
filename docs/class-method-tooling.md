@@ -2053,3 +2053,37 @@ Two causes, two changes:
 
 Not changed: a re-run over a member that a LOADED VI calls is still refused
 (`memberHasLoadedCallers`), which is why the first fault was reproduced on a copy.
+
+## 6. The file route of `lvai_swap_subvis` (2026-12-24)
+
+`lvai_swap_subvis` writes the FILE by default: no LabVIEW, no project. `scripts/aixml-pylabview/heap_swap.py`
+composes the new nodes in a scratch VI beside the edited one and puts them in the place of the old ones, terminal by
+terminal, so that every wire, comment and list still names them. LabVIEW re-types the wires on load; a tunnel that
+hands on what it gets and a shift register hold one type each and get the new one in the file.
+
+**Measured against LabVIEW's own Replace**: nine VIs (`Fixtures/class-routes/base` and `labview`) wire the same and
+gave the same values; 856 shipping examples whose calls were swapped for themselves, none newly broken.
+Repeated with the final code over 856 examples, a DQMH and a class application (972 VIs, 622 written, 1930 nodes):
+none newly broken in LabVIEW. A library's PRIVATE member as target is written and answers `notExecutableAfterSwap`
+(the VI is broken, as LabVIEW has it); a polymorphic VI is `paneDiffers`; a 20.0 VI stays 20.0.
+
+**What differs from LabVIEW's route:** every node a socket names is swapped, not one per call; `uid` in an entry
+means one node; the save version is kept; nothing is laid out, because nothing moved.
+
+**What goes to LabVIEW** (`fileRouteSkipped`; `route: "file"` refuses):
+
+| reason | when |
+|---|---|
+| `typePropagates` | the new type would have to pass something else: an auto-indexing tunnel, a primitive, an indicator, a call that stays; a queue that hands a typedef on; a dispatch output that would carry the child class on |
+| `paneDiffers` | the target has another connector pane |
+| `viInMemory` | LabVIEW holds the VI |
+| `viDoesNotLoad` | the VI was broken before |
+
+**Name the swaps and constants of one VI in ONE call**: a class constant that arrives without the calls it feeds
+fits nowhere.
+
+**The type list moved under the property nodes.** A property or invoke node names its class by an index into the
+file's type list (`oMId`, hex text). Types put in before that index moved the list and not the number, and LabVIEW
+said "Property Node: Invalid property". `heap_edit.TypeAppender` moves it since this route; `pylv-bind-typedef.py`
+had the same fault from the start: `lvai_bind_pane_typedef` on a VI with a property node answered `ok` and left it
+eBad. It holds the type itself now and writes its index at the end.

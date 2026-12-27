@@ -331,13 +331,17 @@ internal sealed class ParallelCalls(Func<DateTime> clock)
     }
 
     /// <summary>
-    /// Whether this call runs ALONE: it opens or closes a PROJECT, or grafts (the system clipboard, and
-    /// the project closed and reopened for the event registration).
+    /// Whether this call runs ALONE: it opens or closes a PROJECT, or grafts THROUGH LabVIEW (the
+    /// system clipboard, and the project closed and reopened for the event registration).
     /// </summary>
     internal static bool ChangesProject(string tool, IDictionary<string, JsonElement>? arguments) =>
         tool switch
         {
-            "lvai_close_active_project" or "lvai_graft_diagram" => true,
+            "lvai_close_active_project" => true,
+            // the file route touches no project; one it refuses takes the lock from inside
+            "lvai_graft_diagram" => arguments is not null && arguments.TryGetValue("route", out var r)
+                                    && r.ValueKind == JsonValueKind.String
+                                    && string.Equals(r.GetString(), "labview", StringComparison.OrdinalIgnoreCase),
             "lvai_open_file" => arguments is not null
                                 && arguments.TryGetValue("projectPath", out var p)
                                 && p.ValueKind == JsonValueKind.String

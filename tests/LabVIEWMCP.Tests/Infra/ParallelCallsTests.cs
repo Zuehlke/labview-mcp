@@ -203,10 +203,11 @@ public sealed class ParallelCallsTests
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 
     [Fact]
-    public void Only_a_project_open_a_close_and_a_graft_run_alone()
+    public void Only_a_project_open_a_close_and_a_graft_through_LabVIEW_run_alone()
     {
         Assert.True(ParallelCalls.ChangesProject(Close, null));
-        Assert.True(ParallelCalls.ChangesProject(Graft, null));
+        Assert.False(ParallelCalls.ChangesProject(Graft, null));        // the file route takes no clipboard (2026-12-24)
+        Assert.True(ParallelCalls.ChangesProject(Graft, Args("""{"route":"labview"}""")));
         Assert.True(ParallelCalls.ChangesProject("lvai_open_file", Args("""{"projectPath":"C:\\p\\a.lvproj"}""")));
         Assert.False(ParallelCalls.ChangesProject("lvai_open_file", Args("""{"viPath":"C:\\p\\a.vi"}""")));
         Assert.False(ParallelCalls.ChangesProject("lvai_open_file", Args("""{"projectPath":""}""")));

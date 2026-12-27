@@ -32,7 +32,8 @@ internal sealed class BuildContractTools
         A BUILDER asks with `forBuilder` and gets only ITS part - its VIs' entries, the types they
         name, a `<Call>` per callee and its waves - instead of reading the whole contract file -
         and the `messages` (sender, handler, WHEN it is sent, what its DATA carries) its VIs send or
-        handle, so both sides read one entry.
+        handle, so both sides read one entry. A TEST agent, named with its VIs in the contract's
+        `testAgents`, gets the VIs it tests (`tests`), and mode=callees waits for them.
         mode=verify (after a wave): exports each built VI named in `vis` (default: all that exist)
         and compares its pane with the contract - missing or extra terminals, type (white space
         in a field label counts), conIdx, connection, direction, and a terminal's `class` by file
@@ -40,8 +41,9 @@ internal sealed class BuildContractTools
         pane is that VI's difference, and a qualified name two entries share is refused - name it
         by its path.
         mode=callees (during a parallel build, no LabVIEW): `ready` once every VI that
-        `forBuilder`'s VIs call, directly or through other contract VIs, is REAL - no stub, pane
-        as promised. Waits up to 40 s by itself, else `notReady` names what is missing; call
+        `forBuilder`'s VIs call, directly or through other contract VIs, is REAL - no stub, not
+        broken, not being generated, pane as promised. Overrides of a method they call, and the method an override calls as its
+        parent's, count too (`reachedAs`). Waits up to 40 s by itself, else `notReady` names what is missing; call
         again. The main-VI builder asks it after its scaffold and grafts on `ready`.
         """)]
     public async Task<string> CheckBuildContractAsync(
@@ -49,8 +51,8 @@ internal sealed class BuildContractTools
         [Description("plan (default): check the contract, no LabVIEW. verify: compare built VIs with it. " +
                      "callees: wait until what forBuilder's VIs call is real")]
         string mode = "plan",
-        [Description("verify only: the VIs to compare, one per line, as contract paths or names. " +
-                     "Empty: every contract VI that exists on disk")]
+        [Description("verify only: the VIs to compare, one per line, as contract paths or names " +
+                     "(a test agent's `writes` too: existence only). Empty: every contract VI that exists on disk")]
         string? vis = null,
         [Description("plan only: VI names or paths, one per line, whose Call skeleton to return")]
         string? callSkeletonsFor = null,
@@ -70,7 +72,8 @@ internal sealed class BuildContractTools
 
         return mode switch
         {
-            "plan" => Plan(doc, contractPath, callSkeletonsFor, forBuilder, contractText),
+            "plan" => Plan(doc, contractPath, callSkeletonsFor, forBuilder, contractText,
+                           await ReadUndescribedAsync(doc, callSkeletonsFor, forBuilder, timeoutSeconds, ct)),
             "verify" => await VerifyAsync(doc, contractPath, vis, timeoutSeconds, ct),
             "callees" => await CalleesAsync(doc, contractPath, forBuilder, timeoutSeconds, ct),
             _ => Json.Error("badArguments", $"mode \"{mode}\" is not plan, verify or callees.", new { mode }),
@@ -91,8 +94,58 @@ internal sealed class BuildContractTools
         "prompt is a file in the build folder (prompts\\<builder>.md: contract path, builder name) that the " +
         "spawn only names.";
 
+    /// <summary>
+    /// The panes of the VIs a skeleton is asked for whose entry names NO terminals - an accessor, listed as
+    /// `existing` - read from their files. Until 2026-12-25 their skeleton was a call with no terminal at all.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<int, ViTerminals.Result>> ReadUndescribedAsync(
+        BuildContract.Document doc, string? callSkeletonsFor, string? forBuilder, int timeoutSeconds, CancellationToken ct)
+    {
+        var builder = forBuilder?.Trim() ?? "";
+        var byQualified = BuildContract.QualifiedIndex(doc);
+        var wanted = Lines(callSkeletonsFor)
+            .Concat(doc.Vis.Where(v => builder.Length > 0 && string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase))
+                           .SelectMany(v => v.Calls))
+            .Select(n => BuildContract.Resolve(doc, byQualified, n)).Where(h => h is { Count: 1 }).Select(h => h![0])
+            .Concat(builder.Length > 0 ? BuildContract.SubjectsOf(doc, builder) : [])
+            .Where(v => Undescribed(v) && File.Exists(v.FullPath)).DistinctBy(v => v.Index).ToList();
+        var read = new System.Collections.Concurrent.ConcurrentDictionary<int, ViTerminals.Result>();
+        await Parallel.ForEachAsync(wanted, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (vi, token) =>
+        {
+            try
+            {
+                if ((await InspectTools.ReadTerminalsAsync(vi.FullPath, false, timeoutSeconds, token)).Parsed is { } parsed)
+                    read[vi.Index] = parsed with { ViName = vi.BuildName };
+            }
+            catch (Exception e) when (e is IOException or TimeoutException or InvalidOperationException) { }
+        });
+        return read;
+    }
+
+    private static bool Undescribed(BuildContract.Vi vi) => vi.Kind != BuildContract.KindNew && !vi.Terminals.Any();
+
+    /// <summary>A VI's `call` skeleton: from the contract, else from its file, else why there is none.</summary>
+    internal static JsonNode Skeleton(BuildContract.Vi vi, IReadOnlyDictionary<int, ViTerminals.Result>? read) =>
+        !Undescribed(vi) ? ViTerminals.SkeletonJson(ToResult(vi))
+        : read is not null && read.TryGetValue(vi.Index, out var pane) ? ViTerminals.SkeletonJson(pane)
+        : JsonValue.Create($"the contract names no terminals for it and its file could not be read ({vi.FullPath}): " +
+                           "ask again once it exists")!;
+
+    /// <summary>The class file of a contract member and the classes above it, read from the files once per instance.</summary>
+    internal static Func<BuildContract.Vi, (string? File, IReadOnlyList<string> Above)> ClassesOf()
+    {
+        var classes = new Dictionary<int, (string? File, IReadOnlyList<string> Above)>();
+        return vi =>
+        {
+            if (classes.TryGetValue(vi.Index, out var known)) return known;
+            var file = ClassMemberListing.FindClass(vi.FullPath, vi.Owner!.Split(':')[^1]);
+            return classes[vi.Index] = (file, file is null ? [] : ClassLineage.Above(file));
+        };
+    }
+
     internal static string Plan(BuildContract.Document doc, string contractPath, string? callSkeletonsFor,
-                                string? forBuilder = null, string? contractText = null)
+                                string? forBuilder = null, string? contractText = null,
+                                IReadOnlyDictionary<int, ViTerminals.Result>? panes = null)
     {
         var station = StationPaneDefault.ForNewViHere();
         var result = BuildContract.Plan(doc, station.Pattern, InstallationNamesake);
@@ -124,7 +177,7 @@ internal sealed class BuildContractTools
             {
                 var hit = BuildContract.Resolve(doc, byQualified, name);
                 skeletons[name] = hit is { Count: 1 }
-                    ? ViTerminals.SkeletonJson(ToResult(hit[0]))
+                    ? Skeleton(hit[0], panes)
                     : hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(name);
             }
             answer["callSkeletons"] = skeletons;
@@ -132,14 +185,8 @@ internal sealed class BuildContractTools
 
         if (!string.IsNullOrWhiteSpace(forBuilder))
         {
-            if (BuildContractSlice.For(doc, contractText ?? "", forBuilder.Trim(), result.Waves) is not { } slice)
-                return Json.Error("noSuchBuilder", $"No VI of this contract has the builder \"{forBuilder.Trim()}\".",
-                    new
-                    {
-                        contractPath,
-                        builders = doc.Vis.Select(v => v.Builder).Where(b => b is not null)
-                                      .Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-                    });
+            if (BuildContractSlice.For(doc, contractText ?? "", forBuilder.Trim(), result.Waves, panes) is not { } slice)
+                return NoSuchBuilder(doc, contractPath, forBuilder.Trim());
             // the whole application's waves and other builders' warnings are what the slice spares
             answer.Remove("waves");
             var mine = slice.Names;
@@ -148,7 +195,11 @@ internal sealed class BuildContractTools
             answer["warnings"] = new JsonArray([.. kept.Select(f => (JsonNode)f.ToJson())]);
             if (kept.Count < all) answer["warningsAboutOtherVis"] = all - kept.Count;
             answer["slice"] = slice.Json;
-            answer["note"] = "`slice` is your whole part of the contract - build from it and do not read the " +
+            answer["note"] = (slice.Json["tests"] is null ? "" :
+                                  "`slice.tests` holds the VIs you TEST, as the contract promises them; " +
+                                  "mode=callees with your name waits until they are real. " +
+                                  (slice.Json["testedUse"] is null ? "" : "`slice.testedUse` says what the VIs they call are for. ")) +
+                             "`slice` is your whole part of the contract - build from it and do not read the " +
                              "contract file. `callSkeletons` holds, for every VI yours call, a ready <Call> " +
                              "(`call`, no `outputs` - the server writes them) and its `outputTerminals`, " +
                              "read as `<uid>.<name>`. When " +
@@ -163,6 +214,12 @@ internal sealed class BuildContractTools
             : "Fix the errors in the contract before any agent builds against it.";
         return Json.Document(answer);
     }
+
+    private static string NoSuchBuilder(BuildContract.Document doc, string contractPath, string builder) =>
+        Json.Error("noSuchBuilder", $"No VI of this contract has the builder \"{builder}\", and it names no such " +
+            "test agent. An agent that only writes tests is named with the VIs it tests: \"testAgents\": " +
+            $"[{{\"builder\": \"{builder}\", \"tests\": [\"<VI as a call names it>\"]}}].",
+            new { contractPath, builders = doc.BuilderNames });
 
     /// <summary>
     /// The contract entry as the terminal list an export would give, so the one Call-skeleton
@@ -197,7 +254,8 @@ internal sealed class BuildContractTools
     [McpServerTool(Name = "lvai_generate_contract_stubs", Destructive = false, OpenWorld = false,
                    Title = "Write a stub VI for every called VI of a build contract")]
     [Description("""
-        Build: write a STUB for every VI of a build contract that another contract VI calls - the
+        Build: write a STUB for every VI of a build contract that another contract VI calls or a
+        `testAgents` entry tests - the
         contract's pane (names, types, conIdx, connection, pattern; a terminal's `ctl` typedef
         BOUND when the .ctl exists - create typedefs first, `typedefsNotBound` names the rest), `error in` wired to
         `error out`, no logic - so EVERY builder can start at once: a caller is composed against
@@ -241,6 +299,9 @@ internal sealed class BuildContractTools
             foreach (var call in caller.Calls)
                 if (BuildContract.Resolve(doc, byQualified, call) is { Count: 1 } hit)
                     called.Add(hit[0].Index);
+        // a VI a test agent tests is waited for as a callee is: its tests are generated against the stub
+        foreach (var agent in doc.TestAgents)
+            called.UnionWith(BuildContract.SubjectsOf(doc, agent.Builder).Select(v => v.Index));
 
         var named = Lines(vis).ToList();
         List<BuildContract.Vi> selected;
@@ -270,7 +331,7 @@ internal sealed class BuildContractTools
         {
             string? reason = BuildContract.StubRefusal(vi);
             if (reason is null && named.Count == 0 && !called.Contains(vi.Index))
-                reason = "no VI of the contract calls it, so no builder waits for it";
+                reason = "no VI of the contract calls it and no test agent tests it, so nobody waits for it";
             if (reason is null && File.Exists(vi.FullPath))
             {
                 // A STUB OF AN EARLIER RUN whose class never listed it (issue #214: the class file
@@ -388,7 +449,7 @@ internal sealed class BuildContractTools
                 if (listing is not null) entry["classMembership"] = listing.Fact();
                 if (joined is not null) entry["libraryMembership"] = joined;
                 // A TYPEDEF THE CONTRACT NAMES (`ctl`): bound by the composer in the file, or left a
-                // plain copy - a .ctl not on disk yet, a library's typedef, an array. A caller saved
+                // plain copy - a .ctl not on disk yet, a library's typedef. A caller saved
                 // against a plain copy holds no coercion dot the bound VI will draw; the dots' file
                 // route recognises that drift and asks LabVIEW (measured 2026-12-07, build-contract.md §9)
                 var bound = ControlLook.BoundByComposer(new JsonArray([.. result.Report.Select(r => (JsonNode)JsonValue.Create(r)!)]))
@@ -446,6 +507,7 @@ internal sealed class BuildContractTools
 
         List<BuildContract.Vi> selected;
         var named = Lines(vis).ToList();
+        var testVis = new List<(string Agent, string Name)>();
         if (named.Count == 0)
             selected = [.. doc.Vis];
         else
@@ -455,6 +517,12 @@ internal sealed class BuildContractTools
             foreach (var name in named)
             {
                 var hit = BuildContract.Resolve(doc, byQualified, name);
+                if (hit is null && doc.TestAgents.FirstOrDefault(t => t.Writes.Contains(BuildContract.TestViFile(name.Trim()),
+                                                                       StringComparer.OrdinalIgnoreCase)) is { } agent)
+                {
+                    testVis.Add((agent.Builder, name.Trim()));
+                    continue;
+                }
                 if (hit is not { Count: 1 })
                     return Json.Error("badArguments",
                         $"'{name}' in vis is {(hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(name))}.",
@@ -480,6 +548,13 @@ internal sealed class BuildContractTools
             }
             results.Add(entry);
         }
+        foreach (var (agent, name) in testVis)
+        {
+            var entry = TestViEntry(doc.Root, agent, name);
+            if (entry["status"]!.GetValue<string>() == "exists") notCompared++;
+            else notBuilt++;
+            results.Add(entry);
+        }
 
         var answer = new JsonObject
         {
@@ -497,6 +572,35 @@ internal sealed class BuildContractTools
             answer["note"] = "Fix the VI, or - if the contract was wrong - change the contract and tell every builder " +
                              "whose VIs call this one. Do not build the next wave against a differing VI.";
         return AixmlBackend.Named(Json.Document(answer), choice);
+    }
+
+    /// <summary>
+    /// A TEST VI a test agent's `writes` names: the contract promises no pane for it, so it exists or it
+    /// does not. A test agent told to verify its VIs was refused "not a VI of this contract" (ATM run 46).
+    /// A bare name is looked for under the root, because `writes` holds file names only.
+    /// </summary>
+    internal static JsonObject TestViEntry(string root, string agent, string name)
+    {
+        var relative = name.Replace('/', '\\');
+        if (!relative.EndsWith(".vi", StringComparison.OrdinalIgnoreCase)) relative += ".vi";
+        var path = Path.GetFullPath(Path.Combine(root, relative));
+        if (!File.Exists(path) && !relative.Contains('\\') && Directory.Exists(root))
+            path = Directory.EnumerateFiles(root, relative, new EnumerationOptions
+                { RecurseSubdirectories = true, IgnoreInaccessible = true }).FirstOrDefault() ?? path;
+        var exists = File.Exists(path);
+        var entry = new JsonObject
+        {
+            ["vi"] = name,
+            ["testAgent"] = agent,
+            ["status"] = exists ? "exists" : "notBuilt",
+        };
+        if (exists)
+        {
+            entry["path"] = path;
+            entry["note"] = "A test VI: the contract promises no pane for it, so only its file was checked. " +
+                            "lvai_exec_state says whether it runs.";
+        }
+        return entry;
     }
 
     /// <summary>One built VI against its contract entry: `status` and what goes with it.</summary>
@@ -558,28 +662,42 @@ internal sealed class BuildContractTools
         if (string.IsNullOrEmpty(builder))
             return Json.Error("badArguments", "mode=callees needs forBuilder: the builder whose VIs' callees are asked for.",
                 new { contractPath });
-        if (!doc.Vis.Any(v => string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase)))
-            return Json.Error("noSuchBuilder", $"No VI of this contract has the builder \"{builder}\".", new { contractPath });
+        if (!doc.BuilderNames.Contains(builder, StringComparer.OrdinalIgnoreCase))
+            return NoSuchBuilder(doc, contractPath, builder);
 
-        var callees = BuildContract.CalleesOf(doc, builder);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var until = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 0, LongestCalleeWaitSeconds));
         // a VI is read again only when its file changed: a poll costs a look at the files
         var seen = new Dictionary<int, (DateTime Written, JsonObject Entry)>();
         List<JsonObject> open;
+        List<BuildContract.Vi> callees;
         while (true)
         {
             open = [];
+            // asked again on every look: a class made meanwhile says which methods are overrides
+            var reachedAs = new Dictionary<int, string>();
+            callees = BuildContract.CalleesOf(doc, builder, ClassesOf(), reachedAs);
+            void Open(BuildContract.Vi vi, JsonObject entry)
+            {
+                if (reachedAs.TryGetValue(vi.Index, out var why)) entry["reachedAs"] = why;
+                open.Add(entry);
+            }
             foreach (var vi in callees)
             {
                 if (!File.Exists(vi.FullPath) || BuildContract.IsStubFile(vi.FullPath))
                 {
-                    open.Add(new JsonObject
+                    Open(vi, new JsonObject
                     {
                         ["vi"] = vi.Path,
                         ["builder"] = vi.Builder,
                         ["status"] = File.Exists(vi.FullPath) ? "stub" : "notBuilt",
                     });
+                    continue;
+                }
+                // real, and not usable: only the tool that wrote it knows (ATM run 43, ViVerdicts)
+                if (ViVerdicts.Against(vi.FullPath) is { } against)
+                {
+                    Open(vi, new JsonObject { ["vi"] = vi.Path, ["builder"] = vi.Builder, ["status"] = against });
                     continue;
                 }
                 var written = File.GetLastWriteTimeUtc(vi.FullPath);
@@ -588,7 +706,7 @@ internal sealed class BuildContractTools
                 if (last.Entry["status"]!.GetValue<string>() is "match" or "exists") continue;
                 var entry = last.Entry.DeepClone().AsObject();
                 entry["builder"] = vi.Builder;
-                open.Add(entry);
+                Open(vi, entry);
                 // read in the middle of its builder's write: look again next time
                 if (entry["status"]!.GetValue<string>() == "unreadable") seen.Remove(vi.Index);
             }
@@ -612,7 +730,9 @@ internal sealed class BuildContractTools
                 ? "Every VI yours reach is real and has the contract's pane: go on (graft, run). Its builder may still " +
                   "be testing it; one it writes again keeps its link."
                 : "Not yet: do not graft and do not run. Call again with the same arguments - each call waits by " +
-                  "itself, so no sleep. When `notReady` is the same after 5 calls, or says `differs`, report it.",
+                  "itself, so no sleep. When `notReady` is the same after 5 calls, or says `differs`, report it. " +
+                  "`broken`: its builder has written it and LabVIEW cannot run it; lvai_exec_state on it reads it " +
+                  "again when its cause is repaired in another VI.",
         });
     }
 

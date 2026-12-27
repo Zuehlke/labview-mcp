@@ -101,8 +101,10 @@ internal static class LabViewRestart
                                                      TimeSpan timeout, CancellationToken ct)
     {
         var started = machine.Now;
+        // the frame titled LabVIEW before any other LVFrame: LabVIEW 2020 has an `LV Debug Deployment` one
         var frame = machine.TopWindows(process.Id)
-            .FirstOrDefault(w => w.ClassName == FrameClass && w.Owner == 0);
+            .Where(w => w.ClassName == FrameClass && w.Owner == 0)
+            .OrderBy(w => w.Title == "LabVIEW" ? 0 : 1).FirstOrDefault();
         if (frame is null || !machine.RequestClose(frame.Handle))
             return new JsonObject
             {

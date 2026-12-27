@@ -59,6 +59,43 @@ public sealed class ViDescriptionFileRouteTests : IDisposable
         Assert.False(BulkTools.ContainsCompiledCode(vi));
     }
 
+    /// <summary>ATM run 45: a typedef's description had no tool, and the audit asked for one.</summary>
+    [Fact]
+    public async Task A_typedef_takes_a_description_and_stays_a_typedef()
+    {
+        if (PyLabview.Locate() is null || StatusTools.ScriptsDirectory() is null) return;
+        var ctl = Copy("Drink Type.ctl");
+        var version = SaveVersions.Of(ctl);
+        var answer = JsonNode.Parse(await new ViDescriptionTools().SetViDescriptionsAsync(Entries(ctl, "What is poured.")))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("What is poured.", ViFile.Description(ctl));
+        Assert.Equal(version, SaveVersions.Of(ctl));
+        var kind = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(ctl, Path.Combine(_dir, "x"), annotate: false, 60, default))!;
+        Assert.Contains("Type=\"LVCC\"", File.ReadAllText(kind["mainXml"]!.GetValue<string>()));
+
+        var refused = await new ViDescriptionTools().SetViDescriptionsAsync(Entries(ctl, "x"), route: "labview");
+        Assert.Contains("badArguments", refused);
+    }
+
+    /// <summary>ATM run 43: a test agent wrote its VIs under the folder, and the call answered ok false.</summary>
+    [Fact]
+    public async Task Another_agents_files_beside_the_VI_are_reported_and_are_no_failure()
+    {
+        if (PyLabview.Locate() is null || StatusTools.ScriptsDirectory() is null) return;
+        var vi = Copy("Get Cost.vi");
+        var writing = new ViDescriptionTools().SetViDescriptionsAsync(Entries(vi, "Reads the cost."));
+        for (var i = 0; !writing.IsCompleted; i++)
+        {
+            await File.WriteAllTextAsync(Path.Combine(_dir, "Test Other.vi"), new string('x', i % 50 + 1));
+            await Task.Delay(20);
+        }
+        var answer = JsonNode.Parse(await writing)!;
+
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("Test Other.vi", Path.GetFileName(Assert.Single(answer["otherFilesChanged"]!.AsArray())!.GetValue<string>()));
+        Assert.Equal("Reads the cost.", ViFile.Description(vi));
+    }
+
     /// <summary>
     /// A VI that never had a description carries NO STRG block. The cold ATM build of 2026-12-06
     /// set the grafted CLD template's description and got `writeFailed`, "NO STRG: the bundle has

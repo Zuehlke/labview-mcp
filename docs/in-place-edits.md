@@ -393,7 +393,8 @@ indicator and constant, all bound) and `Use Jobs.vi` (a queue-refnum typedef on 
   only when the diagram was measured, and a library member regenerated that way came back blank with
   no word about it. No NEW icon is drawn there. An icon that could not be read is `iconNotKept`.
 - **The bindings.** The reader writes `ctl="<.ctl>"` on every exported Control, Indicator and
-  uniquely labelled Constant that is a typedef instance in the file: a TDCC link's
+  labelled Constant that is a typedef instance in the file (constants SHARING a label too since 2026-12-25; until
+  then those were left out and an edit de-linked them in silence): a TDCC link's
   `LinkOffsetList` names the uids of the objects bound to it (0x78 = 120, the uid the export
   writes), its `LinkSavePathRef` the file, relative to the VI. Export, edit, generate: all three
   instances were TDCC-linked to `Config.ctl` again, and a second export wrote the same `ctl=`.
@@ -1067,6 +1068,10 @@ right; the script alone had not shown why:
 The examples the composer refuses are 147, not 136: a time limit had left 11 out unnoticed. With the reading back 134 are written, 13
 refused (8 `lockedCode`, 3 `netTwoSources`, 1 `panelLayout`, 1 `notWritable`), none by the reading back. Merged with `claude/codegen-integration`: all 23 edits patched and
 right, 137 of the 147 written.
+
+**Merged with main at 0429d1a8, 2026-12-27.** The reader names the typedef of an array's element on the array since 2026-12-25; the
+reading back did not and refused two right files as `notVerified`. It passes the heaps now: 134 of the 147 written again, the same
+13 refused. The 3 `netTwoSources` are the reader's: a For Loop whose `count` and `maxout` nets get one name.
 
 **By real agents, 2026-12-27.** 23 agents, one task each in the user's words, up to 13 at a time on one server and one LabVIEW,
 with `labview-vi-editor.md` as their instructions. All 23 edits went into the original, none was regenerated. Run against

@@ -87,6 +87,30 @@ class Writer(unittest.TestCase):
             self.assertNotEqual(read(heap), read(before))
             ET.parse(heap)    # still an XML document
 
+    def test_a_fitted_comment_gets_the_size_the_plan_counted_with(self):
+        """Left as wide as the composer made it, a comment reached 13 px over the class constant beside
+        it (Test Measure Dispatch.vi, 2026-12-25)."""
+        name = "atm-main"
+        plan = json.load(open(os.path.join(FIXTURES, name, "plan.json"), encoding="utf-8"))
+        rows = plan["objects"] if isinstance(plan, dict) else plan
+        note = next(o for o in rows if o["c"] == "Text" and o.get("n") and not o.get("sub"))
+        sizes = []
+        for fit in (False, True):
+            row = dict(note, n=note["n"][:2] + [123, 15], **({"fit": True} if fit else {}))
+            text = json.dumps(dict(plan, objects=[row if o is note else o for o in rows]) if isinstance(plan, dict)
+                              else [row if o is note else o for o in rows])
+            heap, path = os.path.join(TMP, "fit_BDHb.xml"), os.path.join(TMP, "fit.json")
+            shutil.copyfile(os.path.join(FIXTURES, name, "x_BDHb.xml"), heap)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            run = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "lvbd_layout_write.py"), heap, path],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            sizes.append({(b[3] - b[1], b[2] - b[0]) for b in (ints(e.findtext("bounds"))
+                          for e in ET.parse(heap).getroot().iter("SL__arrayElement") if e.get("class") == "label" and e.find("bounds") is not None)})
+        self.assertNotIn((123, 15), sizes[0])
+        self.assertIn((123, 15), sizes[1])
+
     def test_check_writes_nothing(self):
         answer, heap, before = write("verify-account-in-file", "--check")
         self.assertFalse(answer["written"])

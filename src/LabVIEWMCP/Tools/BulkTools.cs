@@ -53,8 +53,8 @@ internal sealed class BulkTools
         lvai_validate_aixml + lvai_convert_aixml_to_vi + lvai_connector_pane by hand; it stops at
         the first failing step (`failedAtStep`) and returns each step's answer under `steps`.
         A `.vim` target is refused (use lvai_make_malleable). A fault LabVIEW would accept silently
-        and that cannot be repaired (`danglingParent`, `uidParentContradictsNesting`,
-        `noRequiredInput`) stops it before anything is written.
+        and that cannot be repaired (`danglingParent`, `uidParentContradictsNesting`)
+        stops it before anything is written.
         REGENERATING AN EXISTING VI (export, edit, generate): its icon is kept when no `icon` is
         given (`keptFromPreviousVi`), and the reader's export names every bound typedef instance
         with ctl=, so the bindings - and the controls' descriptions - come back. Its connector pane
@@ -125,8 +125,9 @@ internal sealed class BulkTools
         if (problem is not null)
             return Json.Error("badArguments", problem, new { projectPath, searchDirs, nothingWritten = true });
         using var search = ComposerSearch.Use(folders, projectPath);
-        if (await new StaleInMemoryGuard().RefusalAsync([viPath], timeoutSeconds, ct) is { } stale)
-            return stale;
+        var (stale, watch) = await new StaleInMemoryGuard().CheckAsync([viPath], timeoutSeconds, ct);
+        if (stale is not null) return stale;
+        StaleInMemoryGuard.Composing.Value = watch;
         AixmlComposer.Strict.Value = strict;
         var answer = await GenerateViAsync(aiXmlFilePath, viPath, openVI, measurePane, panePattern,
                                            timeoutSeconds, ct, measureDiagram, cleanUpDiagram,
@@ -145,6 +146,8 @@ internal sealed class BulkTools
         bool measureDiagram = true, bool? cleanUpDiagram = null,
         bool? cleanUpPanel = null, string? icon = null, string? controlStyle = null)
     {
+        // until the verdict is in, a caller waiting for this VI goes on waiting (ViVerdicts)
+        using var generating = ViVerdicts.Generating([viPath]);
         var choice = AixmlBackend.Current;
         // WHAT THE AUTHOR LEFT OUT - uid_parent, self-named outputs - is written back into a copy
         // FIRST, so every step below reads the full document (AixmlShorthand). A file that leaves
@@ -217,10 +220,12 @@ internal sealed class BulkTools
             if (composerIcon is { } written && Parsed(answer) is JsonObject done && IconWanted(done)
                 && DefaultIcon.ComposedStep(ComposerReport(done), viPath, written.Lines,
                                             kept: written.Lines is null) is { } composedStep)
-                return DefaultIcon.AppendTo(answer, composedStep);
-            return await WithIconAsync(answer, viPath, icon,
-                                       (measureDiagram || keptIcon is not null) && !openVI && KeptForOlderLabView(viPath) is null,
-                                       timeoutSeconds, ct, keptIcon);
+                answer = DefaultIcon.AppendTo(answer, composedStep);
+            else
+                answer = await WithIconAsync(answer, viPath, icon,
+                                             (measureDiagram || keptIcon is not null) && !openVI && KeptForOlderLabView(viPath) is null,
+                                             timeoutSeconds, ct, keptIcon);
+            return await WithFinalStateAsync(answer, viPath, timeoutSeconds, ct);
         }
         finally
         {
@@ -246,6 +251,63 @@ internal sealed class BulkTools
                 is { } drawn ? (drawn.Png, drawn.Lines, folder) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>The convert step's note of the file it left, for <see cref="WithFinalStateAsync"/>; never answered.</summary>
+    private const string ComposedHash = "composedSha256";
+
+    private static string? FileHash(string path)
+    {
+        try { return File.Exists(path) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// THE STATE OF THE FILE THAT IS DELIVERED. The convert step reads LabVIEW's verdict on the VI as
+    /// COMPOSED, and pane repair, panel, diagram, strip and icon may write the file after it: a VI with
+    /// a map typedef was answered `ok` and `executable: true` while the layout's rebuild had left a file
+    /// LabVIEW refused with load error 1 (issue #293, 2026-12-24). So where a later step changed the
+    /// file and the first read said it runs, it is read again, and that verdict replaces the first.
+    /// Nothing is read again for an unchanged file, a VI already known broken, or a batch's deferred
+    /// entry (<see cref="CompleteDeferredAsync"/> reads it last anyway).
+    /// </summary>
+    internal static async Task<string> WithFinalStateAsync(string answer, string viPath, int timeoutSeconds,
+                                                           CancellationToken ct)
+    {
+        if (Parsed(answer) is not JsonObject o
+            || (o["steps"] as JsonArray)?.OfType<JsonObject>().LastOrDefault(s => StepName(s) == "convert") is not { } step
+            || step[ComposedHash]?.GetValue<string>() is not { } composedAs)
+            return answer;
+        step.Remove(ComposedHash);
+        if (step["answer"] is not JsonObject convert || !IsTrue(convert["executable"]) || FileHash(viPath) == composedAs)
+            return o.ToJsonString(Indented);
+
+        var watch = Stopwatch.StartNew();
+        var read = await AixmlTools.ReadExecutabilityAsync(viPath, timeoutSeconds, ct);
+        var facts = read.Facts(asked: true).ToList();
+        foreach (var (key, value) in facts) convert[key] = value?.DeepClone();
+        // the convert step said `executable` when it ran: without this it reads as if it had known better
+        convert["stateFrom"] = "finalState";
+        var final = new JsonObject { ["step"] = "finalState", ["ok"] = !read.Broken && !read.Unopenable };
+        foreach (var (key, value) in facts.Where(f => f.Item1 != "ok" && f.Item2 is not null)) final[key] = value?.DeepClone();
+        final["elapsedMs"] = watch.ElapsedMilliseconds;
+        (o["steps"] as JsonArray)!.Add(final);
+        var note = o["note"]?.GetValue<string>() ?? "";
+        if (read.Broken || read.Unopenable)
+        {
+            o["ok"] = false;
+            o["failedAtStep"] = "finalState";
+            o["note"] = CalleeNote(convert) is { } callee ? callee + " " + note
+                        : "THE VI WAS EXECUTABLE AS COMPOSED and is not any more: a later step that wrote the file " +
+                        "(pane, panel, diagram or icon - read `steps`) broke it. " +
+                        (read.Unopenable ? UnopenableNote(read.OpenError) : BrokenNote(convert)) +
+                        " cleanUpDiagram: false and cleanUpPanel: false leave the VI as composed. " + note;
+        }
+        else if (read.ExecNote is { } unmeasured)
+            o["note"] = note + " Its state was NOT read again after the last step wrote the file - " + unmeasured;
+        if (o["totalElapsedMs"] is JsonValue before && before.TryGetValue<long>(out var ms))
+            o["totalElapsedMs"] = ms + watch.ElapsedMilliseconds;
+        return o.ToJsonString(Indented);
     }
 
     /// <summary>The composer's report lines out of a generate answer's convert step.</summary>
@@ -634,6 +696,12 @@ internal sealed class BulkTools
         else if (step is not null && !IsTrue(step["ok"]))
             (reason, note) = ("layoutFailed", (step["note"]?.GetValue<string>() ?? "") +
                               " Lay it out with lvai_layout_diagram.");
+        // the call ended before its layout step - a VI written and not executable, above all. "skipped" sent
+        // the reader to a savingStepsSkipped that was not there (2026-12-25)
+        else if (step is null && o["failedAtStep"] is JsonValue at && at.TryGetValue<string>(out var ended)
+                 && (o["steps"] as JsonArray)?.OfType<JsonObject>().Any(s => StepName(s) == "savingStepsSkipped") != true)
+            (reason, note) = ("endedEarlier", $"The call ended at step '{ended}', before the layout. Fix that and generate " +
+                              "again; the VI is laid out then.");
         else if (step is null && openVI)
             (reason, note) = ("openVI", "openVI skips the layout. Lay it out with lvai_layout_diagram.");
         else if (step is null && !layoutAsked)
@@ -643,6 +711,15 @@ internal sealed class BulkTools
             (reason, note) = ("skipped", "The layout step did not run (read savingStepsSkipped). Lay the VI " +
                               "out with lvai_layout_diagram.");
         o["laidOut"] = reason is null;
+        // a bare Call target several VIs of one palette tree carry: which one it links is an accident
+        // of the folder order, and nothing on the diagram shows it (issue #290)
+        var ties = (o["steps"] as JsonArray)?.OfType<JsonObject>()
+            .Where(s => s["step"]?.GetValue<string>() == "convert")
+            .SelectMany(s => ((s["answer"] as JsonObject)?["composerReport"] ?? s["composerReport"]) as JsonArray ?? [])
+            .Select(r => r?.GetValue<string>() ?? "")
+            .Where(r => r.StartsWith(AmbiguousCallPrefix, StringComparison.Ordinal))
+            .Select(r => (JsonNode)r[AmbiguousCallPrefix.Length..]).ToArray();
+        if (ties is { Length: > 0 }) o["ambiguousCalls"] = new JsonArray(ties);
         if (reason is not null)
             o["notLaidOut"] = new JsonObject { ["reason"] = reason, ["note"] = note?.Trim() };
         // a structure kind the engine moves WHOLE: `laidOut: true` was all the short answer said of
@@ -656,6 +733,8 @@ internal sealed class BulkTools
             };
         return o.ToJsonString(Indented);
     }
+
+    private const string AmbiguousCallPrefix = "WARNING: ambiguous call: ";
 
     /// <summary>A <c>&lt;?lvmcp window?&gt;</c> trailer naming the panel window's place or size
     /// (left, top, width, height) - what LabVIEW's Clean Up Panel would move.</summary>
@@ -743,8 +822,6 @@ internal sealed class BulkTools
                         "fault rather than fix it. Name the structure's real uid. " +
                         "`uidParentContradictsNesting` is its converse: an element written INSIDE " +
                         "a structure whose uid_parent names something else lands inside it anyway. " +
-                        "`noRequiredInput` is the rule for a VI generated completely new: one input " +
-                        "must be required - `error in`, or without one its most important input. " +
                         "lvai_convert_aixml_to_vi still generates it if you want LabVIEW's own " +
                         "behaviour.");
                 }
@@ -784,13 +861,23 @@ internal sealed class BulkTools
                                                             checkExecutable: true, ct: ct);
             }
             finally { AixmlComposer.DefaultPane.Value = paneBefore; }
-            steps.Add(Step("convert", convert));
+            var convertStep = Step("convert", convert);
+            if (FileHash(viPath) is { } composedAs) convertStep[ComposedHash] = composedAs;
+            steps.Add(convertStep);
             // A WRITTEN but BROKEN VI answers ok:false too, which Failed() reads as a failure, so
             // this is decided first: until 2026-10-14 such a VI was reported as "the composer
             // failed and wrote nothing: No Error" beside a file on disk and its Error List lines.
             if (ErrorCode(convert) is 0 && Parsed(convert)?["executable"]?.GetValue<bool>() == false)
                 return Outcome(false, "convert", steps, total, viPath, null,
                                BrokenNote(Parsed(convert) as JsonObject));
+            // composed, and another call had loaded the VI by then (StaleInMemoryGuard): nothing written
+            if (Field(convert, "errorKind") == "staleInMemory" && Parsed(convert) is JsonObject refused
+                && Parsed(Outcome(false, "convert", steps, total, viPath, null, Field(convert, "error") ?? "")) is JsonObject held)
+            {
+                held["errorKind"] = "staleInMemory";
+                held["detail"] = refused["detail"]?.DeepClone();
+                return held.ToJsonString(Indented);
+            }
             if (Failed(convert))
                 return Outcome(false, "convert", steps, total, viPath, null,
                     (Field(convert, "errorKind") == "composerRefused"
@@ -837,8 +924,7 @@ internal sealed class BulkTools
             {
                 look = look with
                 {
-                    Replacements = [.. look.Replacements.Where(r => r.ArrayElement
-                        || !boundByComposer.Any(b => b.IsConstant == r.IsConstant && b.Label == r.Label))],
+                    Replacements = ControlLook.LeftAfterBinding(look.Replacements, boundByComposer),
                 };
                 steps.Add(new JsonObject
                 {
@@ -858,12 +944,24 @@ internal sealed class BulkTools
             var builtByComposer = ControlLook.CustomByComposer(Parsed(convert)?["composerReport"] as JsonArray);
             var leftToReplace = ControlLook.CustomByComposer(Parsed(convert)?["composerReport"] as JsonArray,
                                                              ControlLook.CustomNotComposedPrefix);
+            var classicParts = ControlLook.CustomByComposer(Parsed(convert)?["composerReport"] as JsonArray,
+                                                            ControlLook.CustomClassicPartPrefix);
             if (look is not null && (builtByComposer.Count > 0 || leftToReplace.Count > 0))
             {
                 look = look with
                 {
-                    Replacements = [.. look.Replacements.Where(r => r.IsConstant || r.ArrayElement
+                    Replacements = [.. look.Replacements.Where(r => r.IsConstant
                         || !builtByComposer.Any(b => b.Label == r.Label))],
+                    // an array or cluster the palette's shell cannot hold, and a field the palette has
+                    // no control for: no Replace follows, so they are named beside the other skips
+                    Skipped = [.. look.Skipped,
+                        .. leftToReplace.Where(l => !look.Replacements.Any(r => r.Label == l.Label))
+                            .Select(l => new JsonObject { ["control"] = l.Label, ["reason"] = l.Detail }),
+                        .. classicParts.Select(c => new JsonObject
+                        {
+                            ["control"] = c.Label, ["part"] = c.Detail,
+                            ["reason"] = "the palette has no control for this type - it keeps LabVIEW's own look",
+                        })],
                 };
                 steps.Add(new JsonObject
                 {
@@ -1108,18 +1206,37 @@ internal sealed class BulkTools
         });
 
     /// <summary>The answer's note for a VI the composer wrote and LabVIEW reports broken.</summary>
-    private static string BrokenNote(JsonObject? convert) =>
+    internal static string BrokenNote(JsonObject? convert) => CalleeNote(convert) ??
         "THE VI WAS WRITTEN by the pylabview composer and LabVIEW reports it NOT " +
         "executable" + (convert?["errors"] is JsonArray { Count: > 0 } lines
             ? $" - its Error List says: {lines[0]?["error"]}" +
               (lines.Count > 1 ? $" (and {lines.Count - 1} more)" : "")
             : "") +
         ". The composer does not type-check wiring: " +
-        (convert?["errors"] is JsonArray
+        (convert?["errors"] is JsonArray { Count: 0 }
+            ? "The Error List was EMPTY, which names no fault: ask lvai_exec_state in a moment, before you change anything."
+            : convert?["errors"] is JsonArray
             ? "`errors` in the convert step holds the Error List's lines with their " +
               "explanation - fix those."
             : "the Error List's lines were NOT read (`errorsNotReadBecause` in the " +
               "convert step) - ask lvai_exec_state for them.");
+
+    /// <summary>
+    /// The note for a VI that is broken only through what it calls, or null. It said "the composer does not
+    /// type-check wiring - fix those" (or blamed a later step), and agents searched a sound diagram (ATM run 47).
+    /// </summary>
+    internal static string? CalleeNote(JsonObject? convert)
+    {
+        static string? Names(JsonNode? node) => node is JsonArray { Count: > 0 } a
+            ? string.Join(", ", a.Select(n => Path.GetFileName(n!.GetValue<string>()))) : null;
+        const string Again = " Change nothing in this VI. When lvai_exec_state says that callee runs, make this same call " +
+                             "again: the steps after the state read, the layout among them, may still be open.";
+        if (Names(convert?["calleesBeingWritten"]) is { } atWork)
+            return $"THE VI WAS WRITTEN and reads as broken while ANOTHER CALL IS WRITING {atWork}, which it calls." + Again;
+        return Names(convert?["onlyCalleesBroken"]) is { } broken
+            ? $"THE VI WAS WRITTEN and its own diagram has no error: LabVIEW blames only {broken}, which it calls and which is broken." + Again
+            : null;
+    }
 
     /// <summary>The answer's note for a VI the composer wrote and LabVIEW could not open.</summary>
     private static string UnopenableNote(string? openError) =>
@@ -1476,8 +1593,9 @@ internal sealed class BulkTools
         before its caller. Class members run together, and LabVIEW checks them once the last is
         written; one asking for a ctl= Replace runs alone. `results` keeps the given order. pairsJson is a JSON ARRAY, one object per VI:
           [{"aixml":"C:\\t\\a.xml","vi":"C:\\t\\a.vi","panePattern":4815},
-           {"aixml":"C:\\t\\b.xml","vi":"C:\\t\\b.vi"}]
-        `panePattern` is optional and per VI. With openVI the entries run one by one.
+           {"aixml":"C:\\t\\b.xml","vi":"C:\\t\\b.vi","icon":"READ|CFG|FILE"}]
+        `panePattern` and `icon` (as lvai_generate_vi's: up to three lines, or "none") are optional
+        and per VI; any other key is refused. With openVI the entries run one by one.
         It does NOT stop at the first failure: each entry has its own answer, and `ok` is true only
         when every entry's own answer is ok - a VI written with a pane that failed its check
         counts under `generated` and `paneFailed`, not as ok. The AIXML is deleted on success and
@@ -1485,7 +1603,7 @@ internal sealed class BulkTools
         pane, warnings) with notes shared by all said once under `common`; a failed one keeps all.
         """)]
     public async Task<string> GenerateVisToolAsync(
-        [Description("JSON array of {aixml, vi, panePattern?} objects, a callee before its caller")]
+        [Description("JSON array of {aixml, vi, panePattern?, icon?} objects, a callee before its caller")]
         string pairsJson,
         [Description("Open each created VI in the LabVIEW editor")] bool openVI = false,
         [Description("Measure each connector pane afterwards and gate `ok` on it")]
@@ -1515,9 +1633,13 @@ internal sealed class BulkTools
         catch (ArgumentException) { }   // the batch itself answers badArguments
         // ONE READING FOR THE BATCH: what is in memory BEFORE anything is written is what can
         // be stale; an entry generated earlier in the batch is LabVIEW's new copy, not an old one
-        if (requests is not null &&
-            await new StaleInMemoryGuard().RefusalAsync(requests.Select(r => r.Vi), timeoutSeconds, ct) is { } stale)
-            return stale;
+        // - and the composer asks once more where it puts each file in place (Composing)
+        if (requests is not null)
+        {
+            var (stale, watch) = await new StaleInMemoryGuard().CheckAsync(requests.Select(r => r.Vi), timeoutSeconds, ct);
+            if (stale is not null) return stale;
+            StaleInMemoryGuard.Composing.Value = watch;
+        }
         var answer = await GenerateVisAsync(pairsJson, openVI, measurePane, keepAixml, timeoutSeconds,
                                             ct, controlStyle);
         return verbose ? answer : CompactGenerateVisAnswer(answer);
@@ -1545,9 +1667,11 @@ internal sealed class BulkTools
             try { requests = GenerationRequest.ParseAll(pairsJson); }
             catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message); }
 
+            // to the END of the batch: the verdict on a class member is read last of all
+            using var generating = ViVerdicts.Generating(requests.Select(r => r.Vi));
             var total = Stopwatch.StartNew();
             var answers = new JsonNode?[requests.Count];
-            int generated = 0, failed = 0, paneFailed = 0, removed = 0;
+            int generated = 0, failed = 0, paneFailed = 0, broken = 0, removed = 0;
 
             // ENTRIES RUN IN THE ORDER GIVEN. On NI's former service a pane repair closed the project
             // and unloaded the callees of every later entry, so pattern entries ran last; the pattern
@@ -1593,7 +1717,7 @@ internal sealed class BulkTools
                     GenerationSchedule.LabviewDeferred.Value = deferred?[index] == true;
                     parsedAnswers[index] = Parse(await GenerateViAsync(
                         request.Aixml, request.Vi, openVI, measurePane, request.PanePattern,
-                        timeoutSeconds, ct: ct, controlStyle: controlStyle));
+                        timeoutSeconds, ct: ct, icon: request.Icon, controlStyle: controlStyle));
                 }
                 finally { Interlocked.Increment(ref finished); }
             }
@@ -1626,6 +1750,8 @@ internal sealed class BulkTools
                 // those words. It counts as generated here and keeps its own answer.
                 var wrote = CountsAsGenerated(parsed as JsonObject);
                 if (wrote) generated++; else failed++;
+                var written = WroteTheFile(parsed as JsonObject);
+                if (written && !wrote) broken++;
                 // WRITTEN IS NOT OK (2026-12-15): such an entry read `ok: true` over its own answer's
                 // `ok: false`, and so did the batch - measurePane says it gates `ok`, and it did not
                 var entryOk = EntryOk(parsed as JsonObject);
@@ -1645,7 +1771,8 @@ internal sealed class BulkTools
                     ["vi"] = request.Vi,
                     ["aixml"] = entryOk && !keepAixml ? null : request.Aixml,
                     ["ok"] = entryOk,
-                    ["written"] = wrote,
+                    // the file, not the verdict: a VI composed and NOT EXECUTABLE is on disk too
+                    ["written"] = written,
                     ["answer"] = parsed,
                 };
             }
@@ -1668,7 +1795,9 @@ internal sealed class BulkTools
                     ? $"{generated} VI(s) generated{(schedule is null ? " in order" : "")}. " + (keepAixml
                         ? "The AIXML sources were kept."
                         : $"{removed} AIXML source(s) deleted - the .vi is the artefact.")
-                    : $"{failed} of {requests.Count} did NOT generate; their AIXML was kept and is " +
+                    : (broken == 0 ? $"{failed} of {requests.Count} did NOT generate; their AIXML was kept and is "
+                       : $"{failed} of {requests.Count} FAILED - {broken} of them were WRITTEN but are not executable " +
+                         "(`written: true`); their AIXML was kept and is ") +
                       "named in `results`. Each entry carries the same answer lvai_generate_vi " +
                       "would have given, so read that rather than this summary.",
             });
@@ -1694,6 +1823,18 @@ internal sealed class BulkTools
             && answer["viExistsNow"]?.GetValue<bool>() is true);
 
     /// <summary>
+    /// Whether THIS run put the file on disk, whatever became of it. A VI the composer wrote and LabVIEW reads
+    /// as not executable answered `written: false` beside its own "THE VI WAS WRITTEN" (2026-12-25). Read from
+    /// the convert step - no error code and no refusal - never from `viExistsNow`, which an earlier run's file sets.
+    /// </summary>
+    internal static bool WroteTheFile(JsonObject? answer) =>
+        CountsAsGenerated(answer)
+        || (IsTrue(answer?["viExistsNow"])
+            && (answer!["steps"] as JsonArray)?.OfType<JsonObject>().LastOrDefault(s => StepName(s) == "convert") is { } convert
+            && convert["errorCode"] is JsonValue code && code.TryGetValue<int>(out var number) && number == 0
+            && (convert["answer"] as JsonObject)?["errorKind"] is null);
+
+    /// <summary>
     /// An entry's `ok`: written AND its own answer ok. A VI written with a pane that failed its
     /// check counts as generated (<see cref="CountsAsGenerated"/>) but is not ok - until
     /// 2026-12-15 it was, and the batch read `ok: true` over an entry whose answer said false.
@@ -1702,8 +1843,10 @@ internal sealed class BulkTools
         CountsAsGenerated(answer) && answer?["ok"]?.GetValue<bool>() is true;
 
     /// <summary>One entry of <see cref="GenerateVisAsync"/>'s <c>pairsJson</c>.</summary>
-    internal sealed record GenerationRequest(string Aixml, string Vi, int? PanePattern)
+    internal sealed record GenerationRequest(string Aixml, string Vi, int? PanePattern, string? Icon = null)
     {
+        private static readonly string[] Keys = ["aixml", "vi", "panePattern", "icon"];
+
         public static List<GenerationRequest> ParseAll(string? json)
         {
             if (string.IsNullOrWhiteSpace(json))
@@ -1727,16 +1870,30 @@ internal sealed class BulkTools
             if (entry is not JsonObject o)
                 throw new ArgumentException($"pairsJson[{index}] is not an object.");
 
-            var aixml = o["aixml"]?.GetValue<string>();
-            var vi = o["vi"]?.GetValue<string>();
+            // REFUSED, NOT DROPPED (2026-12-24): an agent gave every entry an "icon", the batch
+            // answered ok, and the VIs came out with derived icons
+            if (o.Select(p => p.Key).Where(k => !Keys.Contains(k)).ToList() is { Count: > 0 } unknown)
+                throw new ArgumentException(
+                    $"pairsJson[{index}] has unknown key(s) {string.Join(", ", unknown)}; an entry takes " +
+                    $"{string.Join(", ", Keys)}. Everything else is a parameter of the whole call.");
+
+            var aixml = Text(o, "aixml", index);
+            var vi = Text(o, "vi", index);
             if (string.IsNullOrWhiteSpace(aixml) || string.IsNullOrWhiteSpace(vi))
                 throw new ArgumentException(
                     $"pairsJson[{index}] needs both \"aixml\" and \"vi\" as absolute paths.");
 
-            int? pattern = o["panePattern"] is { } p && int.TryParse(p.ToString(), out var value)
-                ? value : null;
-            return new GenerationRequest(Path.GetFullPath(aixml), Path.GetFullPath(vi), pattern);
+            int? pattern = null;
+            if (o["panePattern"] is { } p)
+                pattern = int.TryParse(p.ToString(), out var value) ? value : throw new ArgumentException(
+                    $"pairsJson[{index}].panePattern must be a whole number such as 4815, not {p.ToJsonString()}.");
+            return new GenerationRequest(Path.GetFullPath(aixml), Path.GetFullPath(vi), pattern, Text(o, "icon", index));
         }
+
+        private static string? Text(JsonObject o, string key, int index) =>
+            o[key] is not { } node ? null
+            : node is JsonValue v && v.TryGetValue<string>(out var text) ? text
+            : throw new ArgumentException($"pairsJson[{index}].{key} must be a string, not {node.ToJsonString()}.");
     }
 
     private static JsonNode? Parse(string answer)
@@ -2229,8 +2386,7 @@ internal sealed class BulkTools
     {
         var full = Path.GetFullPath(viPath);
         var name = Path.GetFileName(full);
-        var nameBytes = System.Text.Encoding.Latin1.GetBytes(name);
-        if (nameBytes.Length > 255) return ([], 0, false);
+        if (FlatPath.NameBytes(name) is not { Length: <= 255 } nameBytes) return ([], 0, false);
         byte[] needle = [(byte)nameBytes.Length, .. nameBytes];
 
         var callers = new List<string>();

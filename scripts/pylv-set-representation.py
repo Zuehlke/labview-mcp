@@ -129,6 +129,10 @@ class Edit:
         self.fp_tree, self.bd_tree = ET.parse(self.fp_path), ET.parse(self.bd_path)
         self.fp, self.bd = self.fp_tree.getroot(), self.bd_tree.getroot()
         self.trees = {i: self.bundle.tree(f, snapshot=True) for i, f in self.bundle.toplevel.items()}
+        # a property or invoke node names its class by the index in that list, as hex text: the type
+        # is held here and its index written back once the list stands (write_types)
+        self.class_ids = [(e, self.trees[int(e.text, 16)]) for r in (self.fp, self.bd) for e in r.iter("oMId")
+                          if int(e.text or "0", 16) in self.trees]
         self.by_uid = {}
         self.parent = {}
         for root in (self.fp, self.bd):
@@ -442,6 +446,9 @@ class Edit:
         if sorted(self.trees) != list(range(1, len(self.trees) + 1)):
             raise Refusal("typeTable", "the consolidated type list is not contiguous")
         vctp.append(sec)
+        at = {id(t): i for i, t in self.trees.items()}
+        for e, tree in self.class_ids:
+            e.text = "%04X" % at[id(tree)]
         pw = self.bundle.main.find("BDPW/Section/Password")
         if pw is not None and pw.get("SaltFlatTypeID") is not None:
             old = int(pw.get("SaltFlatTypeID"))

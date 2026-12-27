@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="clean-key-and-round.vi"
+    description="Skeleton. Cleans a typed key (white space off both ends, Empty? when nothing is left) and adds Change to Amount, rounded to two decimals in a Formula Node. Copy the shapes, not the file.">
+  <Control _name="Amount" conIdx="0" connection="required" description="The amount to start from." type="double" uid="4200" value="0"/>
+  <Control _name="Change" conIdx="5" connection="required" description="What to add, a negative value to subtract." type="double" uid="4202" value="0"/>
+  <Control _name="Key" conIdx="7" connection="required" description="The key as typed." type="string" uid="4203" value=""/>
+  <Control _name="error in" conIdx="11" connection="required" description="Error from earlier code." type="cluster{bool.status,int32.code,string.source}" uid="4201" value="[false,0,]"/>
+  <FreeLabel comment="Trim the key, round the sum to 0.01" uid="4290"/>
+
+  <Call target="Trim Whitespace.vi" adapt="true" instance="Trim Whitespace (string).vi" inputs="string:4203.value" uid="4220"/>
+  <Node _name="Empty String/Path?" inputs="string/path:4220.trimmed string" uid="4221"/>
+
+  <Node _name="Formula Node" inputs="a:4200.value,b:4202.value" uid="4230"
+        text="float64 r;\0Aint32 up;\0Ar = int((a + b) * 100) / 100;\0Aup = (r &gt; a) ? 1 : 0;"/>
+
+  <Indicator _name="Trimmed" conIdx="4" connection="recommended" description="The key without white space around it." inputs="value:4220.trimmed string" type="string" uid="4250" value=""/>
+  <Indicator _name="Empty?" conIdx="6" connection="recommended" description="TRUE when nothing is left of the key." inputs="value:4221.empty?" type="bool" uid="4251" value="false"/>
+  <Indicator _name="Sum" conIdx="8" connection="recommended" description="Amount plus Change, rounded to 0.01." inputs="value:4230.r" type="double" uid="4252" value="0"/>
+  <Indicator _name="Went Up" conIdx="10" connection="recommended" description="1 when Sum is above Amount, else 0." inputs="value:4230.up" type="int32" uid="4253" value="0"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="error in, or the first error of this VI." inputs="value:4201.value" type="cluster{bool.status,int32.code,string.source}" uid="4299" value="[false,0,]"/>
+</VI>

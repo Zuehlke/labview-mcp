@@ -21,10 +21,11 @@ most were `Merge Errors` (122 calls, 60 agents), `Select` (114), `Unbundle By Na
 |---|---|---|
 | walk an array of clusters, total and count | `cluster-array-loop.xml` | For Loop with an indexing tunnel, two shift registers, `Unbundle By Name`, `Bundle By Name`, `Select`, `Greater Or Equal?`, `Add`, `Increment`, `Array Size` |
 | read a text or CSV file into clusters | `text-table-read.xml` | `Read from Text File` with no dialog, `Spreadsheet String To Array` (2D string), `Index Array` with two outputs, `Fract/Exp String To Number`, an indexing OUTPUT tunnel |
-| write clusters to a text or CSV file | `text-table-write.xml` | `Format Into String` (one input), `Concatenate Strings` (many inputs, and an array into one), `Write to Text File` with no dialog |
+| write clusters to a text or CSV file | `text-table-write.xml` | `Format Into String` (one input), `Concatenate Strings` (many inputs, and an array into one), `Write to Text File` with no dialog; lines end with CR LF (`&#13;&#10;`), as Windows text files do |
 | find one record by its key | `find-by-key.xml` | `Search 1D Array`, `Greater Or Equal To 0?`, `Index Array`, a not-found answer |
 | disable or enable a group of controls | `control-group-disable.xml` | `array{ref{LV.Control}}`, a `Property Node` writing `Disabled`, the error chain on a shift register |
 | change one record in an array by its key | `record-update.xml` | `find-by-key` plus `Bundle By Name` on the found element and `Replace Array Subset`; an unknown key leaves the array as it was |
+| clean a typed key, round a number, any formula of several steps | `clean-key-and-round.xml` | `Trim Whitespace.vi` (polymorphic: `adapt`, `instance`), `Empty String/Path?`, a `Formula Node` with declared outputs, rounding to two decimals and a comparison |
 | a file beside the VI | `path-beside-vi.xml` | `Current VI's Path`, `Strip Path`, `Build Path` |
 | append a line to a log file | `log-append.xml` | a file REFNUM: `Open/Create/Replace File` with the `operation` enum (`open or create` = 3), `Get File Size`, `Set File Position`, `Write to Text File` on a refnum, `Close File` |
 | work only when no error came in, raise your own | `error-case.xml` | Case Structure on the error cluster (`No Error` / `Error` frames), `Error Cluster From Error Code.vi` with its literal terminal names, ONE error tunnel out |
@@ -35,7 +36,19 @@ most were `Merge Errors` (122 calls, 60 agents), `Select` (114), `Unbundle By Na
 | name a graph's plots, its axis, any plot/scale/cursor property | `graph-plot-names.xml` | `VI Server Reference` on a graph, `write+Value` FIRST, `write+Active Plot,write+Plot.Plot Name` in a For Loop, `read+Plot.Plot Name`, `Y Scale.Name Label.Text` |
 | a CLASS METHOD that is one step of a state machine kept in the private data (a command, a mode, several fields changed) | `class-method-state-step.xml` (+ `class-method-set-fields.xml`, the sibling it calls) | class terminals `ref{UDClassInst}` `connection="dynamic"` on 4815 (class in 11, `error in` 8, class out 3, `error out` 0), `Unbundle By Name` on the class wire, a STRING Case with TWO values in one frame (`selector="&quot;Start&quot;, &quot;Restart&quot;"`), a Case on the mode nested in a frame, `Bundle By Name` of several fields in every frame that changes state, a sibling method `Call`ed by its qualified name, the error chain through every frame, a `Default` frame that changes nothing |
 | a BARE Event Structure: wait once for one event or a timeout, no loop | `event-timeout.xml` | ` "OK"\3A Value Change ` and ` Timeout ` frames, `timeoutin` wired from a control, the error cluster through a tunnel - **pylabview only** |
+| ONE event frame for SEVERAL controls (a group of buttons) | `two-controls-one-frame.xml` | the selector ` "A"\3A Value Change; "B"\3A Value Change `, both terminals in the frame, `Select` telling which latch is TRUE, a running total on a shift register - **pylabview only** |
+| a refnum on a subVI's PANE: user event, event registration, queue; the cleanup after two loops | `user-event-cleanup.xml` | `ref{UserEvent}{bool.Finished}`, `ref{EventReg}{ref{UserEvent}{bool.Finished}.user event}`, `ref{Queue}{cluster{...}.Message}`, `Unregister For Events`, `Destroy User Event`, `Release Queue`, `Merge Errors` |
+| a unit test VI (Caraya) written by hand: a table of cases, an expected error | `caraya-test.xml` (its subject is `error-case.xml`) | `Define Test.vi`, `Assert Equal Value_Variant.vi` with every terminal, the subject as a static `Call`, a cluster array as the table, the label built per row, `Unbundle By Name` of `code`, `Merge Errors` |
 | end an event loop when the user closes the panel | `panel-close-event.xml` | ` Panel Close? ` frame (no source), `Event Filter Node` `Discard?`, a latched Stop, `Or` on the error cluster - **pylabview only** |
+
+## The Formula Node: what LabVIEW accepts
+
+`text=` is C-like, a line break is `\0A`, a comma inside it `\2C`. DECLARE every output (`float64 r;`, `int32 n;`): an
+undeclared one is a double. Compiled in LabVIEW 2026 (2026-12-25), and every other name is `Undefined variable`:
+`abs acos acosh asin asinh atan atan2 atanh ceil cos cosh cot csc exp expm1 floor getexp getman int intrz ln lnp1 log
+log2 max min mod pow rand rem sec sign sin sinc sinh sqrt tan tanh`. Rounding is **`int(x)`** - to the nearest,
+a half to the EVEN number (2.5 gives 2, 3.5 gives 4, -2.7 gives -3); **`intrz(x)`** cuts towards zero. There is no
+`rint`, `round` or `fabs`.
 
 ## What every one of these ten shows
 
@@ -122,6 +135,18 @@ Start, Stop, Add -> `Not running`. Rename `Machine` and the fields to yours in e
 `Call` names the class it belongs to.
 In ATM run 21 both class builders read it as their third or fourth call and searched the
 repository no more for these shapes (`docs/cold-build-atm-pc-oo-21.md` §3).
+
+`clean-key-and-round` (2026-12-25, LabVIEW 2026 32-bit, pylabview): 10 + 0.126 gave 10.13, 0.1 + 0.2 gave 0.3,
+`  12 34 ` gave `12 34`, blanks alone gave `Empty?` TRUE. 5 - 5.004 gave -0: equal to 0, but printed with its
+sign. Added after ATM run 43, where a class method was written with `rint` and broke three other agents' runs
+(`docs/cold-build-atm-pc-oo-43.md`).
+
+`two-controls-one-frame`, `user-event-cleanup` and `caraya-test` (2026-12-25, LabVIEW 2026 32-bit, pylabview) came
+from ATM run 44 (`docs/cold-build-atm-pc-oo-44.md`), whose agents searched the repository for these shapes. Run: Add 1,
+Add 10, Add 1 pressed by key gave Total 12 and Stop ended the loop; the cleanup, called with a fresh user event,
+registration and queue, answered no error, and the queue was invalid afterwards; the test VI ran in a Caraya suite,
+4 of 4. `caraya-test` calls `error-case.vi`, so generate that one first. A test of ONE plain VI needs no hand-written
+AIXML: `lvai_generate_test` writes it.
 
 A skeleton is a frozen measurement. Terminal names of a node NOT in this table still come from
 `lvai_aixml_reference` (all of them in one call) or `lvai_vi_terminals`.

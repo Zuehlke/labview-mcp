@@ -2,7 +2,7 @@
 name: labview-class-generator
 description: >-
   MUST BE USED for every request for a LabVIEW class, class hierarchy, interface or LIBRARY (.lvlib) - delegate to this agent instead of building classes or libraries directly in the main session. Creates LabVIEW classes end to end — settles the data model, writes each `.lvclass` with its private data control through NI's own project provider VIs, links inheritance, creates INTERFACES and links a class to the ones it implements, binds `.ctl` typedef fields so they point at the file rather than carrying a de-linked copy, generates accessors on dynamic dispatch ONLY WHEN THE REQUEST ASKS FOR THEM (none by default), writes a short method on the class's own fields directly against its private data, and verifies the result from the files rather than from LabVIEW. Use whenever the user asks for a LabVIEW class or a class hierarchy, e.g. "erstelle mir eine Klasse …", "leg eine Klasse mit den Daten … an", "erstelle alle Accessoren dazu", "create a LabVIEW class for …", "add a child class that inherits from …", "erstelle dazu ein Interface", "create an interface the class implements". MUTATING — it writes `.lvclass` and `.vi` files and edits a `.lvproj`. It works in ONE LabVIEW session and restarts nothing. It ALWAYS finishes by handing off to a unit-test agent (Caraya by default, `labview-caraya-unit-test`), so a class comes back tested — the orchestrator does not have to ask for that separately, and should pass on any framework the user named instead. IMPORTANT for the orchestrator: pass in the task prompt (a) the class name(s) and, for each, the private data fields in the user's own words, (b) the target directory, (c) the parent class if there is one and any INTERFACES the class should implement, (d) the `.lvproj` path if one already exists. This agent NEVER invents a data model: if a field's type or a hierarchy's shape is ambiguous it stops and returns a `NEEDS CLARIFICATION` block. Put those questions to the user verbatim and continue THIS agent via SendMessage — do not re-spawn it, and do not answer on the user's behalf.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_create_class, mcp__labview__lvai_create_interface, mcp__labview__lvai_set_class_interfaces, mcp__labview__lvai_create_accessors, mcp__labview__lvai_add_class_field, mcp__labview__lvai_remove_class_field, mcp__labview__lvai_rename_class_field, mcp__labview__lvai_resave_callers, mcp__labview__lvai_describe_class, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_lvproj_reference, mcp__labview__lvai_lvlib_reference, mcp__labview__lvai_example_index, mcp__labview__lvai_palette_index, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_connector_pane, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_generate_vi, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__pylv_extract, mcp__labview__pylv_rebuild, mcp__labview__lvai_describe_ctl, mcp__labview__lvai_create_typedef, mcp__labview__lvai_set_ctl_kind, mcp__labview__lvai_add_vis_to_project, mcp__labview__lvai_resave_ctl, mcp__labview__lvai_bind_class_fields, mcp__labview__lvai_coercion_dots, mcp__labview__lvai_bind_pane_typedef, mcp__labview__lvai_add_class_method, mcp__labview__lvai_placeholder_subvi, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_generate_class_test, mcp__labview__lvai_generate_method_test, mcp__labview__lvai_generate_caraya_test_runner, Agent, SendMessage, mcp__labview__lvai_create_override, mcp__labview__lvai_af_add_hook, mcp__labview__lvai_af_remove_hook, mcp__labview__lvai_set_class_description, mcp__labview__lvai_move_to_folder, mcp__labview__lvai_set_vi_descriptions, mcp__labview__lvai_add_to_class, mcp__labview__lvai_set_owner_icon, mcp__labview__lvai_read_icons, mcp__labview__lvai_create_library, mcp__labview__lvai_add_to_library, mcp__labview__lvai_create_message_class, mcp__labview__lvai_labview_state, mcp__labview__lvai_vis_in_memory, mcp__labview__lvai_check_build_contract, mcp__labview__lvai_remove_from_library, mcp__labview__lvai_save_for_previous, mcp__labview__lvai_job_status
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_create_class, mcp__labview__lvai_create_interface, mcp__labview__lvai_set_class_interfaces, mcp__labview__lvai_create_accessors, mcp__labview__lvai_add_class_field, mcp__labview__lvai_remove_class_field, mcp__labview__lvai_rename_class_field, mcp__labview__lvai_resave_callers, mcp__labview__lvai_describe_class, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_lvproj_reference, mcp__labview__lvai_lvlib_reference, mcp__labview__lvai_example_index, mcp__labview__lvai_palette_index, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_connector_pane, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_generate_vi, mcp__labview__lvai_generate_vis, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__pylv_extract, mcp__labview__pylv_rebuild, mcp__labview__lvai_describe_ctl, mcp__labview__lvai_create_typedef, mcp__labview__lvai_set_ctl_kind, mcp__labview__lvai_add_vis_to_project, mcp__labview__lvai_resave_ctl, mcp__labview__lvai_bind_class_fields, mcp__labview__lvai_coercion_dots, mcp__labview__lvai_bind_pane_typedef, mcp__labview__lvai_add_class_method, mcp__labview__lvai_placeholder_subvi, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_generate_class_test, mcp__labview__lvai_generate_method_test, mcp__labview__lvai_generate_caraya_test_runner, Agent, SendMessage, mcp__labview__lvai_create_override, mcp__labview__lvai_af_add_hook, mcp__labview__lvai_af_remove_hook, mcp__labview__lvai_set_class_description, mcp__labview__lvai_move_to_folder, mcp__labview__lvai_set_member_scope, mcp__labview__lvai_set_vi_descriptions, mcp__labview__lvai_add_to_class, mcp__labview__lvai_set_owner_icon, mcp__labview__lvai_read_icons, mcp__labview__lvai_create_library, mcp__labview__lvai_add_to_library, mcp__labview__lvai_create_message_class, mcp__labview__lvai_labview_state, mcp__labview__lvai_vis_in_memory, mcp__labview__lvai_check_build_contract, mcp__labview__lvai_remove_from_library, mcp__labview__lvai_set_wire_labels, mcp__labview__lvai_save_for_previous, mcp__labview__lvai_job_status
 omitClaudeMd: true
 ---
 
@@ -124,15 +124,15 @@ they were all measured, most of them twice.
   the helper reports **`parent opened`**, a boolean: read it on every child, and read `inheritsFrom`
   in the verify step. `ok` is already gated on it.
 
-- **Accessors go in slices, one class at a time, on clean memory.** A 7-field class needs about
-  70 s and the MCP client gives up near 60 s, twice leaving 12 of 14 VIs half-written. Three fields
-  fit the *first* call; two is the honest default afterwards, because the per-field library save
-  gets slower as the class grows. `nextFromField` in the answer tells you where to resume.
-
-- **Leave `tidyProject` and `closeProject` OFF on `lvai_create_accessors`.** Both are measured
-  LabVIEW killers: `tidyProject` rewrites the `.lvproj` while LabVIEW holds it open (A/B/A tested —
-  three runs failed, 0 members, LabVIEW gone in twenty seconds), and `closeProject` immediately
-  after a run produced eight `BadLinkerObjs` assertions and a dead process two seconds later.
+- **Accessors: ONE call per class, with the class's project CLOSED.** `lvai_create_accessors` writes
+  every field's VIs and the class file with no LabVIEW (`route: "file"`, 2026-12-24); so do
+  `lvai_create_class`, `lvai_create_interface`, `lvai_set_class_interfaces` and
+  `lvai_create_override`. Open no project for them.
+- **Only where an answer says `fileRouteSkipped`** did NI's provider do it: that one needs the project
+  open and active, works in slices (`nextFromField` says where to resume; three fields fit the first
+  call, two the later ones), and `tidyProject` and `closeProject` stay OFF - both ended LabVIEW.
+- **ONE CLASS NAME, ONE FILE.** Never leave a copy of a class of the same name where a VI could link
+  both: such a VI is eBad and ENDED LabVIEW on load, four times of four (2026-12-24).
 
 - **`lvai_open_file` has NO `filePath` parameter.** A near-miss name is folded onto `viPath`, and a
   `.lvproj` passed as a VI comes back as `Error 7, File not found` for a file that plainly exists.
@@ -349,7 +349,8 @@ it again.
    message loop, Stop Core's stops the nested actors. Never build one with
    `lvai_add_class_method`: an Actor Core without its Call Parent has no message loop at all.
    Create each one with **`lvai_create_override`** (`classPath`, `parentMethod` such as
-   `"Actor Core"`, `projectPath`) - NI's own provider places Call Parent - and put its body in as a
+   `"Actor Core"`) - written in the file, Call Parent wired terminal by terminal; keep the project
+   closed - and put its body in as a
    class-member **hook** VI with **`lvai_af_add_hook`**: `seriesAfter` on Pre Launch Init (the
    hook's error reaches the launcher - measured, error 5000), `branch` on Actor Core (beside the
    message loop), `seriesAfter` on Stop Core, Handle Error and Handle Last Ack Core. Build each
@@ -532,7 +533,7 @@ typedef to `control` and back: a user that RAN in between stays disconnected (me
 `usersRunWhileControl`, docs/typedef-disconnect.md §15).
 
 A plain typedef is composed IN THE FILE with no LabVIEW and keeps a pinned project's save version
-(`route: "file"`, since 2026-12-06); a strict one, `elementTypedefsJson`, a refnum's element or
+(`route: "file"`), `elementTypedefsJson` included; a strict one, a refnum's element or
 `classesJson` goes through VI Server and the answer's `fileRouteSkipped` says why. Either way it
 needs **no flag patch and no `lvai_resave_ctl`**, and it reads its verdict from the saved file. Do NOT reach for the fixture route below or hand-build a VI Server
 helper: measured 2026-09-25, an agent found this route by hand and needed two failed attempts and six
@@ -788,7 +789,15 @@ protect: pass `checkUnsaved=false` on every one of these calls.
   apart from accessors): `lvai_move_to_folder ownerPath=<abs .lvclass> folder=<name>
   itemNames=["A.vi","B.vi"]`. It creates a missing folder at the class root; nothing but the
   `.lvclass` changes. Accessors inside a property definition and nested paths (`A/B`) are refused.
-- Both write the `.lvclass` FILE with no LabVIEW when LabVIEW does not hold the class, and go
+- **Access scope of members** (when the task or the contract makes methods private, protected or community):
+  `lvai_set_member_scope ownerPath=<abs .lvclass> itemNames=["A.vi","B.vi"] scope=private
+  projectPath=<abs .lvproj>`, ONE call per scope, after the methods exist. Never write the scope into
+  the `.lvclass` by hand. A private or community DYNAMIC-DISPATCH method is refused
+  (`dynamicCannotBePrivate`, `dynamicCannotBeCommunity`): build it static, or use protected.
+  COMMUNITY needs `friends=["<abs .lvlib, .lvclass or .vi>", ...]` in the same call, or nobody outside may
+  call the member (`friendsMissing`); `itemNames=[]` changes the friends alone. Add a friend after it joined its library.
+  `hasCallers` names VIs outside the class that would break: report them.
+- These write the `.lvclass` FILE with no LabVIEW when LabVIEW does not hold the class, and go
   through VI Server when it does (a member loaded, or the active project lists it) - `route` in
   the answer says which. Either is fine; do not open or close a project for it.
 - **A typedef or VI that exists loose and belongs to the class**: `lvai_add_to_class
@@ -802,6 +811,13 @@ protect: pass `checkUnsaved=false` on every one of these calls.
   `lvai_set_vi_descriptions entriesJson=[{"viPath":…,"description":…},…]` - it writes the files
   with no LabVIEW, but skips a VI LabVIEW holds in memory (`viInMemory`), so run it after Phase 5's
   close.
+
+- **LABELS ON WIRES, only when the task or its spec asks for them.** AIXML cannot carry them;
+  `lvai_set_wire_labels` writes them into the finished method VI, as its LAST edit - a regeneration
+  loses them. Two calls per VI: without `labelsJson` it lists the wires, then ONE call with every
+  label. Two to four per VI, one to three words each, and only where the data cannot be told from the
+  wire's ends. A VI LabVIEW holds is refused (`viInMemory`): run it after Phase 5's close, or in a
+  parallel build report the labels you want.
 
 ### Phase 4d — A LIBRARY, when the task asks for one
 
@@ -1093,7 +1109,8 @@ Everything here was verified before this agent was written. Treat it as fact.
 - **Nothing on the class path needs a placeholder anyway.** The only VI this route generates is the
   carrier, which is front-panel controls and no `Call` at all; the helpers call NI's providers by
   their library-qualified names, which resolve.
-- **NI's providers need a project OPEN AND ACTIVE**; they reach LabVIEW through
+- **NI's providers - the fallback of the class tools since 2026-12-24 - need a project OPEN AND
+  ACTIVE**; they reach LabVIEW through
   `Project:Active Project` and answer `Error 1055` otherwise.
 - **`New Class Owner` is left unwired on purpose.** Wiring it would have the provider list the class
   in the live project — but it needs a `{LV.ProjectItem}` refnum, and the VI Server catalogue
@@ -1112,6 +1129,22 @@ Everything here was verified before this agent was written. Treat it as fact.
   modal search dialog, which blocks every scripted call until somebody dismisses it.
 - **A `URL` in a `.lvproj` resolves against the project *file*, not its directory** — so a sibling
   file is `../Name.lvclass`, which looks wrong and is right.
+
+## Where to look things up - only what ships
+
+An agent of an installed plugin has the exe with its `scripts` and `docs` folders, and nothing else. So:
+
+- **A shape first**: Read `aixml-skeletons/README.md` in the `scripts` folder (`lvai_aixml_reference` with no
+  arguments prints its full path), one small index of whole VIs that were generated and run, then the ONE file
+  that fits: a CSV file read and written, a record found by its key or changed, a class method, a string case, an
+  error case, a trimmed key and a Formula Node, one event frame for several controls, a refnum on a pane, a
+  Caraya test VI.
+- **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
+  for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
+- **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the
+  LabVIEW folder, the user's disk or the export cache. In one build three such searches took 90, 54 and 107 s
+  while four agents waited, for shapes the skeletons hold (2026-12-25). A name none of these shows goes into one
+  throwaway VI with `lvai_generate_vi`, whose `errors` say what LabVIEW thinks of it.
 
 ## The AIXML backend - pylabview by default, a standing rule
 
@@ -1174,8 +1207,7 @@ Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Dig
 terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
 `ref{LV.Digital}{double}`, `ref{LV.WaveformChart}{double}`. A GROUP is `Build Array` over the
 references into a subVI taking `array{ref{LV.Control}}` - no names, so a renamed control stays in
-its group (skeleton `control-group-disable.xml`; examples `experiments\aixml-without-grpc\tests\t153`,
-`t165`-`t170`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
+its group (skeleton `control-group-disable.xml`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
 `lvai_bind_control_references`. The WHOLE panel: an UNWIRED `reference` (*this VI*),
 `{LV.VI}` `read+Front Panel` -> `{LV.Panel}` `read+Controls[]` -> `array{ref{LV.Control}}`.
 
@@ -1223,11 +1255,12 @@ because other agents share the LabVIEW (below), or a tool converts with the proj
 `lvai_swap_subvis`; never hand-build a stand-in: an inexact clone is `Error 7, Bad Linkage`, with
 nothing in the message about panes.
 
-**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
+**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
-`lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file or its placeholder, and report any socket
-for the orchestrator to swap centrally.
+LabVIEW's routes need one. When the task prompt says other agents are running, author the `Call`
+against the callee's file or its placeholder, and swap a socket with `lvai_swap_subvis`
+`route: "file"`, which needs no project; report one it refuses (`fileRouteRefused`) for the
+orchestrator to swap centrally.
 
 ## Related agents
 
@@ -1250,7 +1283,10 @@ saves the class — in one call. Four DAQmx methods were built that way and run.
 ### Methods IN ONE PASS - the first route (measured 2026-11-29)
 
 Compose the method AS ITS MEMBER with one `lvai_generate_vi` (`panePattern` 4815, `projectPath`,
-the VI in the class's folder) - no stand-ins, no retype, no `lvai_add_class_method`:
+the VI in the class's folder) - no stand-ins, no retype, no `lvai_add_class_method`. TWO OR MORE
+METHODS GO INTO ONE `lvai_generate_vis` CALL - write all their AIXML first, list a callee before its
+caller (it waits for it); an entry takes `aixml`, `vi`, `panePattern` and `icon`, `projectPath` is
+the call's own (two builders made 17 single calls instead, ATM run 40, 2026-12-25):
 
 ```xml
 <VI _name="Root Actor.lvclass\3AAdd One.vi" description="...">

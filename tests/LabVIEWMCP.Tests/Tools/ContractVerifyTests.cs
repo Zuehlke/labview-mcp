@@ -179,6 +179,91 @@ public sealed class ContractVerifyTests : IDisposable
         Assert.Equal("differs", Assert.Single(Res.Arr(answer, "notReady"))!["status"]!.GetValue<string>());
     }
 
+    private async Task<(BuildContractTools Tools, Func<Task<string>> Ask, string Leaf)> RealChainAsync()
+    {
+        var contract = await ChainContractAsync();
+        var tools = new BuildContractTools();
+        Assert.True(Res.Bool(await tools.GenerateContractStubsAsync(contract), "ok"));
+        MakeReal(Path.Combine(_dir, "Mid", "Mid.vi"));
+        var leaf = Path.Combine(_dir, "Leaf", "Leaf.vi");
+        MakeReal(leaf);
+        return (tools, () => tools.CheckBuildContractAsync(contract, "callees", timeoutSeconds: 0, forBuilder: "main"), leaf);
+    }
+
+    private static string Status(string answer) =>
+        Assert.Single(Res.Arr(answer, "notReady"))!["status"]!.GetValue<string>();
+
+    /// <summary>ATM run 43: no stub, the right pane, and an undefined function in a Formula Node.</summary>
+    [Fact]
+    public async Task A_callee_LabVIEW_cannot_run_is_not_ready_until_it_is_written_again()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var (_, ask, leaf) = await RealChainAsync();
+        Assert.True(Res.Bool(await ask(), "ready"));
+
+        ViVerdicts.Read(leaf, broken: true, ViVerdicts.WrittenOf(leaf));
+        var broken = await ask();
+        Assert.False(Res.Bool(broken, "ready"), broken);
+        Assert.Equal("broken", Status(broken));
+
+        File.SetLastWriteTimeUtc(leaf, DateTime.UtcNow.AddSeconds(5));
+        Assert.True(Res.Bool(await ask(), "ready"));
+    }
+
+    /// <summary>Broken only through another VI: that one repaired, a reading that this one runs is enough.</summary>
+    [Fact]
+    public async Task A_reading_that_it_runs_releases_a_broken_callee()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var (_, ask, leaf) = await RealChainAsync();
+        ViVerdicts.Read(leaf, broken: true, ViVerdicts.WrittenOf(leaf));
+        Assert.False(Res.Bool(await ask(), "ready"));
+        ViVerdicts.Read(leaf, broken: false, ViVerdicts.WrittenOf(leaf));
+        Assert.True(Res.Bool(await ask(), "ready"));
+    }
+
+    /// <summary>The file is there before the verdict on it: until the generation ends nobody goes on.</summary>
+    [Fact]
+    public async Task A_callee_being_generated_is_not_ready_and_a_verdict_read_meanwhile_stays_with_the_file()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var (_, ask, leaf) = await RealChainAsync();
+        using (ViVerdicts.Generating([leaf]))
+        {
+            Assert.Equal("generating", Status(await ask()));
+            ViVerdicts.Read(leaf, broken: true, ViVerdicts.WrittenOf(leaf));
+            File.SetLastWriteTimeUtc(leaf, DateTime.UtcNow.AddSeconds(5));   // the icon step writes it once more
+        }
+        Assert.Equal("broken", Status(await ask()));
+
+        using (ViVerdicts.Generating([leaf])) File.SetLastWriteTimeUtc(leaf, DateTime.UtcNow.AddSeconds(9));
+        Assert.True(Res.Bool(await ask(), "ready"));      // the repair, read as running or not read at all
+    }
+
+    [Fact]
+    public void A_generation_of_a_process_that_is_gone_holds_nobody_up()
+    {
+        var vi = Path.Combine(_dir, "Left.vi");
+        File.WriteAllText(vi, "x");
+        SharedState.Update<ViVerdicts.Known>("vi-verdicts", was => new((was?.Broken) ?? [],
+            [.. was?.Work ?? [], new ViVerdicts.Work("gone", vi, int.MaxValue - 3, DateTime.UtcNow)]));
+        Assert.Null(ViVerdicts.Against(vi));
+    }
+
+    /// <summary>The batch and the single call, two at once for one VI: the first to end does not release it.</summary>
+    [Fact]
+    public void The_last_generation_to_end_releases_the_VI()
+    {
+        var vi = Path.Combine(_dir, "Twice.vi");
+        File.WriteAllText(vi, "x");
+        var batch = ViVerdicts.Generating([vi]);
+        using (ViVerdicts.Generating([vi])) { }
+        Assert.Equal("generating", ViVerdicts.Against(vi));
+        batch.Dispose();
+        batch.Dispose();
+        Assert.Null(ViVerdicts.Against(vi));
+    }
+
     [Theory]
     [InlineData(null, "badArguments")]
     [InlineData("nobody", "noSuchBuilder")]
@@ -186,6 +271,131 @@ public sealed class ContractVerifyTests : IDisposable
     {
         var contract = await ChainContractAsync();
         Assert.Contains(kind, await new BuildContractTools().CheckBuildContractAsync(contract, "callees", forBuilder: builder));
+    }
+
+    // ---- a test agent: it builds no VI of the contract (ATM run 41, both were `noSuchBuilder`)
+
+    private async Task<string> TestAgentContractAsync(string testAgents)
+    {
+        var contract = await ChainContractAsync();
+        var text = await File.ReadAllTextAsync(contract);
+        await File.WriteAllTextAsync(contract, text.Replace("\"vis\": [", $"\"testAgents\": {testAgents}, \"vis\": ["));
+        return contract;
+    }
+
+    [Fact]
+    public async Task A_test_agent_gets_the_panes_and_calls_of_what_it_tests()
+    {
+        var contract = await TestAgentContractAsync("""[ { "builder": "tests-mid", "tests": ["Mid.vi", "Other.vi"] } ]""");
+        var answer = await new BuildContractTools().CheckBuildContractAsync(contract, forBuilder: "tests-mid");
+        Assert.True(Res.Bool(answer, "ok"), answer);
+        var slice = System.Text.Json.Nodes.JsonNode.Parse(answer)!["slice"]!;
+        Assert.Equal(2, slice["tests"]!.AsArray().Count);
+        Assert.NotNull(slice["callSkeletons"]!["Mid.vi"]);
+        Assert.NotNull(slice["callSkeletons"]!["Other.vi"]);
+        Assert.Null(slice["callSkeletons"]!["Leaf.vi"]);   // its subject's callee is not its business
+    }
+
+    /// <summary>ATM run 45: three test agents wrote `Test Deposit.vi` and `Test Error In.vi` side by side.</summary>
+    [Fact]
+    public async Task Two_suites_may_not_write_a_test_VI_of_one_name()
+    {
+        var tools = new BuildContractTools();
+        var twice = await tools.CheckBuildContractAsync(await TestAgentContractAsync(
+            """[ { "builder": "a", "tests": "Mid.vi", "writes": ["Test X.vi"] }, { "builder": "b", "tests": "Other.vi", "writes": "test x" } ]"""));
+        Assert.False(Res.Bool(twice, "ok"), twice);
+        Assert.Contains("testViNameTwice", twice);
+
+        var contract = await TestAgentContractAsync(
+            """[ { "builder": "a", "tests": "Mid.vi", "writes": ["Test A X.vi"] }, { "builder": "b", "tests": "Other.vi" } ]""");
+        var unnamed = await tools.CheckBuildContractAsync(contract);
+        Assert.True(Res.Bool(unnamed, "ok"), unnamed);
+        Assert.Contains("testVisNotNamed", unnamed);
+        var a = System.Text.Json.Nodes.JsonNode.Parse(await tools.CheckBuildContractAsync(contract, forBuilder: "a"))!["slice"]!;
+        Assert.Equal("Test A X.vi", a["writes"]![0]!.GetValue<string>());
+        var b = System.Text.Json.Nodes.JsonNode.Parse(await tools.CheckBuildContractAsync(contract, forBuilder: "b"))!["slice"]!;
+        Assert.Contains("suite's name", b["testViNames"]!.GetValue<string>());
+    }
+
+    /// <summary>ATM run 46: test agents told to verify their own VIs were refused `not a VI of this contract`.</summary>
+    [Theory]
+    [InlineData("Test Mid.vi")]
+    [InlineData("test mid")]
+    [InlineData("Tests/Mid/Test Mid.vi")]
+    public async Task Verify_takes_the_test_VIs_a_test_agent_writes(string name)
+    {
+        var contract = await TestAgentContractAsync(
+            """[ { "builder": "tests-mid", "tests": "Mid.vi", "writes": ["Test Mid.vi"] } ]""");
+        var tools = new BuildContractTools();
+        var before = await tools.CheckBuildContractAsync(contract, "verify", name);
+        Assert.False(Res.Bool(before, "ok"), before);
+        Assert.Equal("notBuilt", Assert.Single(Res.Arr(before, "results"))!["status"]!.GetValue<string>());
+
+        Directory.CreateDirectory(Path.Combine(_dir, "Tests", "Mid"));
+        await File.WriteAllTextAsync(Path.Combine(_dir, "Tests", "Mid", "Test Mid.vi"), "x");
+        var after = await tools.CheckBuildContractAsync(contract, "verify", name);
+        Assert.True(Res.Bool(after, "ok"), after);
+        var entry = Assert.Single(Res.Arr(after, "results"))!;
+        Assert.Equal(("exists", "tests-mid"), (entry["status"]!.GetValue<string>(), entry["testAgent"]!.GetValue<string>()));
+        Assert.Contains("not a VI of this contract", await tools.CheckBuildContractAsync(contract, "verify", "Test Else.vi"));
+    }
+
+    /// <summary>ATM run 46: the slice's plain path, copied into `ctl=`, was refused by the AIXML check.</summary>
+    [Fact]
+    public async Task The_slice_writes_a_ctl_path_as_AIXML_takes_it()
+    {
+        var contract = Path.Combine(_dir, "build-contract.json");
+        await File.WriteAllTextAsync(contract, $$"""
+            { "root": "{{Root}}", "panePattern": 4833, "vis": [
+              { "path": "A.vi", "builder": "a",
+                "inputs":  [ { "name": "Mode", "type": "uint16{Off,On}", "ctl": "Controls\\Mode.ctl", "conIdx": 0, "connection": "required" },
+                             { "name": "error in", "type": "{{Err}}", "conIdx": 11, "connection": "required" } ],
+                "outputs": [ { "name": "error out", "type": "{{Err}}", "conIdx": 15, "connection": "recommended" } ] } ] }
+            """);
+        var answer = await new BuildContractTools().CheckBuildContractAsync(contract, forBuilder: "a");
+        var ctl = System.Text.Json.Nodes.JsonNode.Parse(answer)!["slice"]!.ToJsonString();
+        Assert.Contains(Path.Combine(_dir, "Controls", "Mode.ctl").Replace(@"\", @"\\5C"), ctl);
+    }
+
+    /// <summary>Other.vi has no caller: before, no stub was written for its test to be generated against.</summary>
+    [Fact]
+    public async Task A_test_agents_subject_is_stubbed_and_waited_for()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var contract = await TestAgentContractAsync("""[ { "builder": "tests-other", "tests": "Other.vi" } ]""");
+        var tools = new BuildContractTools();
+        Assert.True(Res.Bool(await tools.GenerateContractStubsAsync(contract), "ok"));
+        var other = Path.Combine(_dir, "Other", "Other.vi");
+        Assert.True(File.Exists(other));
+
+        var waiting = await tools.CheckBuildContractAsync(contract, "callees", timeoutSeconds: 0, forBuilder: "tests-other");
+        Assert.Equal("stub", Assert.Single(Res.Arr(waiting, "notReady"))!["status"]!.GetValue<string>());
+        MakeReal(other);
+        var ready = await tools.CheckBuildContractAsync(contract, "callees", timeoutSeconds: 0, forBuilder: "tests-other");
+        Assert.True(Res.Bool(ready, "ready"), ready);
+    }
+
+    [Theory]
+    [InlineData("""[ { "builder": "t", "tests": ["Nowhere.vi"] } ]""", "testedVi")]
+    [InlineData("""[ { "builder": "t" } ]""", "badContract")]
+    [InlineData("""[ { "tests": ["Mid.vi"] } ]""", "badContract")]
+    [InlineData("""[ { "builder": "t", "tests": ["Mid.vi"], "folder": "x" } ]""", "badContract")]
+    public async Task A_test_agent_entry_that_says_too_little_is_refused(string entry, string kind)
+    {
+        var contract = await TestAgentContractAsync(entry);
+        var answer = await new BuildContractTools().CheckBuildContractAsync(contract);
+        Assert.False(Res.Bool(answer, "ok"), answer);
+        Assert.Contains(kind, answer);
+    }
+
+    [Fact]
+    public async Task An_unknown_builder_is_shown_how_a_test_agent_is_named()
+    {
+        var contract = await TestAgentContractAsync("""[ { "builder": "tests-mid", "tests": ["Mid.vi"] } ]""");
+        var answer = await new BuildContractTools().CheckBuildContractAsync(contract, forBuilder: "tests-leaf");
+        Assert.Contains("noSuchBuilder", answer);
+        Assert.Contains("testAgents", answer);
+        Assert.Contains("tests-mid", answer);
     }
 
     /// <summary>A wait that counted as a call into LabVIEW would hold up the very graft it is for.</summary>

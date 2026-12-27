@@ -244,19 +244,44 @@ internal sealed class PyLabviewTools
             var existed = File.Exists(viPath);
             var wait = Rpc.ClampToolWait(timeoutSeconds);
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var run = await PyLabview.RunAsync(bundle, bundle.ReadRsrcPy, ["-c", "-m", mainXmlPath, "-i", viPath], wait, ct);
-            // SOMEBODY READS THE FILE JUST NOW - LabVIEW loading a caller of it, a virus scanner: pylabview
-            // cannot open it for writing and has touched nothing. Held for a moment only, so tried again
-            // (2026-12-22, ATM run 33: the layout of Find Account.vi was lost that way)
-            while (run.ExitCode != 0 && FileBusy(run.StdErr) && clock.Elapsed < BusyWait && clock.Elapsed.TotalSeconds < wait / 2.0)
+            // BUILT BESIDE THE TARGET AND RENAMED OVER IT (ViSwap): pylabview writes a file for a good
+            // tenth of a second, and an agent composing a caller read it half-written (2026-12-25)
+            var target = NetworkPaths.Guard(Path.GetFullPath(viPath));
+            var part = ViSwap.PartOf(target);
+            PyLabview.Run run;
+            try
             {
-                await Task.Delay(250, ct);
-                run = await PyLabview.RunAsync(bundle, bundle.ReadRsrcPy, ["-c", "-m", mainXmlPath, "-i", viPath], Math.Max(1, wait - (int)clock.Elapsed.TotalSeconds), ct);
+                run = await PyLabview.RunAsync(bundle, bundle.ReadRsrcPy, ["-c", "-m", mainXmlPath, "-i", part], wait, ct);
+                if (run.ExitCode != 0)
+                    return Json.Error(FileBusy(run.StdErr) ? "fileBusy" : "rebuildFailed",
+                        $"pylabview exited {run.ExitCode}.", new { stderr = run.StdErr });
+                // SOMEBODY READS THE FILE JUST NOW - LabVIEW loading a caller of it, a virus scanner: it
+                // cannot be replaced and nothing was touched. Held for a moment only, so tried again
+                // (2026-12-22, ATM run 33: the layout of Find Account.vi was lost that way)
+                while (true)
+                {
+                    try
+                    {
+                        if (StaleInMemoryGuard.Rebuilding.Value is { } watch && watch.Paths.Contains(target))
+                        {
+                            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(target, watch.Since, () => ViSwap.Into(part, target),
+                                                                              wait, ct) is { } loaded)
+                                return Json.Error("viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded) + ".",
+                                    new { viPath = target, context = loaded.Context, unsavedChanges = loaded.Modified, nothingWritten = true });
+                        }
+                        else ViSwap.Into(part, target);
+                        break;
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        if (clock.Elapsed >= BusyWait || clock.Elapsed.TotalSeconds >= wait / 2.0)
+                            return Json.Error("fileBusy", "The rebuilt VI could not take the place of " + target +
+                                ": " + e.Message, new { stderr = run.StdErr });
+                        await Task.Delay(250, ct);
+                    }
+                }
             }
-
-            if (run.ExitCode != 0)
-                return Json.Error(FileBusy(run.StdErr) ? "fileBusy" : "rebuildFailed",
-                    $"pylabview exited {run.ExitCode}.", new { stderr = run.StdErr });
+            finally { ViSwap.TryDelete(part); }
 
             var warnings = new JsonArray();
             foreach (var w in run.Warnings) warnings.Add(w);

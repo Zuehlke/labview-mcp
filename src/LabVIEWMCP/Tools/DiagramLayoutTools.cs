@@ -314,6 +314,7 @@ internal sealed class DiagramLayoutTools
         // chosen by the environment - the generating tools' own step - it steps aside for the
         // scripted route, and so does a reading that did not answer: a generate is never held up.
         string? fileRouteSkipped = null, memoryCheck = null;
+        var verifyAsked = verify;
         if (readFile && !dryRun && !string.IsNullOrWhiteSpace(viPath) && File.Exists(viPath))
         {
             memory ??= await new StaleInMemoryGuard().ReadingAsync(MemoryCheckSeconds, ct);
@@ -338,6 +339,10 @@ internal sealed class DiagramLayoutTools
                 else { readFile = false; fileRouteSkipped = "memoryNotRead"; }
             }
         }
+        // and asked again where the layout is written into the file, seconds later; LabVIEW's route
+        // writes the VI it holds itself
+        StaleInMemoryGuard.Rebuilding.Value = readFile && memory is not null
+            ? StaleInMemoryGuard.Watch.Of(memory, viPath) : null;
         var noCheck = Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_CHECK") == "none" || (readFile && !verify);
         if (readFile) fileApply ??= true;
         if (noCheck || readFile) verify = false;
@@ -377,6 +382,20 @@ internal sealed class DiagramLayoutTools
         void Lap(string step) { timings[step] = clock.ElapsedMilliseconds; clock.Restart(); }
         var hold = readFile ? null : await LabViewCom.HoldAsync(vi, timeoutSeconds, ct);
         Lap("hold");
+        // LOADED BY ANOTHER CALL SINCE THE CHECK ABOVE, and nothing was written: what that check would
+        // have answered - a refusal of the route asked for by name, LabVIEW's route otherwise
+        async Task<string> LoadedMeanwhileAsync()
+        {
+            if (asked)
+                return Json.Error("viInMemory", $"LabVIEW loaded '{vi}' while its layout was planned. Nothing was " +
+                    "written. Release the VI first, or lay it out with route \"labview\".", new { viPath = vi, nothingWritten = true });
+            DiagramCleanup.Unshare(vi);     // the plan in it never reached the file
+            var again = await LayoutCoreAsync(viPath, dryRun, verifyAsked, render, renderDirectory, timeoutSeconds, ct,
+                                              routeFans, null, "labview");
+            if (JsonNode.Parse(again) is not JsonObject other) return again;
+            other["fileRouteSkipped"] = "viInMemory";
+            return Json.Document(other);
+        }
         try
         {
             // ---- 1. read. On the file route the VI is extracted ONCE for every step that follows
@@ -498,6 +517,7 @@ internal sealed class DiagramLayoutTools
             }
             // the wires as the file write left them: no helper run at all
             var ownWires = !ReferenceEquals(applyPlan, plan) && (readFile || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_WIRES") == "file");
+            if (IsLoaded(answer["fileApply"]?["rebuild"])) return await LoadedMeanwhileAsync();
             if (readFile && ReferenceEquals(applyPlan, plan))
             {
                 answer["ok"] = false;
@@ -618,7 +638,9 @@ internal sealed class DiagramLayoutTools
                 }
                 else answer["wireMetrics"] = "not read";
                 Lap("postLayout");
-                if (post.Routing["ok"]?.GetValue<bool>() != true) return NotWritten(vi, backup, answer, post.Routing["rebuild"]);
+                if (post.Routing["ok"]?.GetValue<bool>() != true)
+                    return IsLoaded(post.Routing["rebuild"]) ? await LoadedMeanwhileAsync()
+                        : NotWritten(vi, backup, answer, post.Routing["rebuild"]);
                 goto measured;
             }
 
@@ -680,6 +702,9 @@ internal sealed class DiagramLayoutTools
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /// <summary>A rebuild that was refused because LabVIEW had loaded the VI by then.</summary>
+    private static bool IsLoaded(JsonNode? rebuild) => rebuild?["errorKind"]?.GetValue<string>() == "viInMemory";
 
     /// <summary>THE LAYOUT DID NOT REACH THE FILE: `ok` false, the VI as it was. Until 2026-12-22 only
     /// `fanRouting.ok` said so, and lvai_generate_vi answered `laidOut: true` over the composer's
@@ -1007,6 +1032,7 @@ internal sealed class DiagramLayoutTools
                 };
                 if (plan.Predicted.TryGetValue(o.Key, out var n)) row["n"] = Arr(n.L, n.T, n.W, n.H);
                 if (o.IsSubdiagramLabel) row["sub"] = true;
+                if (o.FitToText) row["fit"] = true;
                 if (ports.TryGetValue(o.Key, out var mine)) row["ports"] = mine;
                 objects.Add(row);
             }

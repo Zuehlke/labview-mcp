@@ -27,7 +27,89 @@ public sealed class OwnerXmlEditTests : IDisposable
     {
         StaleInMemoryGuard.Override = null;
         OwnerMemoryGuard.ActiveProjectOverride = null;
+        OwnerMemoryGuard.AgentsAtWorkOverride = null;
+        OwnerMemoryGuard.PassingHold = _hold;
         try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+
+    private readonly (TimeSpan, TimeSpan) _hold = OwnerMemoryGuard.PassingHold;
+
+    /// <summary>A class LabVIEW holds for the first <paramref name="readings"/> looks, with agents at work or not.</summary>
+    private (string Path, Func<int> Looks) Held(int readings, bool agents)
+    {
+        var path = Path.Combine(_dir, "Customer.lvclass");
+        File.Copy(Fixture(@"housekeeping\Customer.lvclass"), path);
+        var looks = 0;
+        StaleInMemoryGuard.Override = () =>
+        {
+            var held = new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase);
+            if (looks++ < readings) held[path] = ("main", false);
+            return Task.FromResult<Dictionary<string, (string, bool)>?>(held);
+        };
+        OwnerMemoryGuard.AgentsAtWorkOverride = () => agents;
+        OwnerMemoryGuard.PassingHold = (TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(20));
+        return (path, () => looks);
+    }
+
+    /// <summary>ATM run 43: a test agent's run had the class loaded, and the default route went to LabVIEW,
+    /// which asked for a project no agent may open. 7 s later the file route wrote it.</summary>
+    [Fact]
+    public async Task A_hold_by_another_agents_call_is_waited_out_and_the_file_is_written()
+    {
+        var (path, _) = Held(readings: 3, agents: true);
+        var answer = JsonNode.Parse(await new OwnerDescriptionTools().SetClassDescriptionAsync(path, "New text."))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("file", answer["route"]!.GetValue<string>());
+        Assert.Equal("New text.", OwnerFile.Read(path).Description);
+    }
+
+    [Fact]
+    public async Task A_hold_that_stays_is_reported_after_the_wait_and_nothing_is_written()
+    {
+        var (path, looks) = Held(readings: int.MaxValue, agents: true);
+        var before = File.ReadAllBytes(path);
+        Assert.Contains("ownerInMemory",
+            await new OwnerDescriptionTools().SetClassDescriptionAsync(path, "New text.", route: "file"));
+        Assert.True(looks() > 2);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Theory]
+    [InlineData(false, false)]   // nobody else at work: whatever holds it will not go by itself
+    [InlineData(true, true)]     // the active project lists it: it stays as long as the project is open
+    public async Task A_hold_that_will_not_pass_is_not_waited_for(bool agents, bool listed)
+    {
+        var (path, looks) = Held(readings: int.MaxValue, agents);
+        if (listed)
+        {
+            var project = Path.Combine(_dir, "P.lvproj");
+            File.WriteAllText(project, "<?xml version='1.0' encoding='UTF-8'?><Project Type=\"Project\" LVVersion=\"26008000\">" +
+                "<Item Name=\"My Computer\" Type=\"My Computer\"><Item Name=\"Customer.lvclass\" Type=\"LVClass\" " +
+                "URL=\"../Customer.lvclass\"/></Item></Project>");
+            Assert.True(OwnerMemoryGuard.Lists(project, path));
+            OwnerMemoryGuard.ActiveProjectOverride = () => Task.FromResult<string?>(project);
+        }
+        Assert.True((await new OwnerMemoryGuard().CheckAsync(OwnerFile.Read(path), 10, default)).Held);
+        Assert.Equal(1, looks());
+    }
+
+    /// <summary>LabVIEW's route found no project: free by now, the file is written; still held, it says so.</summary>
+    [Fact]
+    public async Task Without_a_project_the_default_route_ends_in_the_file_or_says_what_holds_it()
+    {
+        var (path, _) = Held(readings: 1, agents: false);
+        var owner = OwnerFile.Read(path);
+        var refused = Json.Error("noActiveProject", "No project is active.");
+        var guard = new OwnerMemoryGuard();
+        Task<string> After(string answer, string? route = null, string? project = null) =>
+            guard.WithoutProjectAsync(answer, owner, route, project, check => "written " + check, 10, default);
+
+        Assert.Contains("ownerInMemory", await After(refused));          // the first look: held
+        Assert.Equal("written read", await After(refused));              // the second: free
+        Assert.Equal(refused, await After(refused, route: "labview"));   // asked for: its answer stands
+        Assert.Equal(refused, await After(refused, project: "P.lvproj"));
+        var other = Json.Error("saveFailed", "x");
+        Assert.Equal(other, await After(other));
     }
 
     private static string Fixture(string name) =>

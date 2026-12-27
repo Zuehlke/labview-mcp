@@ -84,12 +84,16 @@ public sealed class ClassGeneologyTests
     }
 
     [Theory]
-    [InlineData("timestamp", "")]
+    [InlineData("timestamp", "2026-12-24T10:00:00Z")]
     [InlineData("path", "C:\\x")]
     [InlineData("string", "Grüße")]
     [InlineData("int8", "300")]
     public void Defaults_the_file_route_does_not_write_are_refused(string type, string literal) =>
         Assert.Equal("fieldDefault", Assert.Throws<ClassGeneology.Refused>(() => ClassGeneology.FlattenDefault(type, literal)).Kind);
+
+    [Fact]
+    public void An_unset_timestamp_is_sixteen_zero_bytes() =>
+        Assert.Equal(new byte[16], ClassGeneology.FlattenDefault("timestamp", ""));
 
     [Fact]
     public void A_class_in_a_library_has_its_private_data_read()

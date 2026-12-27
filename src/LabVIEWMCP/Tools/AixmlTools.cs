@@ -204,7 +204,7 @@ internal sealed class AixmlTools
         `outputs="value:"`) - each costs the WHOLE document with nothing written;
         `propertyNameUnknown`, a property name with its category dropped (`read+Version Number` on
         {LV.Application} killed LabVIEW; lvai_convert_aixml_to_vi and lvai_validate_aixml REFUSE such
-        a document); `noRequiredInput` on a new VI.
+        a document).
         WARNINGS: a duplicate `uid` (renumbered silently); a Ring default not in its `values`; an
         enum `value` given as a LABEL (written as 0) or past the last item (clamped); a pane terminal
         with no `connection` (read as REQUIRED - a required output breaks every caller with 1003); a
@@ -214,10 +214,11 @@ internal sealed class AixmlTools
         `fix` writes a missing value literal for a Control/Indicator but NEVER for a Constant (the
         literal is data), never repairs a timestamp, and writes a missing net only where the document
         decides it (empty net if nothing reads it, the net if exactly one thing does).
-        newVi (default): `error in` must be connection="required" (`errorInNotRequired`, repaired by
-        fix); without `error in` the most important input must be required (`noRequiredInput`, never
-        repaired). Pass newVi: false for a VI that ALREADY EXISTS - then no pane flag is checked or
-        repaired.
+        newVi (default): the house default is `error in` connection="required", or without `error in`
+        the most important input. A flag the AIXML STATES is kept, with a warning
+        (`errorInNotRequired`, `noRequiredInput`); fix writes required only where `error in` has no
+        `connection`. Pass newVi: false for a VI that ALREADY EXISTS - then no pane flag is checked
+        or repaired.
         """)]
     public Task<string> CheckAixmlAsync(
         [Description(@"Absolute path to the .xml file to check")] string aiXmlFilePath,
@@ -543,9 +544,12 @@ internal sealed class AixmlTools
 
             // only for the CLIENT's own convert: the server's tools that convert onto an
             // existing VI do it inside their own close-and-reopen sequence (StaleInMemoryGuard)
-            if (AixmlBackend.ClientTool.Value == "lvai_convert_aixml_to_vi" &&
-                await new StaleInMemoryGuard().RefusalAsync([viPath], timeoutSeconds, ct) is { } stale)
-                return stale;
+            if (AixmlBackend.ClientTool.Value == "lvai_convert_aixml_to_vi")
+            {
+                var (stale, watch) = await new StaleInMemoryGuard().CheckAsync([viPath], timeoutSeconds, ct);
+                if (stale is not null) return stale;
+                StaleInMemoryGuard.Composing.Value = watch;
+            }
             return await ConvertWithComposerAsync(aiXmlFilePath, viPath, openVI, timeoutSeconds,
                                                   checkExecutable, choice, ct);
         }), choice);
@@ -733,6 +737,14 @@ internal sealed class AixmlTools
         var result = await AixmlComposer.ComposeAsync(setup, membership.PathForComposer, viPath,
                                                       SearchFolders(aixmlPath, viPath), timeoutSeconds, ct);
 
+        // loaded by another call while it was composed: refused as the check before it would have been
+        if (result.HeldInMemory is { } nowHeld)
+        {
+            var full = Path.GetFullPath(viPath);
+            return StaleInMemoryGuard.RefusalJson([full],
+                new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase) { [full] = nowHeld });
+        }
+
         // A CLASS METHOD COMPOSED AS ITS MEMBER (`X.lvclass\3AM.vi`) is listed in that class BEFORE
         // LabVIEW reads it - otherwise it loads as "the library does not claim to own this VI"
         var classListing = result.Written ? ClassMemberListing.Ensure(viPath) : null;
@@ -779,6 +791,12 @@ internal sealed class AixmlTools
     {
         internal static readonly Executability NotRead = new(null, null, null, null, null);
 
+        /// <summary>The broken files the Error List blames and nothing else, or null (<see cref="CalleesAtWork"/>).</summary>
+        internal IReadOnlyList<string>? OnlyCalleesBroken => Broken ? CalleesAtWork.OnlyDependencies(Errors) : null;
+        /// <summary>Callees another call was still writing when the wait for them ended.</summary>
+        internal IReadOnlyList<string> CalleesStillWritten { get; init; } = [];
+        internal long WaitedForCalleesMs { get; init; }
+
         internal bool Broken => ExecState == 0;
         internal bool Unopenable => OpenError is not null;
 
@@ -794,6 +812,13 @@ internal sealed class AixmlTools
             ("errors", Errors?.DeepClone()),
             ("errorsNotReadBecause", ErrorsNotRead is null ? null : JsonValue.Create(ErrorsNotRead)),
             ("executableNote", ExecNote is null ? null : JsonValue.Create(ExecNote)),
+            .. OnlyCalleesBroken is { Count: > 0 } blamed
+                ? new (string, JsonNode?)[] { ("onlyCalleesBroken", new JsonArray([.. blamed.Select(b => (JsonNode)b)])) } : [],
+            .. CalleesStillWritten.Count > 0
+                ? new (string, JsonNode?)[] { ("calleesBeingWritten",
+                    new JsonArray([.. CalleesStillWritten.Select(b => (JsonNode)b)])) } : [],
+            .. WaitedForCalleesMs >= 500
+                ? new (string, JsonNode?)[] { ("waitedForCalleesMs", JsonValue.Create(WaitedForCalleesMs)) } : [],
             ("warning", Broken
                 ? JsonValue.Create("The VI was WRITTEN but is BROKEN (execState 0). The composer " +
                     "does not type-check wiring; `errors` holds the lines LabVIEW's Error List " +
@@ -808,14 +833,27 @@ internal sealed class AixmlTools
         ];
     }
 
+    /// <summary>
+    /// The state of a VI as it will be used: while it reads as broken and another call is writing one of its
+    /// callees, it is read again when that is done.
+    /// </summary>
     internal static async Task<Executability> ReadExecutabilityAsync(string viPath, int timeoutSeconds,
                                                                      CancellationToken ct)
+    {
+        var (read, atWork, waited) = await CalleesAtWork.ReadSettledAsync(
+            viPath, () => ReadExecutabilityOnceAsync(viPath, timeoutSeconds, ct), r => r.Broken || r.Unopenable, ct);
+        return read with { CalleesStillWritten = atWork, WaitedForCalleesMs = waited };
+    }
+
+    private static async Task<Executability> ReadExecutabilityOnceAsync(string viPath, int timeoutSeconds,
+                                                                        CancellationToken ct)
     {
         // OVER ActiveX, NOT NI's SERVICE - the whole point of this backend is not to need it. The
         // COM route refuses to START LabVIEW (one started that way quits when the call ends and
         // leaves a dialog behind), so with no LabVIEW running the state is reported unmeasured.
         int? execState = null;
         string? execNote = null;
+        var written = ViVerdicts.WrittenOf(viPath);
         // A VI LabVIEW CANNOT OPEN is a verdict, not a missing measurement: LabVIEW was reached and
         // refused the file. It answered `ok: null` with the reason only in executableNote until
         // 2026-10-12 - the user's bug report, a composed test calling eight class methods that
@@ -835,6 +873,10 @@ internal sealed class AixmlTools
             execNote = $"Not measured ({e.Kind}): {e.Message.TrimEnd('.')}. The VI is written; " +
                        "whether it runs is unknown.";
         }
+
+        // what waits for this VI (lvai_check_build_contract mode=callees) must not take it for done
+        if (openError is not null || execState >= 0)
+            ViVerdicts.Read(viPath, openError is not null || execState == 0, written);
 
         // THE COMPOSER DOES NOT TYPE-CHECK WIRING, so a broken result is where the cause matters
         // most: the composed exec-state helper reads the Error List's lines (Get Errors), only

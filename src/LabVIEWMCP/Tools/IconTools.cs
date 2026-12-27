@@ -449,7 +449,10 @@ internal sealed class IconTools
             if (ViIconFile.Icl8Indices(File.ReadAllBytes(rebuilt)) is not { } built || !built.SequenceEqual(expected))
                 return Json.Error("writeFailed", "The rebuilt VI does not carry the icon written into it; " +
                                                  "the VI is untouched.", new { viPath });
-            File.Copy(rebuilt, viPath, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(viPath, memory, () => File.Copy(rebuilt, viPath, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return Json.Error("viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded) + ". Close it or its project, then call again.",
+                                  new { viPath });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
                                       or InvalidDataException or PngPixels.PngException)

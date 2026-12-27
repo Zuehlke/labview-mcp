@@ -1227,7 +1227,7 @@ class RefnumUDClassInst(RefnumBase):
 
     def initWithXMLItem(self, item, conn_subelem):
         itemStr = conn_subelem.get("Text")
-        item.text = itemStr.encode(encoding=self.vi.textEncoding)
+        item.text = encodeNameText(itemStr)
         pass
 
     def exportXML(self, conn_elem, fname_base):
@@ -1238,7 +1238,7 @@ class RefnumUDClassInst(RefnumBase):
         pass
 
     def exportXMLItem(self, item, conn_subelem, fname_base):
-        conn_subelem.set("Text", item.text.decode(self.vi.textEncoding))
+        conn_subelem.set("Text", decodeNameText(item.text))
         pass
 
 

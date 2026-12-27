@@ -1704,9 +1704,10 @@ internal sealed class TestTools
                 ? LvClass.AddVisToProject(projectPath, folderName, entries)
                 : 0;
 
+            using var turn = OwnerTurn.Hold(projectPath);
             var (projectText, projectStyle) = LvTextFile.Read(projectPath);
             var (tidied, removed, strayNames) = ClassTools.StripHelperItems(projectText, projectPath);
-            if (removed > 0) await LvTextFile.WriteAsync(projectPath, tidied, projectStyle, ct);
+            if (removed > 0) LvTextFile.Write(projectPath, tidied, projectStyle);
 
             // AND NO FILE LISTED TWICE, whoever wrote the second entry: that project answers
             // `Error 74` on the next open. AddVisToProject never adds one; this repairs one made
