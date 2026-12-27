@@ -240,6 +240,28 @@ public sealed class SymbolicUidsTests : IDisposable
         Assert.Contains("Dots and colons are reserved", error.Message);
     }
 
+    /// <summary>Two agents with an `edited.xml` each: until 2026-12-27 the rewritten copy went by the file name alone, so the
+    /// second call replaced the document the first one was still working on (measured: one was refused over the other's text).</summary>
+    [Fact]
+    public void Same_named_sources_of_two_folders_never_share_a_rewritten_copy()
+    {
+        string Source(string agent)
+        {
+            Directory.CreateDirectory(Path.Combine(_dir, agent));
+            return Write(Path.Combine(agent, "edited.xml"),
+                $"<VI _name=\"{agent}\" uid=\"root\" description=\"{agent}\"><FreeLabel uid=\"note\" uid_parent=\"root\" comment=\"{agent}\"/></VI>");
+        }
+
+        var first = SymbolicUids.Prepare(Source("one")).PathForLabview;
+        var second = SymbolicUids.Prepare(Source("two")).PathForLabview;
+
+        Assert.NotEqual(first, second);
+        Assert.Contains("one", File.ReadAllText(first));
+        Assert.Contains("two", File.ReadAllText(second));
+        Assert.NotEqual(AixmlShorthand.DerivedPath("repaired", Path.Combine(_dir, "one", "a.xml"), "a.xml"),
+                        AixmlShorthand.DerivedPath("repaired", Path.Combine(_dir, "two", "a.xml"), "a.xml"));
+    }
+
     // ---- messages back ----
 
     [Fact]

@@ -218,6 +218,5 @@ internal static class SymbolicUids
     /// LabVIEW message with what it wrote needs to be able to open the numbered file.
     /// </summary>
     private static string RewrittenPath(string aixmlPath) =>
-        Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "symbolic",
-            Path.GetFileNameWithoutExtension(aixmlPath) + ".numbered.xml");
+        AixmlShorthand.DerivedPath("symbolic", aixmlPath, Path.GetFileNameWithoutExtension(aixmlPath) + ".numbered.xml");
 }

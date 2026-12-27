@@ -361,11 +361,10 @@ internal sealed class AixmlTools
         var fixedUp = AixmlCheck.Fix(text, policy);
         if (fixedUp.Repairs.Count == 0) return (aixmlPath, null);
 
-        var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "repaired");
-        var target = Path.Combine(directory, Path.GetFileName(aixmlPath));
+        var target = AixmlShorthand.DerivedPath("repaired", aixmlPath, Path.GetFileName(aixmlPath));
         try
         {
-            Directory.CreateDirectory(directory);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.WriteAllText(target, fixedUp.Xml);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException

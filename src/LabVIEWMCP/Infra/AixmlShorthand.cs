@@ -205,12 +205,7 @@ internal static class AixmlShorthand
         }
         var expanded = Expand(text);
         if (!expanded.Changed) return aixmlPath;
-        // one folder per SOURCE path: two Initialize.xml of one parallel batch never meet, and
-        // the folder count stays the number of files ever expanded
-        var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                      Encoding.UTF8.GetBytes(Path.GetFullPath(aixmlPath).ToUpperInvariant())))[..12];
-        var target = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "expanded", key,
-                                  Path.GetFileName(aixmlPath));
+        var target = DerivedPath("expanded", aixmlPath, Path.GetFileName(aixmlPath));
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -222,6 +217,17 @@ internal static class AixmlShorthand
             return aixmlPath;
         }
     }
+
+    /// <summary>
+    /// Where a rewritten copy of a source document goes: one folder per SOURCE path, so two
+    /// Initialize.xml of one parallel batch never meet, and the folder count stays the number of
+    /// files ever rewritten. The numbered and the repaired copy went by the file name alone until
+    /// 2026-12-27: of two agents with an `edited.xml` each, one was answered for the other's document.
+    /// </summary>
+    internal static string DerivedPath(string kind, string aixmlPath, string fileName) =>
+        Path.Combine(Path.GetTempPath(), "LabVIEWMCP", kind,
+                     Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                         Encoding.UTF8.GetBytes(Path.GetFullPath(aixmlPath).ToUpperInvariant())))[..12], fileName);
 
     private static bool MayDerive(XElement element)
     {
