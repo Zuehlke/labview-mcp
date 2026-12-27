@@ -1065,7 +1065,8 @@ right; the script alone had not shown why:
   of which this composer writes the instance. Its very first version also read the file back without the typedef links.
 
 The examples the composer refuses are 147, not 136: a time limit had left 11 out unnoticed. With the reading back 134 are written, 13
-refused (8 `lockedCode`, 3 `netTwoSources`, 1 `panelLayout`, 1 `notWritable`), none by the reading back.
+refused (8 `lockedCode`, 3 `netTwoSources`, 1 `panelLayout`, 1 `notWritable`), none by the reading back. Merged with `claude/codegen-integration`: all 23 edits patched and
+right, 137 of the 147 written.
 
 **Not done:** two DQMH `Init Module.vi` are refused (`objectNotFound`, a changed constant), cause not looked for; the new wires take the composer's plain routes, not the layout engine's; a new control
 goes under the others at the left. Not measured: classes and libraries saved by another LabVIEW version, the 32-bit LabVIEW.
