@@ -270,4 +270,34 @@ public sealed class PatchEditTests
         if (r is null) return;
         Assert.True(r.Exit == 0, r.Error);
     }
+
+    /// <summary>Every comment made in LabVIEW owns an `attachment` object. Exchanging the comment left it without an owner, and
+    /// LabVIEW ended on loading the VI ("Fatal insanities", 2026-12-27, three VIs of a practice test). The composer's own
+    /// comments have none, which is why no probe showed it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_comment_made_in_LabVIEW_is_changed_or_removed_with_its_arrow(bool change)
+    {
+        if (ShippingExamples.Find(@"Strings\Unflatten From JSON.vi") is not { } example) return;
+        XElement? heap = null;
+        var r = await PatchAsync(vi =>
+        {
+            foreach (var c in vi.Descendants("FreeLabel").ToList())
+                if (change) c.SetAttributeValue("comment", "Changed: " + c.Attribute("comment")!.Value); else c.Remove();
+        }, example, async (setup, vi) =>
+        {
+            var dir = Path.Combine(Path.GetDirectoryName(vi)!, "back");
+            Directory.CreateDirectory(dir);
+            var run = await PyLabview.RunAsync(setup.Bundle, setup.Bundle.ReadRsrcPy, ["-x", "-i", vi, "-m", Path.Combine(dir, "Out.xml")], 120, default);
+            Assert.True(run.ExitCode == 0, run.StdErr);
+            heap = XDocument.Load(Directory.GetFiles(dir, "*BDHb*.xml").Single()).Root;
+        });
+        if (r is null) return;
+        Assert.True(r.Exit == 0, r.Error);
+        var arrows = heap!.Descendants().Where(e => e.Attribute("class")?.Value == "attachment").Select(e => e.Attribute("uid")!.Value).Order();
+        var owned = heap.Descendants("attachment").Select(e => e.Attribute("uid")!.Value).Order();
+        Assert.Equal(owned, arrows);
+        Assert.Equal(change ? 3 : 0, r.After!.Descendants("FreeLabel").Count(c => c.Attribute("comment")!.Value.StartsWith("Changed")));
+    }
 }

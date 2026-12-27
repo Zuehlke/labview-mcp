@@ -118,7 +118,7 @@ class Doc:
     def rest(self, u):
         """Every attribute that is neither a net nor the element's place."""
         out = {k: v for k, v in self.el[u].attrib.items() if k not in NETS and k not in ("inputs", "outputs", "uid", "uid_parent")}
-        for k in ("target", "instance"):      # `X.lvclass:Y.vi` and `X.lvclass\3AY.vi` are one callee: the server writes the second
+        for k in ("target", "instance", "comment"):      # `X.lvclass:Y.vi` and `X.lvclass\3AY.vi` are one callee: the server writes the second
             if k in out:
                 out[k] = un(out[k])
         return out
@@ -383,7 +383,7 @@ class Patch(heap_edit.DiagramEdit):
                 for c in e:
                     if isinstance(c.tag, str) and c.get("uid"):
                         kind = (c.tag, re.sub(r"\d+", "", c.get("_id") or "")) if c.tag in BORDER \
-                            else (c.tag, c.get("comment") if c.tag == "FreeLabel" else c.get("uid"))
+                            else (c.tag, un(c.get("comment") or "") if c.tag == "FreeLabel" else c.get("uid"))
                         by.setdefault(kind, ([], []))[side].append(c)
             for (tag, _), (x, y) in by.items():
                 if tag == "Tunnel":
@@ -790,8 +790,41 @@ class Patch(heap_edit.DiagramEdit):
         self.old_ids = getattr(self, "old_ids", {})
         self.old_ids[u] = (obj.get("uid"), [x.get("uid") for x in obj.iter() if x.get("uid") and x.get("class")])
         self._remove_object(obj.get("uid"))
+        if el.tag == "FreeLabel":
+            self.old_labels = dict(getattr(self, "old_labels", {}), **{u: obj})
+            if u in self.lost and obj.find("attachment") is not None:
+                self._remove_object(obj.find("attachment").get("uid"))
         self._remove_links(gone)
         return here
+
+    def orphans(self):
+        """The arrows no comment owns. One is enough to end LabVIEW when it loads the VI ("Fatal insanities", 2026-12-27)."""
+        used = {x.get("uid") for x in self.bd.iter("attachment")}
+        return {x.get("uid") for x in self.bd.iter("SL__arrayElement") if x.get("class") == "attachment" and x.get("uid") not in used}
+
+    def keep_comment(self, u):
+        """An exchanged comment keeps the arrow object, colours and width of the old one. Every comment made in LabVIEW owns
+        an `attachment`, tied to an object or not; those the composer writes have none."""
+        old, new = self.old_labels[u], self.made[u]
+        for k in ("objFlags", "howGrow", "image", "bgColor"):
+            a, b = old.find(k), new.find(k)
+            if a is not None and b is not None:
+                new[list(new).index(b)] = copy_el(a)
+            elif a is not None and k != "objFlags":
+                new.insert(list(new).index(new.find("textRec")), copy_el(a))
+        ta, tb = old.find("textRec"), new.find("textRec")
+        text = "".join(tb.find("text").itertext())
+        whole = copy_el(ta)
+        whole.find("text").text = tb.findtext("text")
+        for f in whole.findall("fr"):      # the runs count the old text's characters
+            whole.remove(f)
+        new[list(new).index(tb)] = whole
+        o, b = lvheap.parse_bounds(old.findtext("bounds")), new.find("bounds")
+        wide = max(o[3] - o[1], 40)
+        lines = sum(max(1, -(-len(l) * 13 // (2 * (wide - 8)))) for l in text.strip('"').splitlines() or [""])
+        b.text = lvheap.fmt_bounds((o[0], o[1], o[0] + max(o[2] - o[0], 15 * lines + 4), o[3]))
+        if old.find("attachment") is not None and new.find("attachment") is None:
+            new.append(copy_el(old.find("attachment")))
 
     def seat(self, u, obj, diag):
         """Where a new object stands: as near as it gets to right of what feeds it, on nothing."""
@@ -997,6 +1030,7 @@ class Patch(heap_edit.DiagramEdit):
             self.sig_at = {}      # read before anything goes: a dropped object takes its bare references with it
             for s in self.signals():
                 self.sig_at.setdefault(self.sig_terms(s)[0], s)
+            self.orphans_before = self.orphans()
             places = {u: self.drop(u) for u in self.lost + self.replaced}
             self.reindex()
             for u in sorted(self.tops, key=lambda u: self.now.el[u].tag in BORDER):
@@ -1012,6 +1046,8 @@ class Patch(heap_edit.DiagramEdit):
             for u in self.replaced:      # an exchanged object stands where the old one stood, and keeps its comments
                 b, c = places[u], self.box(self.made[u])
                 self.shift(self.made[u], b[0] - c[0], b[1] - c[1])
+                if self.now.el[u].tag == "FreeLabel":
+                    self.keep_comment(u)
                 old, _ = self.old_ids[u]
                 for x in self.bd.iter("attachedObject"):
                     if x.get("uid") in self.old_ids[u][1]:
@@ -1049,6 +1085,8 @@ class Patch(heap_edit.DiagramEdit):
         """Refuses a diagram LabVIEW would not survive (a wire left without its source ended it, 2026-12-26): the wires are
         those of the edited document, no terminal is on two, no reference names an object that is gone."""
         self.reindex()
+        if self.orphans() - self.orphans_before:
+            raise Refusal("notSound", "an arrow is left without its comment: %s" % ", ".join(sorted(self.orphans() - self.orphans_before)))
         for a in list(self.bd.iter("attachedObject")):      # a comment whose object went stays as a free one
             if a.get("uid") not in self.defs and a.get("uid") not in self.loose:
                 self.parent[a].remove(a)
