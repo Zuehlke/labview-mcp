@@ -214,7 +214,9 @@ class Patch(heap_edit.DiagramEdit):
             same = a.tag == b.tag and not diff and self.grown(was.names(u), now.names(u)) is None
             if same:
                 continue
-            if b.tag == "Constant" or (b.tag in ("Node", "Call", "FixedConst", "FreeLabel") and a.tag == b.tag):
+            if a.tag == b.tag == "Constant" and diff == ["value"] and self.grown(was.names(u), now.names(u)) is None and self.array_dco(u) is not None:
+                self.values.append(u)
+            elif b.tag == "Constant" or (b.tag in ("Node", "Call", "FixedConst", "FreeLabel") and a.tag == b.tag):
                 self.replaced.append(u)
             elif b.tag in ("Control", "Indicator") and diff and set(diff) <= {"value", "items", "description"} and self.grown(was.names(u), now.names(u)) is None:
                 self.values.append(u)
@@ -242,6 +244,13 @@ class Patch(heap_edit.DiagramEdit):
         for u in self.lost:
             if was.el[u].tag in BORDER:
                 raise Refusal("borderChanged", "%s %s is gone, which is not patched yet" % (was.el[u].tag, u))
+
+    def array_dco(self, u):
+        """The data object of a plain array constant, or None. Its value is one field, so a new value is written there and the
+        constant keeps its look; exchanged, a vertical one lay flat and its index display was gone."""
+        t = next((self.defs.get(t) for (x, n, k, s), t in self.ends().items() if x == u), None)
+        dco = t.find("dco") if t is not None else None
+        return dco if dco is not None and dco.find("ConstValue") is not None and dco.find("ddo") is not None and dco.find("ddo").get("class") == "indArr" else None
 
     @staticmethod
     def grown(a, b):
@@ -393,6 +402,13 @@ class Patch(heap_edit.DiagramEdit):
                     for c, d in zip(x, y):
                         pair(c, d)
         pair(doc, back)
+        # the composer puts a Boolean case's False frame first whatever the document's order: what is left of the comments goes by text
+        rest = [e for e in back.iter("FreeLabel") if e.get("uid") not in out]
+        for a in doc.iter("FreeLabel"):
+            b = next((e for e in rest if un(e.get("comment") or "") == un(a.get("comment") or "")), None) if a.get("uid") not in out.values() else None
+            if b is not None:
+                rest.remove(b)
+                out[b.get("uid")] = a.get("uid")
         return out
 
     # ---- moving over -------------------------------------------------------------------------
@@ -420,6 +436,7 @@ class Patch(heap_edit.DiagramEdit):
     def move(self):
         """Copies of the donor's objects with uids and types of this file; self.made: element -> its heap object here."""
         d = self.donor
+        self.note_arrays(d.bd)
         self.made, self.map = {}, {}      # self.map: a donor uid -> the uid here
         objs = {u: self.object_of(u) for u in self.tops}
         edge = self.edge()      # [(copy of a heap object, where it goes)] of the borders
@@ -747,6 +764,46 @@ class Patch(heap_edit.DiagramEdit):
             t, l, bt, r = lvheap.parse_bounds(c.text)
             c.text = lvheap.fmt_bounds((t + dy, l + dx, bt + dy, r + dx))
 
+    # An array constant names its place a second time, in nRC and oRC: minus its ABSOLUTE place on the diagram, minus an offset
+    # (aixml2vi.set_array_anchors). Left behind when the constant moves, LabVIEW drew a grid of elements over a third of the
+    # diagram, and every value was still right (2026-12-27).
+    @staticmethod
+    def array_places(bd):
+        """[(array, (top, left) on the diagram)] of the array constants with such a pair."""
+        up, out = {c: q for q in bd.iter() for c in q}, []
+        for a in bd.iter():
+            if a.get("class") != "indArr" or not aixml2vi._position_pair(a) or a.find("bounds") is None:
+                continue
+            at, al = lvheap.parse_bounds(a.findtext("bounds"))[:2]
+            e, dco = a, False
+            while e in up:
+                e = up[e]
+                if e.get("class") == "stdClust":      # a cluster's field: its pair is relative to the cluster
+                    break
+                dco = dco or e.get("class") == "bDConstDCO"
+                if e.find("bounds") is not None and (e.find("diagramList") is not None or e.get("class") in aixml2vi.COLLECTION_CLASSES):
+                    t, l = lvheap.parse_bounds(e.findtext("bounds"))[:2]
+                    at, al = at + t, al + l
+            else:
+                if dco:
+                    out.append((a, (at, al)))
+        return out
+
+    @classmethod
+    def note_arrays(cls, bd):
+        for a, at in cls.array_places(bd):
+            a.set("_at", "%d,%d" % at)
+
+    def move_anchors(self):
+        for a, (t, l) in self.array_places(self.bd):
+            if a.get("_at"):
+                t0, l0 = map(int, a.get("_at").split(","))
+                for c in aixml2vi._position_pair(a):
+                    h, v = aixml2vi._pair_values(c)
+                    c.text = "(%d, %d)" % (h - (l - l0), v - (t - t0))
+        for a in self.bd.iter():
+            a.attrib.pop("_at", None)
+
     def box(self, obj):
         b = self.box_el(obj)
         return lvheap.parse_bounds(b.text) if b is not None and b.text else None
@@ -1022,6 +1079,7 @@ class Patch(heap_edit.DiagramEdit):
     def apply(self, was, now, args=()):
         self.plan(was, now)
         self.pushed = set()
+        self.note_arrays(self.bd)
         self.before = collections.Counter(t for s in self.signals() for t in self.sig_terms(s))
         known = set(self.defs) | {e.get("uid") for e in (self.fp.iter() if self.fp is not None else []) if e.get("class")}
         self.loose = {e.get("uid") for e in self.bd.iter() if e.get("uid") and not e.get("class") and e.get("uid") not in known}
@@ -1079,6 +1137,7 @@ class Patch(heap_edit.DiagramEdit):
             if m is not None and hasattr(self, "_top"):
                 m.set("Value", str(self._top))
             res = self.route(touched)
+            self.move_anchors()
             self.sound()
             self.stamp()
             return {"unchanged": not (work or self.lost or touched or self.description is not None),
@@ -1204,6 +1263,13 @@ class Patch(heap_edit.DiagramEdit):
 
     def set_default(self, u):
         """A control's default value, or a ring's or enum's items: out of the composed twin, the control itself stays."""
+        if self.now.el[u].tag == "Constant":
+            new = self.donor.array_dco(u)
+            if new is None:
+                raise Refusal("objectNotFound", "the composed constant %s holds no value" % u)
+            self.array_dco(u).find("ConstValue").text = new.findtext("ConstValue")
+            return
+
         def of(fp, ddo):
             f = next((x for x in fp.iter("SL__arrayElement") if x.get("class") == "fPDCO" and x.find("ddo") is not None and x.find("ddo").get("uid") == ddo), None)
             if f is None:

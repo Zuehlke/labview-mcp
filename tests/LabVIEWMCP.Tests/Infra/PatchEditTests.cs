@@ -308,4 +308,69 @@ public sealed class PatchEditTests
         }
         Assert.Equal(change ? 3 : 0, r.After!.Descendants("FreeLabel").Count(c => c.Attribute("comment")!.Value.StartsWith("Changed")));
     }
+
+    /// <summary>A changed array constant keeps its object, and one that is exchanged takes its anchor (nRC, oRC) along: left at the
+    /// composed place, LabVIEW drew a grid of elements over a third of the diagram while every value was right (2026-12-27).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_changed_array_constant_stays_where_it_is_drawn(bool exchanged)
+    {
+        if (ShippingExamples.Find(@"Strings\Unflatten From JSON.vi") is not { } example) return;
+        XElement? heap = null;
+        var r = await PatchAsync(vi =>
+        {
+            var c = vi.Descendants("Constant").Single(e => e.Attribute("value")!.Value == "[Data,1,3]");
+            c.SetAttributeValue("value", "[Data,1,1]");
+            if (exchanged) c.SetAttributeValue("_name", "Cell path");
+        }, example, async (setup, vi) =>
+        {
+            var dir = Path.Combine(Path.GetDirectoryName(vi)!, "back");
+            Directory.CreateDirectory(dir);
+            var run = await PyLabview.RunAsync(setup.Bundle, setup.Bundle.ReadRsrcPy, ["-x", "-i", vi, "-m", Path.Combine(dir, "Out.xml")], 120, default);
+            Assert.True(run.ExitCode == 0, run.StdErr);
+            heap = XDocument.Load(Directory.GetFiles(dir, "*BDHb*.xml").Single()).Root;
+        });
+        if (r is null) return;
+        Assert.True(r.Exit == 0, r.Error);
+        var dco = heap!.Descendants("dco").Single(d => d.Element("ConstValue")?.Value.Trim() == "00000003000000044461746100000001310000000131");
+        Assert.Equal(!exchanged, dco.Attribute("uid")!.Value == "1511");
+        static int[] Numbers(XElement e) => [.. e.Value.Trim().Trim('(', ')').Split(',').Select(n => int.Parse(n))];
+        var array = dco.Element("ddo")!;
+        var box = Numbers(array.Element("bounds")!);
+        foreach (var name in new[] { "nRC", "oRC" })
+        {
+            var at = Numbers(array.Element(name)!);      // (h, v), negated
+            Assert.InRange(-at[0], box[1], box[3]);
+            Assert.InRange(-at[1], box[0], box[2]);
+        }
+    }
+
+    /// <summary>Refused with objectNotFound until 2026-12-27: the composer puts a Boolean case's False frame first.</summary>
+    [Fact]
+    public async Task A_comment_of_a_case_frame_changes_together_with_a_new_tunnel()
+    {
+        if (ShippingExamples.Find(@"Mathematics\Probability and Statistics\subVIs\Stem-and-Leaf Plot.vi") is not { } example) return;
+        var r = await PatchAsync(vi =>
+        {
+            vi.Descendants("FreeLabel").Single(e => e.Attribute("comment")!.Value == "Array is empty so do nothing")
+                .SetAttributeValue("comment", "Array is empty so return 0");
+            var structure = vi.Descendants("Structure").Single(e => e.Attribute("uid")!.Value == "91");
+            var frames = structure.Elements("CaseFrame").ToList();
+            var minimum = vi.Descendants("Node").Single(e => e.Attribute("uid")!.Value == "697");
+            frames[0].Add(new XElement("Constant", new XAttribute("_name", "none"), new XAttribute("type", "double"), new XAttribute("uid", "90001"),
+                new XAttribute("uid_parent", "98"), new XAttribute("value", "0"), new XAttribute("outputs", "value:90001.value")));
+            frames[0].Add(Tunnel("90002", "98", "inputs", "value:90001.value"));
+            frames[1].Add(Tunnel("90003", "124", "inputs", "value:697.min value"));
+            structure.Add(Tunnel("90004", "91", "outputs", "value:90004.value"));
+            vi.Add(new XElement("Indicator", new XAttribute("_name", "Smallest"), new XAttribute("type", "double"), new XAttribute("uid", "90005"),
+                new XAttribute("uid_parent", "root"), new XAttribute("value", "0"), new XAttribute("inputs", "value:90004.value")));
+        }, example);
+        if (r is null) return;
+        Assert.True(r.Exit == 0, r.Error);
+        Assert.Contains(r.After!.Descendants("FreeLabel"), c => c.Attribute("comment")!.Value == "Array is empty so return 0");
+
+        static XElement Tunnel(string uid, string parent, string side, string net) => new("Tunnel", new XAttribute("_id", "Out2"),
+            new XAttribute("uid", uid), new XAttribute("uid_parent", parent), new XAttribute(side, net));
+    }
 }
