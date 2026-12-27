@@ -6767,7 +6767,7 @@ class Composer:
                                   "names the event" % el.get("uid"))
             u = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "UserEvent", "Format": "inline", "Label": lab})
             inner = copy.deepcopy(dt)
-            inner.set("Label", lab)
+            set_label(inner, lab)       # a bound typedef constant feeds it: never on the wrapper
             u.append(inner)
             new_types[idx_of[id(by_name["user event"])]] = u
         if name == "Read from Text File" and (el.get("readLines") or "").lower() == "true" \
