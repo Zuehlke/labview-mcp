@@ -742,9 +742,15 @@ project callees). It compares your document with the VI by uid and writes the di
 - **All changes of the request in ONE document and one call.** Comments, descriptions, new controls on free
   connector slots, constants' values, new cases and tunnels all go this way.
 - The pristine export need NOT validate: a VI the composer refuses as a whole is edited all the same.
-- `route: "patched"`, `ok: true`: the edit is in the file and verified against your document.
-  Skip Phases 6, 7b and 8 (nothing was lost: icon, layout and comments are there) and go to Phase 7. Look at
-  it once with `lvai_render_diagrams`; where the new objects stand badly, say so - a layout of
+- A new case frame goes last among its structure's frames. The lines after `</VI>` cannot be changed, so neither the place of a
+  new control nor a text on the panel can be given there (`trailerChanged`).
+- **Wait for its answer before you run, export or render the VI**: it may be `stillRunning` (`lvai_job_status`).
+- `route: "patched"`, `ok: true`: the edit is in the file and verified against your document. `execState: null` means
+  LabVIEW did not answer: the VI is then NOT checked.
+  Skip Phases 6, 7b and 8 (nothing was lost: icon, layout and comments are there) and go to Phase 7. ALWAYS look at
+  it with `lvai_render_diagrams`, also at the PANEL (`<name>p.png` in its output folder, not named in the answer): a new control
+  goes below all others, maybe outside the window, and its label may be cut. The answer does not say so.
+  Where the new objects stand badly, say so - a layout of
   the WHOLE diagram (`lvai_layout_diagram`) also moves what the developer placed, so run it only when asked.
 - `ok: false` with `route: "patched"`: the edit is in the file and the VI is not executable. Read `errors`,
   correct the document against a FRESH export and call again, or put `backupPath` back.

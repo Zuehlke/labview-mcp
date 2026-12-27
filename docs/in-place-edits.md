@@ -1068,6 +1068,46 @@ The examples the composer refuses are 147, not 136: a time limit had left 11 out
 refused (8 `lockedCode`, 3 `netTwoSources`, 1 `panelLayout`, 1 `notWritable`), none by the reading back. Merged with `claude/codegen-integration`: all 23 edits patched and
 right, 137 of the 147 written.
 
+**By real agents, 2026-12-27.** 23 agents, one task each in the user's words, up to 13 at a time on one server and one LabVIEW,
+with `labview-vi-editor.md` as their instructions. All 23 edits went into the original, none was regenerated. Run against
+expectations written before: 22 right; the 23rd counted "how often the value changed" without the first call (2, expected 3), which
+the task leaves open. 17 of the 23 reworked the file by hand after the tool's answer (`pylv_extract`/`pylv_rebuild`, one with a script of its own),
+mostly to move or widen what the tool had placed badly. So the values are right and the look is not yet.
+
+Found by it and FIXED (each with a test that fails without the fix):
+
+- A comment made in LabVIEW owns an arrow (`attachment`). Changed or removed without it, or put before the arrows in the z order,
+  LabVIEW ended while loading the file (`Fatal insanities`), for every agent on it. The scripted runs above had no edit of such a comment.
+- An array constant names its place twice, in `bounds` and in `nRC`/`oRC` (minus its absolute place). Exchanged or moved with the
+  old pair, LabVIEW drew a grid of elements over a third of the diagram, with every value right (3 agents). The pair moves along
+  now, and a changed VALUE is written into the constant's `ConstValue`: object, size and look stay. More elements than the constant shows are
+  hidden, as in LabVIEW.
+- A changed comment in a Boolean case's frame beside a new tunnel was `objectNotFound`: the composer puts the False frame first.
+- The server's rewritten copy of a document went by its file name alone (`LabVIEWMCP\symbolic`, `\repaired`), so two agents with an
+  `edited.xml` each shared one: one was refused over the other's text (`claude/same-named-sources`).
+
+Found and OPEN:
+
+- A new control or indicator goes below all others, often outside the visible window, also where a tab control fills the panel, and the
+  answer is `ok: true` without a warning. A `place` entry for a new uid is refused (`trailerChanged`). The visible area can be
+  read: the pane's `bounds` give the size, its `origin` is (x, y) of the scroll position with the sign turned (181 of 187
+  objects of NI's scrolled panels lie inside).
+- Labels of new objects are cut ("Peak" as "Pe", "Largest Average" as "Largest"): the box is too narrow, and `fontid` is the
+  composed file's, not looked up in this VI's font table (one label came out large and bold).
+- New nodes are seated by their FIRST source only and can stand far from the others, over wires or above the diagram; a grown
+  structure can leave a foreign wire behind another one. New controls have the classic look on a Silver panel.
+- A changed comment loses bold runs. Panel texts (`paneltext`) cannot be changed.
+- `typeUnknown` for a wire from `Index Array`'s subarray output (Financial Forecasting.vi, uid 441).
+- `ok: true` with `execState: null` when LabVIEW does not answer; `labviewVanished` blames the edited VI also when LabVIEW was
+  gone before, and leaves the file in place. While LabVIEW is gone, parallel ActiveX calls start one that the server ends again.
+- `badArguments` for `aiXmlFilePath` does not say that the file does not exist (19 of 23 agents ran into it). The answer names
+  no new uids. `audit` says "Fix it now" of faults the VI had before.
+- Other tools: `lvai_set_constant` reaches no constant without a label (a `uid` would do). `lvai_run_vi_and_read_values` refuses
+  a JSON array for an array whose element has a name (`double.Numeric`), and `expectJson` on a control reads "(not on the panel)".
+  `lvai_render_diagrams` writes the panel's picture (`...p.png`) without naming it. `lvai_replace_controls` narrows a label again.
+- LabVIEW's own crash reports lie in `Documents\LabVIEW Data\LVInternalReports\LabVIEW\<version>`; `labviewHealth.lastCrash` does not
+  read them and was empty after these.
+
 **Not done:** two DQMH `Init Module.vi` are refused (`objectNotFound`, a changed constant), cause not looked for; the new wires take the composer's plain routes, not the layout engine's; a new control
 goes under the others at the left. Not measured: classes and libraries saved by another LabVIEW version, the 32-bit LabVIEW.
 
