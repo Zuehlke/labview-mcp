@@ -592,8 +592,8 @@ on the arm-1 artefacts). Before the fix the answer was `clean` with no `paneChec
 
 Productised as the terminal key `ctl` (section 2): `lvai_generate_contract_stubs` writes it into
 the stub's AIXML when the `.ctl` exists, the composer binds it in the file, and the answer lists
-`typedefsBound` per stub - or `typedefsNotBound` with the reason (the `.ctl` not there yet; a
-library's typedef or an array, which only LabVIEW's Replace binds). A stub left plain is safe since
+`typedefsBound` per stub - or `typedefsNotBound` with the reason (the `.ctl` not there yet; an
+array typedef, which only LabVIEW's Replace binds; a library's typedef was on this list until 2026-12-27). A stub left plain is safe since
 the fix above, but its callers' saved dots are only right once they are regenerated or LabVIEW
 answers for them. So: create the typedefs BEFORE the stubs.
 

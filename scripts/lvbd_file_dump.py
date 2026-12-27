@@ -328,11 +328,11 @@ class Dump:
         b = h.box(dco, "termBounds")
         return (b[0], b[1]) if b else None
 
-    def line(self, cls, box, frames=0, terms="", tunnels="", own="^0", frame=None, srs="", total=None, text="", selw=0):
+    def line(self, cls, box, frames=0, terms="", tunnels="", own="^0", frame=None, srs="", total=None, text="", selw=0, below=""):
         if total is None:
             total = (box[0], box[1], box[0] + box[2], box[1] + box[3])
         return ["%s" % cls, "%d" % box[0], "%d" % box[1], "%d" % box[2], "%d" % box[3], "%d" % frames,
-                terms, tunnels, own, "%d^%d" % (frame or (0, 0)), srs, "%d^%d^%d^%d" % total, text, "%d" % selw]
+                terms, tunnels, own, "%d^%d" % (frame or (0, 0)), srs, "%d^%d^%d^%d" % total, text, "%d" % selw] + ([below] if below else [])
 
     # ---- constants -----------------------------------------------------------------------
     def constant(self, dco):
@@ -496,7 +496,7 @@ class Dump:
         elif cls in ("nMux", "eventDataNode") and any(n == "output cluster" for n, _, _ in terms):
             name = "NamedBundler"
         struct = e if cls != "xNode" and e.find("diagramList") is not None and len(e.find("diagramList")) else None
-        tunnels, srs = [], []
+        tunnels, srs, below = [], [], []
         if struct is not None:
             tun = e.find("tunnelList")
             for u in ([] if tun is None else tun):
@@ -507,6 +507,8 @@ class Dump:
                 dco = h.res(h.res(t).find("dco"))
                 if dco is not None and dco.get("class") == "rSR":
                     srs.append(h.box(dco, "termBounds"))
+                    # a STACKED register: what its further left terminals need under the first
+                    below.append(max(0, len(dco.findall("lsrDCOList/SL__arrayElement")) - 1) * srs[-1][3])
         box, total = _with_label(base, _label(h, e, shift))
         frames = len(struct.find("diagramList")) if struct is not None else 0
         # selw: the width of a Case, Event or Disable Structure's selector label as saved - the
@@ -516,7 +518,7 @@ class Dump:
         selw = (lambda b: b[3] - b[1])([int(v) for v in sel.strip("() ").split(",")]) if sel else 0
         return (self.line(name, box, frames=frames, terms=_fmt_terms(terms), tunnels=_fmt_boxes(tunnels),
                           frame=(base[2], base[3]) if struct is not None else None, srs=_fmt_boxes(srs), total=total,
-                          selw=selw),
+                          selw=selw, below="~".join(map(str, below)) if any(below) else ""),
                 struct, box)
 
 

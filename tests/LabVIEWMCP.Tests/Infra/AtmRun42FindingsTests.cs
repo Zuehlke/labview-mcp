@@ -15,7 +15,7 @@ public sealed class AtmRun42FindingsTests
         <VI _name="Register Probe.vi" description="Counts in a shift register.">
           <Constant _name="Start" type="int32" uid="4210" uid_parent="root" value="0" outputs="value:4210.value" />
           <Constant _name="Turns" type="int32" uid="4211" uid_parent="root" value="3" outputs="value:4211.value" />
-          <Structure _name="For Loop" {loop} uid_parent="root" count="4211.value" iterator="">
+          <Structure _name="For Loop" {loop} uid_parent="root" count="" maxin="4211.value" maxout="">
             <ShiftReg {register} uid_parent="4220">
               <Left uid="4223" uid_parent="4222" inputs="value:4210.value" outputs="value:4223.value" />
               <Right uid="4224" uid_parent="4222" inputs="value:4225.x+1" outputs="value:4224.value" />

@@ -316,6 +316,37 @@ Not bound: the list in `docs/aixml-reference.md`, "THE COMPOSER BINDS IT IN THE 
 The typedef AROUND a changed one is saved by `lvai_resave_callers` too, since the same day
 (`docs/typedef-disconnect.md` §16).
 
+### 3f. A LIBRARY'S typedef is composed bound (issue #301, 2026-12-27)
+
+Until then the composer left every typedef a library owns to LabVIEW's Replace ("its link names the
+library"). Every typedef of a DQMH module is one, so a module exported and composed again lost them all in
+the file: of the two DQMH examples Template Example and Thermal Chamber (226 VIs), 1 instance was bound and
+237 were not. Taken over from Matthias Müller's fork and merged with §3e:
+
+- the link carries the qualified name, `Lib.lvlib` and `Config.ctl` as two strings, as a member VI's does;
+- a `.ctl`'s own link to a typedef of ITS library is saved relative (`LinkSaveFlag` 2) and is completed with
+  the library before the two are matched;
+- an outer `.ctl` can hold an OLDER copy of an inner typedef (DQMH's event clusters do). The inner `.ctl`
+  itself then says what is a typedef in it;
+- `TypedLinkFlags` is 2048 per heap: on a `TDCC` whose holders are all nested, and on the `VICC` when either
+  `TDCC` has it. The composer decided it per `.ctl` before;
+- a control carries the `stamp` of its typedef, and `kSLHDefaultValueMatchesCtlVI` only where its value is the
+  `.ctl`'s: without them LabVIEW replaced the control's own default on load.
+
+Afterwards: 238 of 238 bound (32 and 206), and all 226 VIs executable in LabVIEW 2026 - two of them, which the
+composer still refuses, are the originals. The files alone had looked right one step earlier, with 53 VIs broken:
+
+**A user event of a bound typedef.** `Create User Event` put the event's label on the TypeDef instead of on the
+type inside it. With a flat cluster LabVIEW read that; with a typedef INSIDE the cluster it answered `LabVIEW
+load error code 1` for the VI and nothing more, its log `Could not find space in ReferenceList`. Three VIs did
+not open and 50 callers were broken. Found by binding one constant at a time.
+
+**A SHOWN label of a bound constant** lies inside the holder, above the body: label (0, 0, 15, 64), body from 15
+down, holder 53 x 64. It was drawn over the 38 x 38 icon and past the holder, `Insane Type Definition {graphics}`
+at each load. The holder grows upwards now, so the body and its wires stay where the layout put them.
+
+The binds of an EXISTING VI's pane or constant and of a class field still refuse a library's typedef.
+
 ## 4. Finding the dots — `scripts/lvbd_coercion_dots.xml`, `lvai_coercion_dots`
 
 `{LV.Terminal}` carries `Name`, `Coercion Dot?`, `Connected Wire` and `Type Descriptor`.

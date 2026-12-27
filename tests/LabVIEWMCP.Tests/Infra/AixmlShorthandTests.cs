@@ -206,6 +206,22 @@ public sealed class AixmlShorthandTests
     }
 
     [Fact]
+    public void A_dynframe_trailer_drives_its_in_net_and_reads_its_out_net()
+    {
+        var xml = """
+            <VI _name="X.vi" description="d">
+              <Node _name="Register For Events" uid="reg" uid_parent="root" inputs="event registration refnum:inc.x+1"/>
+              <Node _name="Increment" uid="inc" uid_parent="root" inputs="x:"/>
+            </VI>
+            <?lvmcp dynframe uid="fr" in="inc.x+1" out="reg.event registration refnum"?>
+            """;
+        var root = XDocument.Parse(AixmlShorthand.Expand(xml).Xml).Root!;
+        Assert.Equal("event registration refnum:reg.event registration refnum",
+                     Of(root, "reg").Attribute("outputs")!.Value);
+        Assert.Null(Of(root, "inc").Attribute("outputs"));
+    }
+
+    [Fact]
     public void Case_tunnels_get_outputs_on_the_side_the_data_leaves()
     {
         var xml = """

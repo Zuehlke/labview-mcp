@@ -1071,7 +1071,8 @@ right, 137 of the 147 written.
 
 **Merged with main at 0429d1a8, 2026-12-27.** The reader names the typedef of an array's element on the array since 2026-12-25; the
 reading back did not and refused two right files as `notVerified`. It passes the heaps now: 134 of the 147 written again, the same
-13 refused. The 3 `netTwoSources` are the reader's: a For Loop whose `count` and `maxout` nets get one name.
+13 refused. The 3 `netTwoSources` were the reader's (a For Loop whose `count` and `maxout` nets got one name); with main at d9f1b177,
+which names them apart, 137 are written and 10 refused: 8 `lockedCode`, 1 `panelLayout`, 1 `notWritable`.
 
 **By real agents, 2026-12-27.** 23 agents, one task each in the user's words, up to 13 at a time on one server and one LabVIEW,
 with `labview-vi-editor.md` as their instructions. All 23 edits went into the original, none was regenerated. Run against

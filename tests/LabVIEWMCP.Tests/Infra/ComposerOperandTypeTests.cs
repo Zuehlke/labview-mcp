@@ -31,7 +31,7 @@ public sealed class ComposerOperandTypeTests : IDisposable
 
     private static readonly Dictionary<string, string> Out = new()
     {
-        ["Select"] = @"s? t\3Af", ["Add"] = "x+y", ["Equal?"] = "x = y?", ["Not Equal?"] = "x != y?",
+        ["Select"] = @"s? t\3Af", ["Add"] = "x+y", ["Equal?"] = "x = y?", ["Not Equal?"] = "x != y?", ["Divide"] = "x/y",
     };
 
     private static string Node(string name, string extra = "") =>
@@ -83,6 +83,36 @@ public sealed class ComposerOperandTypeTests : IDisposable
                 var tid = int.Parse(Regex.Match(e.Element("dco")!.Element("typeDesc")!.Value, @"\d+").Value, CultureInfo.InvariantCulture);
                 return (Short(flat[top[shift + tid - 1]]), (((long?)e.Element("objFlags") ?? 0) & 0x40000) != 0);
             });
+    }
+
+    /// <summary>What the wired inputs settle and the part's donor used to answer (issue #296): integers
+    /// divide to a double, an enum among them too, and at equal width the UNSIGNED type wins.</summary>
+    [Theory]
+    [InlineData("Divide", "int32", "int32", "NumFloat64")]
+    [InlineData("Divide", M, "int32", "NumFloat64")]
+    [InlineData("Divide", "single", "int32", "NumFloat32")]
+    [InlineData("Divide", "array{int32}", "int32", "[NumFloat64")]
+    [InlineData("Add", "int32", "uint32", "NumUInt32")]
+    [InlineData("Add", "uint8", "int8", "NumUInt8")]
+    [InlineData("Add", "array{int32}", "double", "[NumFloat64")]
+    public async Task The_result_follows_the_wired_inputs(string node, string x, string y, string expected)
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return;
+        var (exit, error, vi) = await ComposeAsync(setup, Operand(4201, "x", x) + Operand(4202, "y", y) + Node(node));
+        Assert.True(exit == 0, error);
+        Assert.Equal(expected, (await TerminalsAsync(setup, vi))["out"].Type);
+    }
+
+    /// <summary>An error cluster goes straight into `Not` and answers ONE boolean, not a cluster.</summary>
+    [Fact]
+    public async Task Not_of_an_error_cluster_answers_a_boolean()
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return;
+        var (exit, error, vi) = await ComposeAsync(setup,
+            """<Control _name="error in" type="cluster{bool.status,int32.code,string.source}" uid="4201" value="[false,0,]" outputs="value:4201.value"/>""" +
+            """<Node _name="Not" inputs="x:4201.value" outputs=".not. x?:4203.r" uid="4203"/>""");
+        Assert.True(exit == 0, error);
+        Assert.Equal("Boolean", (await TerminalsAsync(setup, vi))["out"].Type);
     }
 
     /// <summary>parmIndex 3/1 is Select's t/f; a two-operand primitive has x and y at 2 and 1.</summary>

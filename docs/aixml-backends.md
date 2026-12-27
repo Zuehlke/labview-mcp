@@ -4970,6 +4970,228 @@ cluster arrays in clusters in cluster arrays, error clusters in an array and in 
 map - all drawn in place. A VI composed before this keeps its empty clusters until it is composed
 again. Not measured: a cluster inside a refnum control (left as it was).
 
+## A For Loop's `i` and `N` had one net name (fixed 2026-12-24)
+
+The reader named the nets of a loop's `count=` (the iteration terminal) and `maxout=` (the inner `N`)
+both `<uid>.value`. Where both are wired, the composer kept the later source and every reader of `i` got
+the count: NI's 3D Scatter Graph.vi divides `i` by `N`, and its edited copy divided `N` by `N` -
+executable, and wrong in silence. It was in 12 of the first 697 NI examples. The second net is `<uid>.value2` now, and the composer REFUSES a document in which two
+outputs name one net, which exports made before that day can still hold: export the VI again.
+## The configuration of an Express VI (2026-12-24)
+
+- **An Express VI lost its configuration, in silence.** It is a VI of its own inside the caller (block `VINS`, linked as
+  `Instance:<n>`); the copy called the template in `vi.lib` instead. Measured in LabVIEW 2026: NI's Scaling and Mapping
+  example gives 93.98 dB for 1 Pa, its copy gave 1. The reader now writes `<?lvmcp express uid= id= from=?>` - the hash of
+  the instance and the file that holds it - and the composer copies the instance out of that file, or refuses by name
+  where it is gone. A call WITHOUT the line is a new Express VI with the template's defaults. This also opened the
+  Simulate Signal examples, whose terminals exist only on the instance.
+## Keep a Feedback Node's delay and its initializer inside a loop (2026-12-24)
+
+- **A Feedback Node's delay** was neither read nor written: `delay="5"` came back as 1 with no word. Its initializer may be
+  wired from inside the loop or in any frame now - it sits on the node then, as in Light a Scene.vi - which was refused.
+  Measured: delays 1, 2, 3 and 300, an array initializer. "From inside" includes what a structure in the loop
+  hands on through its tunnels and the loop's own `i` and inner N, refused at first (2026-12-27).
+## A primitive's result typed by its part donor, and a double at a case selector (fixed 2026-12-24)
+
+**Symptom.** Documents LabVIEW runs were refused behind an ordinary primitive: `Index Array: a
+Boolean input is not composable yet` after `Greater?(array, scalar)`, `a concatenating output needs
+an array inside`, `string selectors on a NumFloat64 wire` after `Interleave 1D Arrays` of strings.
+
+**Cause.** `add_node` gave an output wire the coerced type of the inputs that SHARED a type in the
+VI the part was cut from; where they did not, the donor's own type stayed. Over 394 random programs
+1 wire in 18 was held for another type than LabVIEW gives it: `Divide` of two int32 an int32,
+`Add Array Elements` of int32 a double, `And(bool, array)` one boolean. LabVIEW re-derives such a
+wire on load, so the VI ran; what the composer built NEXT was typed from it, or refused.
+`result_type` now derives the result from the wired inputs for the primitives where they settle it.
+
+**The coercion table is measured**, `x+y` over all 100 pairs of ten representations: the wider
+one wins, any integer with a single is a single, and at EQUAL WIDTH the UNSIGNED type wins (int32 +
+uint32 is uint32). `NUM_RANK` had the signed one winning. `Divide` of any two integers is a double.
+
+**A double may select an integer case.** LabVIEW coerces it to int32, rounding to the nearest even:
+1.5 and 2.5 take `2`, 0.5 takes `0`, 1e12 takes `2147483647`; the selector inside the frame is that
+int32. It was refused as `an integer case on a NumFloat64 wire`. **The caseSel TERMINAL must be
+typed int32**: with the double on it and a range among the frames (`1..3`, `8..`) LabVIEW dies on
+load - `Fatal insanities(0x00020000)`, DAbort 0x1A7102DF, `fpsane.cpp(560)`.
+
+**Merged with the operand rules of 2026-12-25** (2026-12-27): a comparison stays with `compared_type`,
+which knows clusters, and an enum or a typedef among the operands with `adapt_operands`; only an integer
+that one leaves on a `Divide` still becomes the double. One operand keeps its own type, a typedef included,
+and an error cluster into `Not` answers a boolean. Run in LabVIEW 2026 32-bit against values fixed
+beforehand, composed directly and after an export: coercion at all four widths in both orders, the
+selectors above, `Interleave 1D Arrays` of strings, `And` / `Exclusive Or` of a scalar and an array.
+
+## An unwired input with terminal flag 0x4000 (2026-12-24)
+
+- **An unwired input that LabVIEW saved with terminal flag 0x4000** (`error in` of a Destroy User Event) was read as an
+  OUTPUT. A terminal of such a flag that nothing drives is an input now.
+
+## A registration made again in an event frame (2026-12-24)
+
+- **A registration made again inside an event frame** lost both its wires, and the copy was refused ("the registration
+  refnum wired in is not typed"): each frame has its own pair of dynamic event terminals, which NI's AIXML cannot name.
+  The reader writes `<?lvmcp dynframe uid="<frame>" in="<net>" out="<net>"?>` after `</VI>`: `in` is what the left one
+  gives inside the frame, `out` what the right one takes. All seven DQMH API testers do it.
+
+## An event registered from a cluster field (2026-12-24)
+
+- **An event registered from a cluster's field** is named by the FIELD (`Unbundle By Name` -> Register For Events), where
+  the composer named it by its payload, `Calibrate DAQ Argument`, or `#5` where that is a typedef: "no registration
+  carries the user event". Field and datatype label are found through tunnels too, also for Create User Event.
+
+## An event data field inside a cluster (2026-12-24)
+
+- **An Event Data Node reading a field INSIDE a payload's cluster** was read as the bare field name and refused as "no
+  field". It is written by its path now, `Settings.Signal Type`, as on Unbundle By Name; a bare name still composes
+  where only one field has it.
+
+## Line breaks in a VI description (2026-12-24)
+
+- **A line break in a description doubled**: LabVIEW stores CR LF, and the composer wrote the CR raw into the XML, where
+  the next parser turns it into a second LF. It is written as `&#x0D;` now.
+
+## Know the scripting members seven DQMH VIs use (2026-12-24)
+
+- **Scripting members seven DQMH VIs use** were not in the table: the properties `Find Callers` (project item), `UID` and
+  `IsOnBD?` (GObject), `BGColor` (text), `Owner` (wire, Event Structure), `Top` (Event Structure), `FrameCount` (Case
+  Structure), `InputCnt` (Build Array), `TermVis` (subVI), and the application's method `Save All`. Codes and types were
+  harvested from those installed VIs (`harvest_parts.py --props`), none is inferred.
+
+## Read and compose a polymorphic VI as one (2026-12-24)
+
+- **A polymorphic VI stays polymorphic.** Its panel is 0 x 0, which the reader wrote as `width="-17"` (the scroll bars
+  taken off) and the composer refused. Allowing the size alone would have written an ORDINARY VI with loose calls, so
+  the reader now writes `<?lvmcp polymorph uids= id= menu= selector=?>` after `</VI>` - the instances in menu order, the
+  PolyVI type's number, the names in the menu (`CPST`) and in the selector (`CPSP`) - and the composer writes instrument
+  type `Polymorph` with them. Such a document holds the instances' `Call`s and nothing else, or it is refused. Any
+  other panel below 1 px keeps its place and drops its size.
+
+## Properties inherited through an old class file (2026-12-24)
+
+- **A property inherited from a class whose link is in the old form** was refused as "no property": a class file of
+  LabVIEW 2019 or older names its parent only in `NI.LVClass.ParentClassLinkInfo`. The resolver follows that path now
+  (`External Launch` of DQMH's Cloneable Module Admin, 7 VIs).
+
+## Classes in uninitialized registers and Feedback Nodes (fixed 2026-12-24)
+
+The reader's own export of an unedited NI example did not compose again until this was fixed.
+
+- **A class in an uninitialized shift register.** The `srtype` trailer named the type and not the class; it has
+  `classes="A.lvclass|B.lvclass"` now, one name per `ref{UDClassInst}` in the type.
+- **A class inside a strict VI reference** (`ref{LV.VI}{function{...}}`) was not named by the reader at all.
+- **A class in an uninitialized Feedback Node** is named the same way, in the `classes=` of its `srtype` trailer.
+- **An uninitialized Feedback Node inside a Case, Event or Sequence frame** was refused ("only at the top level or
+  directly in a loop"): 11 of the first 156 refused examples, DQMH's `Obtain Request Events.vi` among them. Its heap
+  form is the top level's. Run in LabVIEW: five iterations through a case on even `i` count 1, 2, 3.
+  One WITH an initializer in a frame keeps it on the node, read on the first call (#298).
+
+## Start Asynchronous Call with a class terminal (2026-12-24)
+
+- **Start Asynchronous Call of a VI that takes a class object** was refused, because `type=` says `UDClassInst` and not
+  which class. The strictly typed refnum wired into `reference` knows it, and the pane is taken from there: every DQMH
+  module's Start Module.vi.
+
+## A typedef owned by a library (2026-12-24)
+
+- **A typedef owned by a library is bound in the file** (`Broadcast Events--cluster.ctl` of every DQMH module): its label
+  names the library, and a typedef held only inside a refnum - a user event's payload - no longer stops it. Before,
+  165 of 525 DQMH VIs lost the link on a constant and 82 on a control or indicator. A typedef with a typedef as
+  a FIELD (`Module Data--cluster.ctl`) is still left to LabVIEW's Replace (`typedefNotBound`).
+
+## Leave the bound state typedefs out of an XControl method's signature (2026-12-24)
+
+- **An XControl method's signature (`VIMS`) leaves out the states LabVIEW hands it** also where they are BOUND typedefs, whose
+  label is on the type inside the TypeDef: composed again, NI's Convert C to F.vi named five parameters and no return value
+  for its one of each. The method itself loaded executable, but LabVIEW took the whole XControl for "not fully defined" and
+  broke every VI holding one (Run Dual Mode Thermometer XControl.vi, whose own copy was right all along).
+
+## The default of a control bound to a typedef (2026-12-24)
+
+- **A bound cluster or picture control lost its own default.** LabVIEW marks an instance with the version of the typedef
+  it was last brought up to (`<stamp>`, the type's `Flag1`) and says whether its value is the .ctl's
+  (`kSLHDefaultValueMatchesCtlVI`). The composer wrote no stamp and always "matches", so LabVIEW updated the control on
+  load and took the .ctl's value. The copy read back equal; only the value LabVIEW loads showed it. Constants kept
+  theirs, and so did controls bound to a .ctl of the file route, whose `Flag1` is 0.
+
+## A typedef with a typedef as a field (2026-12-24)
+
+  165 of 525 DQMH VIs lost the link on a constant and 82 on a control or indicator.
+- **A typedef with a typedef as a FIELD is bound in the file, with the inner link** (`Module Data--cluster.ctl`; until
+  2026-12-25 it was composed plain and left to LabVIEW's Replace, `typedefNotBound`). LabVIEW saves the inner one as a
+  `typeDef` holder of its own inside the outer's body, and its `TDCC` record in LIfp/LIbd carries `TypedLinkFlags`
+  2048 where every holder it names is such an inner one (0 as soon as one is not), as does the `VICC` in LIvi: so in all
+  525 DQMH VIs. An array typedef inside, or a nested `.ctl` that is not found, is still left to Replace.
+
+## Bind a typedef that a refnum carries (2026-12-24)
+
+- **A typedef a REFNUM carries is such a field too.** The data of a queue, notifier or user event is an object inside the
+  refnum, and LabVIEW saves a typedef there as a holder with a nested link (534 of 534 in those VIs). This composer said
+  for one day that it "draws no panel object and needs no holder": it typed the event cluster with the typedefs and left
+  the refnum objects without, and LabVIEW logged `Insane Cluster {value}, owner=Type Definition` when it loaded the copy.
+  Where the event cluster's own copy of an argument typedef is older than the VI's, the argument's `.ctl` says what is a
+  typedef in it.
+
+## A Call of a polymorphic VI (2026-12-24)
+
+- **A `Call` of a polymorphic VI without `instance`** was refused as `has no input 'X' on its pane (has: )`. The refusal
+  names the attribute and lists the instances, spelled as `instance=` takes them.
+
+## Keep a call of a polymorphic VI polymorphic (2026-12-24)
+
+- **A call of a polymorphic VI stays one.** With `instance=` the composer called the instance itself, so 20 of 525 DQMH
+  VIs lost the choice on every `Enqueue Message`, `Search and Replace Pattern` and `Trim Whitespace`. LabVIEW saves the
+  node as `polyIUse` on the INSTANCE's pane, its connectorTM a cluster of the PolyVI type and that pane, and links both:
+  `VIVI`/`IUVI` to the instance, `VIPV`/`PUPV` to the polymorphic VI. `preferredInstIndex` is `FF` for automatic
+  (`adapt="true"`), else the instance's place in hex, counted in the polymorphic VI's root `nodeList` (not in its link
+  records); absent is the first one. Where the polymorphic VI is not found, the instance is still called directly and
+  the report says so. The selector ring LabVIEW can show under the node (`instanceSelector`) is not carried.
+
+## Name the library's version in a link to its member (2026-12-24)
+
+- **A link to a library member names the library's version** (`VILinkLibVersion` in `VIVI`, `IUVI`, `VIPV`, `PUPV`): its
+  `NI.Lib.Version` as four u16, major highest, and a bare major up to 31 as that number. The composer wrote 1 (1.0.0.0)
+  for every one. Copies of `Equation Explorer.vi` and `N channel Pulse and Transition Measurements.vi`, whose polymorphic
+  calls go into libraries of version 14.0.0.0, were broken with "two terminals of different types" - as if LabVIEW chose
+  the instance anew, which is inferred; why other calls with the same wrong number loaded is not known. With this number alone changed both are executable; clearing the
+  "wired" flag of unwired inputs, the order of the links and a fixed instance changed nothing (2026-12-25). Checked on
+  the 331 `VIVI`/`VIPV` links to members in 206 VIs LabVIEW saved: all equal the library's version. Two fields of
+  the record are written only in the full form (any other version) and are zeros there.
+- **So does a link to a library's typedef** (`VICC`, `TDCC`), where the composer wrote 1 as well: in LabVIEW's files 172 of
+  172 and 170 of 170 such records hold the owning library's version (217 VIs of the installation, 2026-12-25); in
+  NI's examples 10 `TDCC` hold 12 for a library of 14.0.0.0, as some `IUVI` do, their `VICC` the current one. Class
+  links (`APILinkLibVersion`) were right already, all of 416 measured. An XControl's `XCXI` and `HXCI` hold 1 whatever
+  version the `.xctl` has (45 `XCXI` with another version, such as 2.0.0.0), and stay 1.
+
+## Select the named instance where an automatic polymorphic selector would take another one (2026-12-24)
+
+- **An automatic selector keeps the instance the document names.** LabVIEW chooses by the WIRED inputs: `Read Key.vi` with
+  `instance="...Read Key (Double).vi" adapt="true"` and `default value` open became `Read Key (Boolean).vi`, the first in
+  the list, on load, and the VI was broken - an agent's first draft, which had run while the instance was called directly.
+  Where an earlier instance fits the wires as well, or another one fits more of them, the named one is selected on the
+  node and the report says so (2026-12-25). Checked on 111 automatic calls of 46 NI examples: no call LabVIEW saved is
+  judged otherwise, but for one whose cached export names a Build Matrix as Build Array.
+
+## Two DQMH examples composed again and loaded (issue #301, 2026-12-27)
+
+The parts of Matthias Müller's fork taken over for #301 were checked together on Delacor's own examples: every VI
+of Template Example (42) and Thermal Chamber (184) exported, composed over a copy of its project, and the copy
+opened in LabVIEW 2026 (32-bit).
+
+- 224 of 226 composed; `Clone Registration AE.vi` (`cond=` on an output tunnel) and `Test TestStand Manager_DQMH
+  API.vi` (a tunnel of unknown type) are still refused and stayed the originals. All 226 are executable.
+- All 238 typedef instances are bound in the file (1 before), and all 32 polymorphic calls are `polyIUse` nodes with
+  the same `preferredInstIndex` as in the originals.
+- **One `PNOM` per accessor VI, with every row that uses it in its list.** The composer wrote one per property row, 14
+  for one accessor of a `Main.vi`; LabVIEW purged them at load (`Purging redundant ... reference`). Now as LabVIEW saves it.
+- What LabVIEW still logs at load for the composed copies and not for the originals, none of it fatal: repaired wire
+  tables (`WireTable::SanityCheck`), and 10 times `Could not find space in ReferenceList` from the three modules'
+  folders. That one is the DWarn of the composed knob above, but these `Main.vi` hold no knob; the cause is open.
+- **`Thermal Chamber Controller` RUNS as the original does** (its API tester driven with `lvai_running_vi`: start, ramp and
+  set point, heater on, status request, heater off, stop): all 20 status lines, the heater state and `last error` are the
+  same, only the simulated temperature differs (39.92 and 39.83). Not measured: the other two modules running.
+- The left terminals of a stacked shift register lay on top of each other in every laid-out VI, values right. The layout
+  did it, not the composer: `docs/diagram-layout.md` 8zc.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
@@ -5284,3 +5506,42 @@ This section stood in the README until 2026-12-16, when the README stopped descr
   back 10 bytes shorter - and LabVIEW then refused the VI with load error code 1 ("Memory is full"),
   AFTER the generate call had read `executable: true`. Five typedefs (two maps, a map of clusters, a
   set, a cluster holding a map) now bind in the file, load, run and render.
+
+The reader named the nets of a loop's `count=` (the iteration terminal) and `maxout=` (the inner `N`)
+both `<uid>.value`. Where both are wired, the composer kept the later source and every reader of `i` got
+the count: NI's 3D Scatter Graph.vi divides `i` by `N`, and its edited copy divided `N` by `N` -
+executable, and wrong in silence. Found by `experiments/semantic-oracle/corpus.py`, 12 of the first 697
+NI examples. The second net is `<uid>.value2` now, and the composer REFUSES a document in which two
+outputs name one net, which exports made before that day can still hold: export the VI again.
+
+## Class objects the edit route refused (fixed 2026-12-24)
+
+Found by `experiments/semantic-oracle/corpus.py`: the reader's own export of an unedited NI example did not
+compose again.
+
+- **`LabVIEW Object` on a front panel.** The root class is built in: it has no `.lvclass`, LabVIEW writes no link
+  record for it, and its type has `MultiItem="0"` (read off NI's `Rotating Tool.lvclass:Turn.vi`). The composer
+  looked for a class file.
+- **A class in an uninitialized shift register.** The `srtype` trailer named the type and not the class; it has
+  `classes="A.lvclass|B.lvclass"` now, one name per `ref{UDClassInst}` in the type.
+- **A class inside a strict VI reference** (`ref{LV.VI}{function{...}}`) was not named by the reader at all.
+- **A library member beyond the caller's surroundings.** A `calllink` was followed for a bare name only. For a
+  member the owner is now looked for beside the linked file and up to five folders above it, and taken only when
+  it resolves to that same file.
+- **An uninitialized Feedback Node** whose next value is made from its previous one - a functional global - had
+  no `srtype` from the reader, though the composer reads one. It is written now, and the node no longer waits for
+  its next value when it has one.
+- **A class constant's shown label.** `labelVisible="true"` was ignored for a class constant: its part comes with
+  a hidden label. It is shown now, and the constant grows to hold it, as LabVIEW draws one.
+
+## Constructs refused on the edit route (fixed 2026-12-24)
+
+- **An uninitialized Feedback Node inside a Case, Event or Sequence frame** was refused ("only at the top level or
+  directly in a loop"): 11 of the first 156 refused examples, DQMH's `Obtain Request Events.vi` among them. Its heap
+  form is the top level's. Run in LabVIEW: five iterations through a case on even `i` count 1, 2, 3.
+  One WITH an initializer in a frame keeps it on the node, read on the first call (#298).
+- **Several elements in one `Array Index / Replace Elements` pair** (swap two elements in place) of a 1D array. Per
+  further element both halves get an element and an index terminal, 8 px a row. Run in LabVIEW with three elements.
+  Several elements of a 2D array are still refused.
+- **`Execution:Retain Wire Values`** of a VI (code 621, `Exec.PostExecutionProbes`), which every DQMH `Init
+  Module.vi` of the examples writes, was not in the property table.

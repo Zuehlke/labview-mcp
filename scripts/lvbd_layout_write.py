@@ -294,11 +294,18 @@ class Writer:
         # a shift register's left terminal stands at the height of its right one: the plan names
         # the right one only (LabVIEW moves both together), and written alone the left one
         # stayed 85 px lower (the user's review, 2026-12-04)
+        # and the further ones of a STACKED register one under the other in the order of its
+        # lsrDCOList, as LabVIEW draws them: all at the first one's height only one was seen (2026-12-27)
+        stacked = {}
+        for d in items:
+            for n, x in enumerate(d.findall("lsrDCOList/SL__arrayElement") if d.get("class") == "rSR" else ()):
+                stacked[x.get("uid")] = n
         for k, d in enumerate(items):
             ref = d.find("rsrDCO")
             if k in taken or d.get("class") != "lSR" or ref is None or ref.get("uid") not in moved:
                 continue
             b, top = rect(d, "termBounds"), moved[ref.get("uid")][0]
+            top += stacked.get(d.get("uid"), 0) * (b[2] - b[0])
             self.edits.append((d, "termBounds", [top, b[1], top + b[2] - b[0], b[3]]))
             taken.add(k)
         # what the plan does not name keeps its place on its border

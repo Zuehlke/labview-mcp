@@ -1,0 +1,72 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="invoke" key="invoke/LV.Application/Save All" source="&lt;labview&gt;\vi.lib\Delacor\Delacor QMH\Libraries\_Scripting Support\Check for Save All Prompt.vi"><types><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0001" HasItem="0" Format="inline" Label="reference" /><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0001" HasItem="0" Format="inline" Label="reference out" /><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Void" Format="inline" Label="Save All" /><TypeDesc Type="Void" Format="inline" Label="Save All" /></types><heap><SL__arrayElement class="invokeNode" uid="663">
+                                                <objFlags>33555072</objFlags>
+                                                <termList elements="6">
+                                                  <SL__arrayElement class="term" uid="669">
+                                                    <dco class="hGrowCItem" uid="670">
+                                                      <objFlags>65536</objFlags>
+                                                      <typeDesc>TypeID(61)</typeDesc>
+                                                      <termBounds>(0, 0, 9, 13)</termBounds>
+                                                      </dco>
+                                                    </SL__arrayElement>
+                                                  <SL__arrayElement class="term" uid="672">
+                                                    <dco class="hGrowCItem" uid="673">
+                                                      <objFlags>262145</objFlags>
+                                                      <typeDesc>TypeID(62)</typeDesc>
+                                                      <termBounds>(0, 51, 9, 64)</termBounds>
+                                                      </dco>
+                                                    </SL__arrayElement>
+                                                  <SL__arrayElement class="term" uid="675">
+                                                    <objFlags>32768</objFlags>
+                                                    <dco class="hGrowCItem" uid="676">
+                                                      <objFlags>131072</objFlags>
+                                                      <typeDesc>TypeID(63)</typeDesc>
+                                                      <termBounds>(9, 0, 18, 13)</termBounds>
+                                                      </dco>
+                                                    </SL__arrayElement>
+                                                  <SL__arrayElement class="term" uid="678">
+                                                    <dco class="hGrowCItem" uid="679">
+                                                      <objFlags>524289</objFlags>
+                                                      <typeDesc>TypeID(64)</typeDesc>
+                                                      <termBounds>(9, 51, 18, 64)</termBounds>
+                                                      </dco>
+                                                    </SL__arrayElement>
+                                                  <SL__arrayElement class="term" uid="681">
+                                                    <dco class="invokeItem" uid="682">
+                                                      <objFlags>196608</objFlags>
+                                                      <typeDesc>TypeID(65)</typeDesc>
+                                                      <termBounds>(18, 0, 34, 32)</termBounds>
+                                                      <privDataList elements="0" />
+                                                      </dco>
+                                                    </SL__arrayElement>
+                                                  <SL__arrayElement class="term" uid="685">
+                                                    <dco class="invokeItem" uid="686">
+                                                      <objFlags>196609</objFlags>
+                                                      <typeDesc>TypeID(66)</typeDesc>
+                                                      <termBounds>(18, 32, 34, 64)</termBounds>
+                                                      <privDataList elements="0" />
+                                                      </dco>
+                                                    </SL__arrayElement>
+                                                  </termList>
+                                                <bounds>(133, 76, 168, 140)</bounds>
+                                                <shortCount>2</shortCount>
+                                                <clumpNum>786435</clumpNum>
+                                                <dcoList elements="2">
+                                                  <SL__arrayElement uid="682" />
+                                                  <SL__arrayElement uid="686" />
+                                                  </dcoList>
+                                                <permDCOList elements="4">
+                                                  <SL__arrayElement uid="670" />
+                                                  <SL__arrayElement uid="673" />
+                                                  <SL__arrayElement uid="676" />
+                                                  <SL__arrayElement uid="679" />
+                                                  </permDCOList>
+                                                <nodeName>"App"</nodeName>
+                                                <oMId>0003</oMId>
+                                                <methName>"Save All"</methName>
+                                                <methCode>2389</methCode>
+                                                <invokeFlags>0408</invokeFlags>
+                                                <propList elements="0" />
+                                                <privDataList elements="0" />
+                                                </SL__arrayElement>
+                                              </heap></part>
