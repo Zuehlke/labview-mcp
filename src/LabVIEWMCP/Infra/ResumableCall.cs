@@ -309,11 +309,11 @@ internal static class ResumableCall
     internal static Task[] Unfinished() =>
         Jobs.Values.Where(j => !j.Work.IsCompleted).Select(Task (j) => j.Work).ToArray();
 
-    /// <summary>For tests: forget every job.</summary>
     /// <summary>When the newest LabVIEW started; a test poses its own, or a LabVIEW started on the machine
     /// a minute ago makes a stored job stale and fails it.</summary>
     internal static Func<DateTimeOffset?> LabviewStart { get; set; } = NewestLabviewStart;
 
+    /// <summary>For tests: forget every job.</summary>
     internal static void Reset()
     {
         foreach (var key in Jobs.Keys) JobStore.Remove(key);
