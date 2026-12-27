@@ -655,6 +655,7 @@ class Resolver:
                 path = lvheap.path_parts(lvheap.parent_link_info(p.text)[1] or b"")
                 return self.linked_file(path[0], path[1], [cls_file]) if path else None
         return None
+
     def class_interfaces(self, cls_file, depth=8):
         """The INTERFACE files a .lvclass implements or inherits, itself first when it is one:
         {normalized path: (file, set of the interfaces IT inherits)} - so the nearest of a set are
