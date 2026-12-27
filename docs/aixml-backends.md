@@ -5372,11 +5372,6 @@ Each document below was refused, or its wire carried a wrong type; composed with
   not two. They are refused by name now (`NO_WAVEFORM`, `ONE_WAVEFORM`). Exponential, the one-input logarithms, Square
   Root and rounding do take one. Open: `Equal?` on an ARRAY of waveforms and a number is broken and not refused.
 
-## The parts of a complex waveform (2026-12-24)
-
-- **Complex To Re/Im and To Polar of a waveform** answer waveforms of doubles; typing them from their input as a plain
-  number stopped the composer with `KeyError: 'MeasureData'`.
-
 ## Refuse the operands LabVIEW does not take together, by name (2026-12-25)
 
 **The error terminals exist only for waveform with waveform** (2026-12-25; until then a waveform and a number with the error
