@@ -4303,7 +4303,7 @@ LabVIEW draws it with the `.ctl`'s own 32 x 32 icon. The box, read off NI's own 
 `Custom.ctl` constant into `Create User Event`) and LabVIEW's box was not measured. It was measured
 on 2026-12-16 for the layout (`diagram-layout.md` §8w) and the exception was forgotten, so the
 Sprinkler main VI stood with two full clusters. The forum's case renders clean now. A constant that a
-`ctl=` binds through LabVIEW's Replace (a library's typedef) keeps the icon view. Existing VIs: the
+`ctl=` binds through LabVIEW's Replace keeps the icon view. Existing VIs: the
 file route of `lvai_layout_diagram` switches both kinds (§8s there). Tests:
 `ErrorConstantLookTests`, `test_node_widths.py`. Probes: `C:\Temp\LVMCP_ConstIcon` (not shipped).
 

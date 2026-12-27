@@ -4934,6 +4934,19 @@ class Composer:
         if annex is not None:
             hparts.append(annex)
         hparts.set("elements", str(len(hparts)))
+        if where == "bd" and label is not None and outer.get("class") == "bDConstDCO" \
+                and not int(label.findtext("objFlags") or 0) & FP_HIDDEN_BIT:
+            # A SHOWN label belongs INSIDE the holder, above the body, as LabVIEW saves it: label (0, 0, 15, 64),
+            # glyph and body from 15 down, holder 53 x 64 (DQMH's Update Set Point.vi). Drawn over the 38 x 38
+            # icon it reached beyond the holder: `Insane Type Definition {graphics}` at every load (2026-12-27).
+            # The holder grows upwards, so the body and its wires stay where the layout put them
+            lt, ll, lb, lr = lvheap.parse_bounds(label.findtext("bounds"))[:4]
+            high, wide = lb - lt, lr - ll
+            label.find("bounds").text = "(0, 0, %d, %d)" % (high, wide)
+            for p in hparts:
+                if p is ddo or p.findtext("partID") == "120":
+                    _shift_bounds(p.find("bounds"), high, 0)
+            holder.find("bounds").text = "(%d, %d, %d, %d)" % (t - high, l, b, max(r, l + wide))
         ET.SubElement(holder, "typeDesc").text = "TypeID(%d)" % self.heap_tid(td)
         ET.SubElement(holder, "MouseWheelSupport").text = "0"
         matches = "True"
