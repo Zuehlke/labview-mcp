@@ -13,8 +13,13 @@ public sealed class OoStationFindingsTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("oo-station-").FullName;
 
-    public OoStationFindingsTests() => StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(
-        new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase));
+    public OoStationFindingsTests()
+    {
+        StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(
+            new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase));
+        // GitHub has no LabVIEW to say which version a new class is for; these tests need none
+        if (AixmlBackend.LabViewInUse() is null) ClassFileRoute.StampForTest.Value = LabViewVersionStamp.Stamp(2026);
+    }
 
     public void Dispose()
     {

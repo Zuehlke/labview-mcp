@@ -47,6 +47,9 @@ internal static class ClassFileRoute
     /// </summary>
     internal static Func<string, Task<string?>>? ProjectHeldOverride { get; set; }
 
+    /// <summary>For tests: the version to stamp on a machine with no LabVIEW, in the calling async flow only.</summary>
+    internal static readonly AsyncLocal<string?> StampForTest = new();
+
     /// <summary>
     /// The LabVIEW the class is for: the running one (or the override), and with none running the one
     /// in use, as the composer stamps its VIs - this route needs no LabVIEW. Two running releases
@@ -54,6 +57,7 @@ internal static class ClassFileRoute
     /// </summary>
     internal static string RunningStamp()
     {
+        if (StampForTest.Value is { } given) return given;
         try { return LabViewVersionStamp.Resolve().Stamp; }
         catch (LabViewVersionStamp.UnknownVersionException) when (LabViewVersionStamp.RunningReleases().Count == 0 &&
                                                                   AixmlBackend.LabViewInUse() is >= 2000 and <= 2099)
