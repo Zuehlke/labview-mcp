@@ -57,4 +57,17 @@ public sealed class ComposerLoopCountNetTests
         Assert.NotEqual(0, Res.Int(composed, "errorCode"));
         Assert.Contains("has two sources", Res.Str(composed, "errorMessage"));
     }
+
+    /// <summary>The number of iterations written into count= was taken for `i` in silence.</summary>
+    [Fact]
+    public async Task A_count_fed_from_outside_names_maxin()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var xml = tree.PathOf("probe.xml");
+        await File.WriteAllTextAsync(xml, Loop("4201.v", ""));
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(xml, tree.PathOf("probe.vi"), checkExecutable: false);
+        Assert.NotEqual(0, Res.Int(composed, "errorCode"));
+        Assert.Contains("maxin=", Res.Str(composed, "errorMessage"));
+    }
 }

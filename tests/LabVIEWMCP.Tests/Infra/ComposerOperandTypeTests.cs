@@ -90,7 +90,7 @@ public sealed class ComposerOperandTypeTests : IDisposable
     [Theory]
     [InlineData("Divide", "int32", "int32", "NumFloat64")]
     [InlineData("Divide", M, "int32", "NumFloat64")]
-    [InlineData("Divide", "float", "int32", "NumFloat32")]
+    [InlineData("Divide", "single", "int32", "NumFloat32")]
     [InlineData("Divide", "array{int32}", "int32", "[NumFloat64")]
     [InlineData("Add", "int32", "uint32", "NumUInt32")]
     [InlineData("Add", "uint8", "int8", "NumUInt8")]

@@ -2392,10 +2392,17 @@ def array_type(element, dims=1):
 # Primitives whose result type follows from the WIRED inputs alone, so no donor has a say in it.
 SAME_AS_INPUTS = {"Add", "Subtract", "Multiply", "Increment", "Decrement", "Negate", "Absolute Value",
                   "Square", "Quotient & Remainder", "Max & Min", "And", "Or", "Exclusive Or", "Not"}
+BOOLEAN_LOGIC = {"And", "Or", "Exclusive Or", "Not"}
 FLOAT_OF_INPUTS = {"Divide", "Reciprocal", "Square Root", "Sine", "Cosine", "Exponential",
                    "Natural Logarithm", "Logarithm Base 10"}    # integers answer a double
 SAME_ARRAY = {"Split 1D Array", "Interleave 1D Arrays", "Rotate 1D Array", "Sort 1D Array", "Reverse 1D Array"}
 ARRAY_ELEMENT = {"Add Array Elements", "Multiply Array Elements"}
+
+
+def is_error_cluster(tree):
+    t = typedef_inner(tree)
+    return t.get("Type") == "Cluster" and [(f.get("Type"), f.get("Label")) for f in fields(t)] == [
+        ("Boolean", "status"), ("NumInt32", "code"), ("String", "source")]
 
 
 def result_type(name, types, terminal=None):
@@ -2406,8 +2413,11 @@ def result_type(name, types, terminal=None):
     tunnel, Index Array or case the composer built NEXT was typed from it or refused (2026-12-24)."""
     if not types:
         return None
+    if name in BOOLEAN_LOGIC:
+        # an error cluster goes straight in and counts as its status
+        types = [type_tree("bool") if is_error_cluster(t) else t for t in types]
     if name in SAME_AS_INPUTS:
-        t = elementwise_type(types)     # None for an error cluster into Not, which answers a boolean
+        t = elementwise_type(types)
         return unlabel(types[0]) if len(types) == 1 and t is not None else t     # a TYPEDEF kept
     if name in FLOAT_OF_INPUTS:
         t = elementwise_type(types)
@@ -16086,9 +16096,12 @@ class Composer:
                 if had["src"] is not None and had["src"] != (el, key):
                     # the later one used to win in silence: a For Loop's count= and maxout= of one
                     # name, as exports of 2026 have them, wired N wherever the VI read `i`
-                    raise Unsupported("net %r has two sources, %s of %s %s and %s of %s %s: give each output a "
-                                      "net name of its own" % (net, had["src"][1][1], had["src"][0].tag,
-                                                               had["src"][0].get("uid"), key[1], el.tag, el.get("uid")))
+                    ends = [(had["src"][1][1], had["src"][0]), (key[1], el)]
+                    turns = any(k == "count" for k, _ in ends) and any(e.tag != "Structure" for _, e in ends)
+                    raise Unsupported("net %r has two sources, %s: give each output a net name of its own%s" % (
+                        net, " and ".join("%s of %s %s" % (k, e.tag, e.get("uid")) for k, e in ends),
+                        ". count= is the loop's iteration terminal, an OUTPUT; the number of iterations goes into "
+                        "maxin=" if turns else ""))
                 had["src"] = (el, key)
             for net, key in sinks:
                 nets.setdefault(net, {"src": None, "sinks": []})["sinks"].append((el, key))
