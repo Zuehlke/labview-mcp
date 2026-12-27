@@ -42,27 +42,25 @@ internal sealed class GraftTools
         (panelViPath -> outputViPath), wired to the supplied controls, so the supplied front panel
         survives untouched (layout, styles, typedef bindings, properties, icon). For a CLD exam
         template or customer panel - the MAIN GUI only; regenerate subVIs. The supplied VI is
-        never changed.
+        never changed. Written into the FILE by default: no LabVIEW, NO PROJECT, no clipboard,
+        beside other calls. What that does not fit goes to LabVIEW's clipboard (`fileRouteSkipped`).
         The scaffold's controls carry EXACTLY the supplied labels and types (read them from the
-        supplied VI's AIXML export) and its diagram is the finished program. Refused before
-        pasting: a label whose kind or type differs; a scaffold control not on the panel (unless
-        allowNewControls); an unwired scaffold terminal (`scaffoldTerminalUnwired`); a supplied
-        diagram holding code (unless replaceDiagram, which EMPTIES the copy's diagram first and
-        DISCARDS the old code, keeping every control). The scaffold's file name must differ from
-        the output's.
-        New controls (allowNewControls) are placed by LabVIEW in default style, listed under
-        `newControls`; then `panelIdentical` does not decide ok. The connector pane is the
+        supplied VI's AIXML export) and its diagram is the finished program. A control an event, a
+        reference or a local variable reads names the panel's typedef in the scaffold too
+        (AIXML `ctl=`; `typePropagates` otherwise). `VI Server Reference` nodes bound to a control
+        and local variables come along. Refused: a label whose kind or type differs; a scaffold
+        control not on the panel (unless allowNewControls); a supplied diagram holding code
+        (unless replaceDiagram, which DISCARDS the old code, keeping every control). The
+        scaffold's file name must differ from the output's.
+        New controls (allowNewControls) are listed under `newControls`. The connector pane is the
         SUPPLIED VI's: no new control - error in/out included - gets a slot.
-        `ok` is decided from the file: execState 1, no duplicate control left, every terminal
-        feeding the same sinks as in the scaffold, typedefs kept, panel render identical. A failed
-        step puts the plain supplied copy back.
-        Also refused: a scaffold `VI Server Reference` bound to a supplied control
-        (`scaffoldBoundReferences`) - the swap deletes it; author a ref{LV.<Class>} stand-in and
-        call lvai_bind_control_references after the graft.
-        NEEDS AN ACTIVE PROJECT: pass projectPath and the tool opens it when it is not active
-        (`noActiveProject` otherwise). USES THE SYSTEM CLIPBOARD: run it from the
-        orchestrator, one graft at a time. It runs ALONE: it waits for
-        the calls running, and calls that arrive meanwhile wait for it. To graft IN PLACE, copy the supplied VI aside, pass the
+        `ok` is decided from the file: execState 1, every terminal feeding the same sinks as in the
+        scaffold, typedefs and supplied controls kept. A failed step puts the plain copy back.
+        LABVIEW'S ROUTE needs an active project (projectPath opens it; `noActiveProject`) and the
+        system clipboard, and runs ALONE; it refuses an unwired scaffold terminal
+        (`scaffoldTerminalUnwired`) and a bound reference (`scaffoldBoundReferences` - use a
+        ref{LV.<Class>} stand-in and lvai_bind_control_references there).
+        To graft IN PLACE, copy the supplied VI aside, pass the
         copy as panelViPath and the original as outputViPath with overwrite; do not open the
         supplied VI first. `switchActions` true means the saved control is NOT latched. Enable
         automatic error handling, which exam templates carry ON, is cleared in the output
@@ -93,7 +91,47 @@ internal sealed class GraftTools
         [Description("Keep the supplied VI's Enable automatic error handling as it is. Default false: the graft clears it")]
         bool keepAutomaticErrorHandling = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
+        [Description("Empty: written into the file with no LabVIEW, and LabVIEW's clipboard where the file route refuses " +
+                     "(`fileRouteSkipped`). \"file\" refuses instead, \"labview\" skips the file route")]
+        string? route = null,
         CancellationToken ct = default) =>
+        await Rpc.GuardAsync(async () =>
+        {
+            Task<string> ThroughLabView() => GraftInLabViewAsync(panelViPath, scaffoldViPath, outputViPath, overwrite,
+                copyDescriptions, comparePanel, allowNewControls, replaceDiagram, switchActionControls, projectPath,
+                keepAutomaticErrorHandling, timeoutSeconds, ct);
+            if (string.Equals(route, OwnerDescriptionTools.LabViewRoute, StringComparison.OrdinalIgnoreCase))
+                return await ThroughLabView();
+            var fileOnly = string.Equals(route, OwnerDescriptionTools.FileRoute, StringComparison.OrdinalIgnoreCase);
+            if (!fileOnly && !string.IsNullOrWhiteSpace(route))
+                return Json.Error("badArguments", $"route is \"file\" or \"labview\", not '{route}'.", new { route });
+            if (string.IsNullOrWhiteSpace(panelViPath) || string.IsNullOrWhiteSpace(scaffoldViPath)
+                || string.IsNullOrWhiteSpace(outputViPath))
+                return await ThroughLabView();              // its own refusal
+
+            var file = await GraftFileRoute.GraftAsync(new(Path.GetFullPath(panelViPath), Path.GetFullPath(scaffoldViPath),
+                Path.GetFullPath(outputViPath), overwrite, copyDescriptions, allowNewControls, replaceDiagram,
+                Lines(switchActionControls), projectPath, keepAutomaticErrorHandling), timeoutSeconds, ct);
+            if (file.Answer is not null) return file.Answer;
+            if (fileOnly)
+                return Json.Error("fileRouteRefused", $"{file.Kind}: {file.Detail}",
+                                  new { outputViPath, reason = file.Kind, detail = file.Detail });
+            // LabVIEW's route is a project change (clipboard, project closed and reopened) and runs alone
+            var (alone, busy) = await ParallelCalls.Shared.AloneFromInsideAsync(ParallelCalls.MaxWait, ct);
+            if (alone is null) return ParallelCalls.RefusalJson("lvai_graft_diagram", busy!);
+            string answer;
+            using (alone) answer = await ThroughLabView();
+            if (JsonNode.Parse(answer) is not JsonObject node) return answer;
+            node["route"] = OwnerDescriptionTools.LabViewRoute;
+            node["fileRouteSkipped"] = new JsonObject { ["reason"] = file.Kind, ["detail"] = file.Detail };
+            return Json.Document(node);
+        });
+
+    /// <summary>The graft through LabVIEW's clipboard: what the file route refuses.</summary>
+    private async Task<string> GraftInLabViewAsync(string panelViPath, string scaffoldViPath, string outputViPath,
+        bool overwrite, bool copyDescriptions, bool comparePanel, bool allowNewControls, bool replaceDiagram,
+        string? switchActionControls, string? projectPath, bool keepAutomaticErrorHandling, int timeoutSeconds,
+        CancellationToken ct) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             // ---- 0. arguments
@@ -474,8 +512,11 @@ internal sealed class GraftTools
     /// refusals are the cases that would DAMAGE the panel the tool exists to protect: a scaffold
     /// control the panel lacks lands on it as a new control, and a diagram that already holds code
     /// would be merged with the scaffold's rather than replaced.
+    /// <paramref name="inFile"/>: the file route, which replaces the diagram as a whole and moves no
+    /// wire ends - supplied code only needs <paramref name="replaceDiagram"/>, and an unwired terminal is fine.
     /// </summary>
-    internal static GraftPlan Plan(XElement panel, XElement scaffold, bool allowNewControls = false)
+    internal static GraftPlan Plan(XElement panel, XElement scaffold, bool allowNewControls = false,
+                                   bool inFile = false, bool replaceDiagram = false)
     {
         var p = Terminals(panel);
         var s = Terminals(scaffold);
@@ -487,7 +528,7 @@ internal sealed class GraftTools
                 new { panel = dupPanel, scaffold = dupScaffold }), [], [], []);
 
         var code = DiagramElements(panel);
-        if (code > 0)
+        if (code > 0 && !(inFile && replaceDiagram))
             return new(Json.Error("panelDiagramNotEmpty",
                 $"The supplied VI's diagram already holds {code} node(s), structure(s) or constant(s). " +
                 "The graft replaces an EMPTY diagram; merging two programs is not what it does. Pass " +
@@ -518,7 +559,7 @@ internal sealed class GraftTools
         // an invalid reference and answers 1055 - measured 2026-09-30 on a `stop` whose loop was
         // stopped by a constant. There are no wire ends to move, so wire it or leave it out.
         var unwired = s.Where(t => !IsWired(scaffold, t)).Select(t => t.Label).ToArray();
-        if (unwired.Length > 0)
+        if (unwired.Length > 0 && !inFile)
             return new(Json.Error("scaffoldTerminalUnwired",
                 "These scaffold terminals are wired to nothing. The graft moves each supplied " +
                 "control onto its duplicate's wire ends, and an unwired duplicate has none - the swap " +
@@ -636,17 +677,21 @@ internal sealed class GraftTools
         vi.Descendants("Node").Where(n => (string?)n.Attribute("_name") == "Event Data Node")
           .Any(n => Pins((string?)n.Attribute("outputs")).Any());
 
+    private static string? Unowned(string? target) => target is null ? null : target[(target.LastIndexOf(':') + 1)..];
+
     /// <summary>
     /// The inputs the scaffold wires and the graft does not, as <c>Node:Increment.x</c>. The terminal
     /// signatures above see only wires that end on a panel terminal: a NewVal wire into a subVI was
-    /// lost beside <c>wiringMatchesScaffold: true</c> (2026-12-22).
+    /// lost beside <c>wiringMatchesScaffold: true</c> (2026-12-22). A subVI goes by its own name without
+    /// the library: one that joined a library after the scaffold was generated is called by its name of
+    /// then in the scaffold and by the library's in the graft (39 of 52 pairs, 2026-12-24).
     /// </summary>
     internal static IReadOnlyList<string> LostInputs(XElement scaffold, XElement grafted)
     {
         static List<string> Wired(XElement vi) =>
             [.. vi.Descendants().Where(e => e.Name.LocalName is "Node" or "Call")
                   .SelectMany(e => Pins((string?)e.Attribute("inputs"))
-                      .Select(p => $"{e.Name.LocalName}:{(string?)e.Attribute("_name") ?? (string?)e.Attribute("target")}.{p.Term}"))];
+                      .Select(p => $"{e.Name.LocalName}:{(string?)e.Attribute("_name") ?? Unowned((string?)e.Attribute("target"))}.{p.Term}"))];
         var left = Wired(grafted);
         return [.. Wired(scaffold).Where(pin => !left.Remove(pin))];
     }
@@ -1039,7 +1084,8 @@ internal sealed class GraftTools
     /// helpers just edited. The project that was active is OPENED AGAIN afterwards (`projectReopened`):
     /// lvai_bind_control_references needs it active, and leaving it closed cost one lvai_open_file per
     /// graft in the fifth Web Browser acceptance, 2026-10-02.
-    /// User-event frames are not touched: they are not bound to a panel control.
+    /// User-event frames and the VI's own events (Panel Close?) are not touched: they are not bound
+    /// to a panel control, so the swap leaves their registration alone.
     /// The same pylabview pass clears Enable automatic error handling when
     /// <paramref name="clearAutomaticErrorHandling"/> is set - and then runs even with no frame: a
     /// supplied exam template carries the setting on, the graft kept it, and every grafted main VI
@@ -1077,6 +1123,8 @@ internal sealed class GraftTools
             ["framesRegistered"] = ok ? frames.Count : 0,
             ["frames"] = new JsonArray(frames.Select(f => (JsonNode)$"[{f.Index}] {f.Control}: {f.Trigger}").ToArray()),
             ["userEventFramesLeftAlone"] = reading.Frames.Count(f => f.UserEvent is not null),
+            ["viEventFramesLeftAlone"] = new JsonArray(reading.Frames.Where(f => f.OfVi)
+                .Select(f => (JsonNode)$"[{f.Index}] {f.Trigger}").ToArray()),
             ["automaticErrorHandlingCleared"] = clearAutomaticErrorHandling ? ok : null,
             ["projectClosed"] = true,
             ["projectReopened"] = reopened,

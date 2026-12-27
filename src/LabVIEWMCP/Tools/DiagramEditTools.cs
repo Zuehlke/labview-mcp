@@ -1,6 +1,7 @@
 // ============================================================================================
 // DiagramEditTools.cs - lvai_delete_node, lvai_insert_node (and, since 2026-12-22, the wire labels of
-// lvai_set_wire_labels on the same route): edits of an EXISTING VI's
+// lvai_set_wire_labels, since 2026-12-26 the control fonts of lvai_set_control_fonts, on the same
+// route): edits of an EXISTING VI's
 // block diagram written into the FILE with no LabVIEW - one node removed (its error chain closed
 // on request), one subVI or primitive put into a wire - every other object, uid, position and
 // wire kept. Before these, an edit of a diagram was a full regeneration (an AIXML edit) or a
@@ -254,6 +255,85 @@ internal sealed class DiagramEditTools
         return labels;
     }
 
+    // ================================================================== lvai_set_control_fonts
+
+    internal const string ControlFontsScript = "pylv-set-control-fonts.py";
+
+    [McpServerTool(Name = "lvai_set_control_fonts", Destructive = true, OpenWorld = true,
+                   Title = "Set the font of front-panel controls of an existing VI")]
+    [Description("""
+        Edit: sets FONT SIZE, bold, italic, underline, strikeout, font name, text colour and
+        alignment of front-panel controls and indicators, in the FILE with no LabVIEW: nothing is
+        regenerated, the pinned save version is kept.
+        WITHOUT `fontsJson` it only reads: `controls`, each with the font of its `text`, `label`
+        and `caption`.
+        `fontsJson` is a JSON array of {"control":"Message","part":"text","size":20,"bold":true,
+        "align":"center"}; keys: size, bold, italic, underline, strikeout, name, color "#RRGGBB",
+        align left|center|right. `part` is "text" (default: the value, item or button text),
+        "label" or "caption". `control` is a label or `Cluster.Element`; an array's text is its
+        element's. A key left out stays as it is. ALL controls of a VI in ONE call; an unknown
+        label writes nothing (`controlNotFound`, with the panel's labels).
+        A text taller than its box makes the control grow downwards as in LabVIEW (`grewBy`, px);
+        neighbours are not moved. `dryRun` answers the plan. RUN IT LAST: an AIXML regeneration
+        carries no fonts. Verified from the REBUILT file (`verified`), then `execState`;
+        `backupPath` holds the file as it was. Refused for a VI LabVIEW holds in memory
+        (`viInMemory`). docs/control-fonts.md.
+        """)]
+    public async Task<string> SetControlFontsAsync(
+        [Description("Absolute path to the .vi - it is saved in place")] string viPath,
+        [Description("JSON array of {\"control\",\"part\",\"size\",\"bold\",\"align\",...}; omit to list the panel's fonts")]
+        string? fontsJson = null,
+        [Description("Answer the plan and write nothing (default false)")] bool dryRun = false,
+        [Description("Read executability over ActiveX after the write (default true)")] bool verify = true,
+        [Description("Local budget in seconds, per step")] int timeoutSeconds = 120,
+        CancellationToken ct = default) =>
+        await Rpc.GuardAsync(async () =>
+        {
+            if (Target(viPath) is { } bad) return bad;
+            var fonts = ParseFonts(fontsJson, out var problem);
+            if (problem is not null) return Json.Error("badArguments", problem);
+            var spec = new JsonObject();
+            if (fonts is not null) spec["fonts"] = fonts;
+            return await EditAsync(Path.GetFullPath(viPath), ControlFontsScript, spec, [], dryRun || fonts is null,
+                                   verify, timeoutSeconds, ct);
+        });
+
+    /// <summary>`fontsJson` checked key by key; null for an empty argument (list the fonts).</summary>
+    internal static JsonArray? ParseFonts(string? json, out string? problem)
+    {
+        problem = null;
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        const string shape = "`fontsJson` is a JSON array, e.g. [{\"control\":\"Message\",\"size\":20,\"bold\":true}].";
+        JsonNode? parsed;
+        try { parsed = JsonNode.Parse(json); }
+        catch (JsonException x) { problem = shape + " " + x.Message; return null; }
+        if (parsed is not JsonArray { Count: > 0 } rows) { problem = shape; return null; }
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (rows[i] is not JsonObject row) { problem = $"fontsJson[{i}] is no object. " + shape; return null; }
+            foreach (var (key, value) in row)
+            {
+                var kind = value?.GetValueKind();
+                var text = kind is JsonValueKind.String ? value!.GetValue<string>() : null;
+                var wanted = key switch
+                {
+                    "control" or "name" => string.IsNullOrWhiteSpace(text) ? "a text" : null,
+                    "part" => text is "text" or "label" or "caption" ? null : "\"text\", \"label\" or \"caption\"",
+                    "align" => text is "left" or "center" or "right" ? null : "\"left\", \"center\" or \"right\"",
+                    "color" => text is not null && System.Text.RegularExpressions.Regex.IsMatch(text, "^#[0-9A-Fa-f]{6}$") ? null : "\"#RRGGBB\"",
+                    "size" => kind is JsonValueKind.Number && value!.AsValue().TryGetValue<int>(out var size) && size is >= 4 and <= 200
+                        ? null : "a whole number from 4 to 200",
+                    "bold" or "italic" or "underline" or "strikeout" => kind is JsonValueKind.True or JsonValueKind.False ? null : "true or false",
+                    _ => "no key of this tool; the keys are control, part, size, bold, italic, underline, strikeout, name, color, align",
+                };
+                if (wanted is not null) { problem = $"fontsJson[{i}] \"{key}\": {wanted}. " + shape; return null; }
+            }
+            if (row["control"] is null) { problem = $"fontsJson[{i}] names no `control`. " + shape; return null; }
+            if (row.All(p => p.Key is "control" or "part")) { problem = $"fontsJson[{i}] sets nothing. " + shape; return null; }
+        }
+        return (JsonArray)rows.DeepClone();
+    }
+
     // ================================================================== the shared file route
 
     private static string? Target(string? viPath)
@@ -270,17 +350,21 @@ internal sealed class DiagramEditTools
     /// Extract, run the script, strip compiled code, rebuild beside, CHECK the rebuilt file's own
     /// reading, then back up and replace the VI and read its executability. Nothing is written
     /// unless the rebuilt file holds what the script's answer says.
+    /// <paramref name="from"/>: the file that is edited where it is not <paramref name="vi"/> itself -
+    /// lvai_graft_diagram edits the supplied VI INTO another path, which need not exist.
     /// </summary>
-    private async Task<string> EditAsync(string vi, string script, JsonObject spec, IReadOnlyList<string> extraArgs,
-                                         bool dryRun, bool verify, int timeoutSeconds, CancellationToken ct)
+    internal async Task<string> EditAsync(string vi, string script, JsonObject spec, IReadOnlyList<string> extraArgs,
+                                         bool dryRun, bool verify, int timeoutSeconds, CancellationToken ct,
+                                         string? from = null)
     {
         if (PyLabview.Locate() is not { } bundle) return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts)
             return Json.Error("noScriptsDirectory", "The scripts folder next to the exe is missing.");
+        var memory = StaleInMemoryGuard.Reading.Unknown;
         if (!dryRun)
         {
             // a file LabVIEW holds would be served from memory, and its next save would undo this
-            var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+            memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
             if (memory.Held.TryGetValue(vi, out var where))
                 return Json.Error("viInMemory",
                     $"LabVIEW holds the VI in memory ({where.Context} instance" + (where.Modified ? ", with UNSAVED changes" : "") +
@@ -293,7 +377,7 @@ internal sealed class DiagramEditTools
         try
         {
             var py = new PyLabviewTools();
-            var extract = JsonNode.Parse(await py.ExtractAsync(vi, Path.Combine(work, "in"), annotate: false, timeoutSeconds, ct));
+            var extract = JsonNode.Parse(await py.ExtractAsync(from ?? vi, Path.Combine(work, "in"), annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml))
                 return Json.Error("extractFailed", "pylabview could not read the VI; nothing was written.", new { viPath = vi });
@@ -316,6 +400,13 @@ internal sealed class DiagramEditTools
                 done["dryRun"] = true;
                 done["viPath"] = vi;
                 done["note"] = "The plan only - nothing was written.";
+                return Json.Document(done);
+            }
+
+            if (done["nothingWritten"]?.GetValue<bool>() == true)      // lvai_swap_subvis: a name is not there
+            {
+                done["ok"] = false;
+                done["saved"] = false;
                 return Json.Document(done);
             }
 
@@ -355,12 +446,18 @@ internal sealed class DiagramEditTools
                     "The rebuilt VI does not hold what the edit says, so it was NOT written; the file is untouched.",
                     new { viPath = vi, missing = verdict?["missing"]?.DeepClone(), edit = done.DeepClone() });
 
-            var backup = InPlaceEditTools.Backup(vi);
-            File.Copy(rebuilt, vi, overwrite: true);
+            var backup = File.Exists(vi) ? InPlaceEditTools.Backup(vi) : null;
+            Directory.CreateDirectory(Path.GetDirectoryName(vi)!);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(vi, memory, () => File.Copy(rebuilt, vi, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return Json.Error("viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded) + ". Close it or its project, then call again.",
+                                  new { viPath = vi });
 
             done["viPath"] = vi;
             done["saved"] = true;
             done["verified"] = true;
+            foreach (var key in new[] { "callTargets", "diagramSubVis" })
+                if (verdict[key] is { } read) done[key] = read.DeepClone();
             done["route"] = "file";
             done["backupPath"] = backup;
             done["savedAs"] = SaveVersions.Of(vi);

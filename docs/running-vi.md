@@ -13,11 +13,12 @@ per call:
 
 | action | what it does |
 |---|---|
-| `start` | sets `valuesJson`'s controls, opens the front panel, runs WITHOUT waiting, returns. The open panel keeps the VI in memory after the call lets go of it. A broken VI is not run; one already running is left as it is. |
+| `start` | sets `valuesJson`'s controls, opens the front panel, runs WITHOUT waiting, returns. The open panel keeps the VI in memory after the call lets go of it. A broken VI is not run; one already running is left as it is. One that ran and ENDED within the 300 ms before the first look answers `endedAlready` and is a success, so a scenario can read it; until 2026-12-26 that was a failed step and the reads were skipped (ATM run 47). It fails only where a later step has to drive the VI (`press`, `signal`, `set`, `closeBox`), which the note names |
 | `read` | the execution state and the values; `controls` names them one per line, else every control and indicator of the panel (read from the file by pylabview's reader - ActiveX cannot list them) |
 | `set` | `valuesJson` with `SetControlValue`: NO Value Change event fires |
 | `press` | each boolean in `controls` written TRUE with Value (Signaling): its Value Change event fires. A LATCHED boolean is pressed by key instead (`pressedByKey`, below) |
 | `signal` | `signalsJson`, `[{"control":..,"value":..}]`, each written with Value (Signaling) in order, `signalGapMs` between |
+| `closeBox` | clicks the X of the running VI's panel; `panelStayedOpen` says what the VI made of it (last section) |
 | `stop` | presses `stopControl` if given, waits up to `waitMs` for the VI to end, then ABORTS it if it still runs (`abort: false` leaves it), and closes its panel |
 | `steps` | a whole scenario in ONE call - see the next section |
 
@@ -198,7 +199,7 @@ of a latch through VI Server does. The tool then presses it the way a person doe
    resets its key focus);
 2. the composed helper `scripts/lvai_focus_control.xml` gives the control the key focus (`Key
    Focus` is writable while the VI runs; the helper finds a TOP-LEVEL control by its label);
-3. a space bar is posted to the panel window (`PanelKeys.PressSpace`), and `signalGapMs` is
+3. a space bar is posted to the panel window (`PanelKeys.PressInFront`), if it is in front, and `signalGapMs` is
    waited.
 
 The answer lists such controls under `pressedByKey`, with `panelInFront`. NOTHING of the VI is
@@ -230,6 +231,13 @@ What it gives up, against the switch it replaces:
   not recorded. After an odd failure around a press, ask and run again before changing the VI.
 - **It needs the panel window, in front.** `start` opens the panel; a scenario takes the
   foreground for each press. A person typing during a scenario can take the key.
+- **Not on a locked screen.** Windows' lock screen is then the window in front and stays there, so presses are lost.
+  Until 2026-12-27 the answer of `lvai_running_vi` still said `ok: true`, with `panelInFront: false` beside it
+  (`docs/cold-build-atm-pc-cold-6.md`). Now a press whose panel is not in front sends NO key and FAILS: `ok: false`,
+  the control under `failed`, and the note names the program in front. `lvai_run_vi_and_read_values` `signalsJson`
+  still presses and only reports `signals.panelInFront`. `SignalLatchedTests` failed four times out of four on 2026-12-25: three times
+  1 of 3 presses was made, once 3 were posted and the VI counted fewer. The lock screen was recorded in front for the
+  last three. A failed interactive test says nothing until the screen is unlocked.
 - **The press is not confirmed.** The tool knows the key was posted, not that the VI handled it:
   the `aixml-backends.md` measurement lost one press in its first five runs and none in the next
   fifteen. Follow a press with an expectation of what it should cause.
@@ -350,3 +358,18 @@ it before the run would edit the user's VI in memory and leave it modified" - an
 `lvai_run_vi_and_read_values` takes `expectJson`: the values the run must produce, checked in the
 same call by the same rules as a `read` step's `expect` here, plus arrays element by element and
 clusters as objects. `ok` turns false and `firstFailure` names the path. `docs/wiring-check.md` §2.
+
+## The close box: `closeBox`, never a `WM_CLOSE` of your own (measured 2026-12-25)
+
+`action: closeBox`, or the step `{"closeBox":{}}`, sends the running VI's panel what a click on the X sends:
+`WM_SYSCOMMAND` (0x112) with `SC_CLOSE` (0xF060), then waits `signalGapMs`. The window's handle comes from VI Server, so a
+second panel of the same VI, open through its project, is not hit. Measured the same day: `panel-close-event` answered
+`panelStayedOpen: true` and had ended by itself; `two-controls-one-frame`, which has no `Panel Close?` frame, answered
+`false` and was no longer running. An idle VI is refused, since no event structure would see it. A modal dialog over the
+panel is `modalDialog: true` and no further call is made into LabVIEW (not met in a run, so that branch is untested).
+
+Until that day the tool had no such action and this section only said which message to post, and runs 40, 42 and 44 of the
+ATM build still sent the wrong one first. `WM_CLOSE` (0x10) closes the panel whatever the VI's
+`Discard?` says: the window was gone 14 to 27 ms after it in four VIs whose filter node discards the event, while the same
+VI (`Discard?` TRUE, loop goes on) kept its window with `SC_CLOSE`. It showed up as an ATM that seemed to lose its goodbye
+text (`docs/cold-build-atm-pc-oo-42.md`); the diagram was right.

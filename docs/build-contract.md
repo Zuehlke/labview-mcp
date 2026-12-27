@@ -64,12 +64,13 @@ Three costs came from interfaces nobody had fixed in advance:
 | `root` | the folder `path`s are relative to; default the contract's own folder |
 | `panePattern` | the pattern of new VIs; default the station's `DefaultConPane`, else LabVIEW's own 4815 - the generator's rule; `stationPaneSource` says which (until 2026-11-18 an INI without the key answered `patternUnknown` and checked no slot). A class member (`owner` ending `.lvclass`) is always checked against 4815, because the class tools re-pane it there |
 | `types` | named type literals; a terminal writes `"type": "@Accounts"`. The long state cluster of a CLD application is written once instead of in every VI |
-| `kind` | `new` (default): a VI this build creates, held to the house rules. `supplied`: a panel the program is grafted into, with no pane rules. `existing`: made by a scripting tool (DQMH, class providers) or already there; terminals are optional. `test`: a unit test VI |
+| `kind` | `new` (default): a VI this build creates, held to the house rules. `supplied`: a panel the program is grafted into, with no pane rules. `existing`: made by a scripting tool (DQMH, class providers) or already there; terminals are optional - `callSkeletons` reads them from the file. `test`: a unit test VI |
 | `owner` | the `.lvlib` or `.lvclass` the VI belongs to. It makes the qualified name `Owner:File.vi`, which a call must use where the bare name is ambiguous. A `.lvlib` that does not exist yet - found neither in the VI's folder or above it nor under `root` - on a `kind: new` VI is the library the orchestrator creates after the last wave: during the build the VI is LOOSE (stubbed, `callAs` and its Call skeleton the bare name, two such namesakes `sameFileNameTwice`), and `plan` warns `ownerCreatedLater` (section 9b) |
 | `builder` | which agent builds it. Two builders in one folder are warned about (CLAUDE.md, "ONE AGENT, ONE OUTPUT DIRECTORY") |
 | `calls` | callees, by qualified name, path or bare name. A name matching no contract VI is taken as an installation VI and listed as `externalCall` |
 | `messages` | optional: every message - command, event, request - one contract VI SENDS and another HANDLES, one entry each (2026-12-08, section 10). `name`; `sentBy` and `handledBy`, a VI name as `calls` writes it, or an array of them; `when`, the sender's CONDITION (`changes to TRUE`, not `on change`); `data`, what the data carries (`none` is an answer); optional `effect`. `when` and `data` are required: they are what the entry is for |
-| terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection` (`required`, `recommended`, `optional`, or `dynamic` for a class member's dynamic-dispatch class terminal), optional `description`, optional `class` - the `.lvclass` a `ref{UDClassInst}` terminal carries, relative to `root`; a class member's own class terminals need none (section 9f) -, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path for the builder's `ctl=`, and `mode=verify` holds the built pane to it (section 9) |
+| `testAgents` | optional (2026-12-25): one entry per agent that only TESTS, `{"builder": "tests-store", "tests": ["Read Accounts.vi", ...]}` - its name and the contract VIs it tests, as `calls` writes them. A builder's name may stand here too when it also tests VIs of others. The VIs named are stubbed even when no VI calls them. Optional `writes` (2026-12-26): the file names of the test VIs it writes. Three agents of ATM run 45 wrote a `Test Error In.vi` and the like, which LabVIEW cannot hold side by side. Without it `slice.testViNames` tells each agent to put its suite's name into every test VI's name. `mode=verify` takes these names too: `exists` or `notBuilt`, no pane compared |
+| terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection` (`required`, `recommended`, `optional`, or `dynamic` for a class member's dynamic-dispatch class terminal), optional `description`, optional `class` - the `.lvclass` a `ref{UDClassInst}` terminal carries, relative to `root`; a class member's own class terminals need none (section 9f) -, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path ready for the builder's `ctl=`, its backslashes already `\5C` (since 2026-12-26; two of eight agents of ATM run 46 copied the plain path and were refused), and `mode=verify` holds the built pane to it (section 9) |
 
 Unknown keys are refused by name at every level, for the same reason as in every `casesJson`: a
 key dropped in silence has made a test assert the opposite of what was asked.
@@ -82,7 +83,7 @@ For every `new` VI:
 |---|---|
 | `noErrorIn`, `noErrorOut`, `errorInLabel` | every VI we create carries `error in` (not NI's `error in (no error)`) and `error out` |
 | `errorClusterType` | `cluster{bool.status,int32.code,string.source}` on both |
-| `errorInNotRequired` | a VI generated new has `error in` required (the user's rule of 2026-10-31) |
+| `errorInNotRequired` | a VI generated new has `error in` required by default (the user's rule of 2026-10-31); another flag the contract STATES is kept and only a warning (issue #294, 2026-12-24) |
 | `outputRequired` | an output that is required, or has no `connection` (which LabVIEW reads as required), breaks every caller that leaves it unwired |
 | `classUnnamed` | a class-object terminal (`ref{UDClassInst}`) of a VI that is no class member names no `class`: no stub can be written for it (section 9f) and its builder does not know the class. A member's own class terminals carry the owner's class. Since 2026-12-08: until then the first sign was a skipped stub, after `plan` was ok (`docs/cold-build-atm-af-cold-2.md` §3.2) |
 | `patternWidened` (warning) | a VI with no `panePattern` whose conIdx exceed the station pattern but fit 4834 is checked against 4834, because the generator widens it by itself |
@@ -101,6 +102,10 @@ Over the whole contract:
 | `installationNamesake` (a palette VI of the same name) | warning |
 | `sharedOutputDirectory` | warning |
 | `duplicateTerminalName` (one label on two terminals; the message says whether they are an input and an output, or two inputs or outputs - until 2026-12-13 it always spoke of an input and an output), `noType`, `badConnection` | error |
+| `unreadableType` (a type literal the composer cannot read - `string[]` for `array{string}`, `dbl` for `double` - in `types` or a terminal, one finding for each mistake with the literal to write; an existing VI's pane is asked for its shape only. Since 2026-12-26: `plan` had passed `string[]`, and the typedefs and stubs failed on it, ATM run 47) | error |
+| `testedVi` (a `testAgents` entry naming no contract VI, or several) | error |
+| `testViNameTwice` (one test VI name in the `writes` of two test agents, or also a loose VI of the contract) | error |
+| `testVisNotNamed` (several test agents, one without `writes`) | warning |
 | `duplicateMessage` (two `messages` entries of one name), `messageVi` (a `sentBy`/`handledBy` naming no contract VI, or several) | error |
 
 The answer carries the **waves**. Wave 0 calls nothing in the contract; wave *n* calls only
@@ -115,7 +120,10 @@ handle - or that a VI it calls handles, which is what a test of that handler dri
 the contract wrote it, with `you` (`send`, `handle`, `call the handler`). The application's `waves` and the
 warnings about other builders' VIs are left out (`warningsAboutOtherVis` counts them); errors stay,
 because a broken contract concerns everyone. An unknown name is refused as `noSuchBuilder` with
-the names that exist. Measured over 94 agent runs: the contract file was read whole 59 times at
+the names that exist. A TEST AGENT named in `testAgents` gets `tests` - the entries of the VIs it tests -
+with their Call skeletons, types and messages, and `mode=callees` with its name waits until they, and all
+they reach, are real. Until 2026-12-25 it was answered `noSuchBuilder` (both test agents of ATM run 41)
+and asked for its subjects' builders' slices one by one. Measured over 94 agent runs: the contract file was read whole 59 times at
 25 k characters on average, and every builder carried the other builders' VIs for the rest of its
 run. A builder asks for its slice and does not read the file.
 
@@ -190,7 +198,7 @@ wave.
       starts as soon as ITS OWN callees are verified, not when the whole wave is. Until
       2026-12-07 the orchestrator opened the project after each wave, which only NI's converter
       (grpc) needed: it resolves a project VI only once it is loaded.
-5. **Test builders** take the contract too: their subjects' panes come from it, and their calls
+5. **Test builders** take the contract too, under their name in `testAgents`: their subjects' panes come from it, and their calls
    use the names it prescribes (`callAs`). Since 2026-12-07 they are **spawned with the builders**
    (§9c): each generates its test VIs and runner against its subjects' stubs at once
    (`leaveProjectOpen: true`), takes its expectations from `spec.txt` and the entry's `purpose` -
@@ -435,9 +443,20 @@ agent's call was refused or did harm. Since the lock the graft runs alone by its
 scaffold and grafts on `ready: true`, in one go and with one report:
 - `ready` = every contract VI that the builder's VIs reach through `calls`, through other VIs too, exists, is
   no stub and has the promised pane. The builder's own VIs and VIs nobody of its calls do not count;
+- DYNAMIC DISPATCH counts (2026-12-25): overrides of a called method in the contract, and the same-named method of a
+  class above an override (`Call Parent Class Method`). The hierarchy is read from the `.lvclass` files at every look;
+  a same-named member whose class does not exist yet counts as an override. `reachedAs` says why such a VI is waited for;
 - a call waits up to 40 s inside the server and looks at the files once a second. It reads no LabVIEW and is
   no call into it, so it never holds up the project lock;
-- `notReady` names each open VI with its builder and `stub`, `notBuilt`, `unreadable` or `differs`.
+- `notReady` names each open VI with its builder and `stub`, `notBuilt`, `generating`, `broken`, `unreadable` or
+  `differs`;
+- `generating` and `broken` are what the FILE does not say (`ViVerdicts`, 2026-12-25). In ATM run 43 `ready` came for a
+  method that had been written with an undefined Formula Node function: no stub, the right pane, not executable. 13
+  test cases failed in two suites and a driver run was refused, all repeated 42 s later. Now a VI is `generating` from
+  the start of its lvai_generate_vi (or the whole lvai_generate_vis batch) to the answer, and `broken` while LabVIEW's
+  last reading of that very file was not executable. A new version of the file makes it unknown again, and a
+  reading that it runs (lvai_exec_state too) drops the verdict - so a VI broken only through ANOTHER VI is
+  released by asking for its state once that one is repaired. A VI written without our tools has no verdict.
 
 **What it does not say.** `ready` is about the pane, not the behaviour: a callee's builder may still find a
 fault and write it again. The caller keeps its link then (§9). While the main builder's project is open that
@@ -451,16 +470,53 @@ helper calls must be in the main VI's `calls`, or `ready` does not wait for it.
 | step | result |
 |---|---|
 | `callees`, callee a stub, 2 s allowed | `ready: false`, `stub`, after 2.0 s |
-| `callees` waiting while the callee is generated | `ready: true` after 1.3 s, 0.9 s BEFORE that generate ended |
+| `callees` waiting while the callee is generated | `ready: true` after 1.3 s, 0.9 s BEFORE that generate ended (until 2026-12-25; it waits for the end now) |
 | graft sent together with a run of the callee | both `ok`, 6.7 s, `execState 1` |
 | the callee written again, the main builder's project still open | `staleInMemory`, nothing written |
 | the project closed, the callee written again | `ok`; the grafted VI is executable and answers with the NEW callee |
 
-`ready` can come before the generating call has ended, because the VI is composed before its layout and
-checks. The graft then waits for that call through the lock.
+Until 2026-12-25 `ready` could come before the generating call had ended, because the VI is composed before its
+layout and checks. That is how run 43's broken method got through.
 
 **A prompt copied from ATM run 28 or older** still says "two phases, STOP, wait for GRAFT NOW", and an agent
 follows it. Write the graft into the one prompt: scaffold, `mode=callees`, graft, bind, checks, close, report.
+
+### 8c. A graft, a swap, a class need no project any more (2026-12-24)
+
+`lvai_graft_diagram` and `lvai_swap_subvis` write the file by default and run beside other calls; only their LabVIEW
+route is a project change that runs alone. `lvai_create_class`, `lvai_create_interface`, `lvai_create_accessors`,
+`lvai_create_override` and `lvai_set_class_interfaces` need no project either. In a parallel build a builder calls
+the first two with `route: "file"` and reports a refusal instead of falling back. §8a and §8b describe the graft as
+it was before.
+
+### 8d. Two calls on one class, library or project queue (2026-12-24)
+
+Nothing kept two FILE routes off the same file. Each reads it, changes it and writes it, so of two that overlap
+the later write takes the earlier change away. Measured with calls sent at once to one server:
+
+| at once | before | with `OwnerTurn` |
+|---|---|---|
+| 4 x `lvai_set_class_interfaces`, one class | all `ok`, ONE interface listed | all listed, 1.7 s |
+| 8 x `lvai_create_class`, one project | one `IOException`, that class not in the project | all listed, 2.2 s |
+| 6 x `lvai_generate_vi`, methods of one class | one failed | all `ok`, 4.4 s |
+| 4 x `lvai_create_override`, one class | `ok`, by luck of the timing (2.7 s) | `ok`, one after another, 6.9 s |
+
+A call that edits the class or library in its arguments now has it for the whole call (`OwnerTurn.Editing`); an
+edit of a `.lvproj` and the listing of a composed method have the file for that edit. Different classes still run
+side by side, also into one project (accessors of 8 classes: 7.5 s before and after). It holds between
+processes, so for `--call` and for a second server too. After 5 minutes the answer is `ownerBusy`, nothing done.
+A project, class or library that is being written at that moment is read some milliseconds later instead of failing.
+
+**Creating takes the turn too (2026-12-25, `docs/cold-build-oo-station.md` §3).** Before, creations at once into a
+`.lvproj` that did not exist yet lost entries although all answered `ok`, and one class created twice at once answered
+`ok` twice, one overwriting the other. Now 12 at once were listed in 8 of 8 rounds, and the second creation answers
+`alreadyExists`.
+
+**LabVIEW's route of `lvai_create_class`, `lvai_create_interface` and `lvai_create_accessors` runs alone too.** It
+opens a throwaway `<name>-loadcheck.lvproj` and later closes the ACTIVE project. Two classes, an interface and a run of
+accessors sent at once with `route: "labview"` all answered `ok`, and each round left two throwaway projects open in
+the IDE, unsaved, so `lvai_ensure_labview restart: "ifNeeded"` refused with `unsavedChanges`. With the lock of §8a, taken
+where that route starts, none is left (two rounds each, 14 s before, 15 s after). The file route needs no lock.
 
 ## 9. Measured: a contract stub in place of a callee (2026-12-07)
 
@@ -647,6 +703,25 @@ and renames it over the target (`os.replace`, retried while another process has 
 The name of the file written is not in it: the composer's output differs in the same 64 bytes
 between two runs of the old in-place write as between the old and the new route
 (`RP Scale.vi`, 5 884 bytes). Not measured: a torn read itself - it was never caught in the act.
+
+**The steps AFTER the composer wrote in place until 2026-12-25** (ATM run 40: `callee Get Menu.vi cannot be read: ... Could
+not read RSRC 0 Header` in one agent while another generated that VI). A reader that polled the path saw files of 0 bytes and
+of part of the length. Every write of a `.vi`, `.vit`, `.vim`, `.ctl` or `.ctt` by the server and every `pylv` rebuild now
+goes to `<name>.<id>.part~` beside the target and is renamed over it (`ViSwap`). A target held open for longer than 2 s, a
+read-only one or a link is written in place as before. The composer also reads an unreadable callee again, up to
+six times, for as long as its bytes change; one that stays broken is refused at once.
+
+**A caller read while its callee is being written** (ATM run 47, 2026-12-26). The write itself is whole, but the callee may
+be BROKEN between two versions of it, and the caller's `execState` then is 0 with `ROOT CAUSE: Dependency is broken`. Four
+agents searched a sound diagram for 25 to 90 s; a later step's re-read had replaced the facts, so one note blamed the layout.
+Now a generate that reads broken looks whether another call is generating a VI it reaches, or wrote one since the read
+(`CalleesAtWork`), and reads again when that is done, 25 s at most (`waitedForCalleesMs`). What stays broken only through a
+callee says so: `calleesBeingWritten`, or `onlyCalleesBroken` - change nothing, call again when the callee runs.
+`lvai_exec_state` names `calleesBeingWritten` too and does not wait. A write time AHEAD of the clock is no sign of work:
+the server dates a file rewritten within 15 s ahead on purpose (`docs/labview-state.md` section 6), and the first version
+of this wait took 10 to 18 s for it with nobody writing. Measured with two processes, callee started 0 to 1.2 s before its
+caller: the caller came back executable in 5 of 5, without having to wait; the wait itself is held by unit tests only
+(`CalleesAtWorkTests`).
 
 ### 9f. A class member, and a class-object terminal, as a stub (measured 2026-12-08)
 

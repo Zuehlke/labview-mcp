@@ -228,7 +228,11 @@ internal static class LvClass
     /// DEFAULT value as the literal the carrier control is authored with (null = the type's empty
     /// literal).
     /// </summary>
-    public sealed record Field(string Type, string Name, string? Default = null);
+    /// <param name="Literal">
+    /// The carrier control's <c>value</c> as an AIXML literal already, for a type <see cref="Literals"/>
+    /// does not carry - a typedef field's own type and default, read from its .ctl.
+    /// </param>
+    public sealed record Field(string Type, string Name, string? Default = null, string? Literal = null);
 
     /// <summary>
     /// The AIXML scalar types a field may use, with the <c>value</c> literal each needs. AIXML
@@ -330,6 +334,9 @@ internal static class LvClass
                 if (DefaultProblem(type, fieldDefault) is { } problem)
                     throw new ArgumentException($"'{entry}': {problem}");
             }
+
+            if (AnsiText.NameProblem("the field", name) is { } unspellable)
+                throw new ArgumentException(unspellable);
 
             if (allowTypedefMarkers && type == TypedefMarker)
             {
@@ -531,7 +538,7 @@ internal static class LvClass
         // a signature we emit ourselves crowds out the ones that mean something. Measured
         // 2026-09-07, three calls in one cold build reporting 4, 2 and 2 such repairs.
         var controls = string.Join("\n", fields.Select((f, i) =>
-            $"""  <Control _name="{f.Name}" outputs="value:" type="{f.Type}" uid="{AixmlCheck.SafeUidBase + i * 10}" uid_parent="root" value="{(f.Default is { } d ? DefaultLiteral(f.Type, d) : Literals[f.Type])}"/>"""));
+            $"""  <Control _name="{Xml(f.Name)}" outputs="value:" type="{Xml(f.Type)}" uid="{AixmlCheck.SafeUidBase + i * 10}" uid_parent="root" value="{(f.Literal is { } l ? Xml(l) : f.Default is { } d ? DefaultLiteral(f.Type, d) : Literals[f.Type])}"/>"""));
         return $"""
                 <VI _name="{className}-fields.vi" description="Carrier for the private data fields of {className}.lvclass. Its front-panel controls are handed to NI's Add Member Data to Private Data Control.vi as references\2C so each control's name and type becomes a field. Nothing here runs.">
                 {controls}
@@ -999,7 +1006,7 @@ internal static class LvClass
         {
             if (Property(root, property) is not { Length: > 0 } encoded) continue;
 
-            var decoded = Encoding.Latin1.GetString(Decode(Unescape(encoded)));
+            var decoded = AnsiText.Windows1252.GetString(Decode(Unescape(encoded)));
             var names = Regex.Matches(decoded, @"[\w \-.()]{2,}\.lv(?:class|lib)")
                 .Select(m => m.Value)
                 .Distinct(StringComparer.Ordinal)
@@ -1051,7 +1058,7 @@ internal static class LvClass
             return [];
         try
         {
-            var text = Encoding.Latin1.GetString(DecodeProperty(blob));
+            var text = AnsiText.Windows1252.GetString(DecodeProperty(blob));
             return [.. Regex.Matches(text, @"[\w \-.()]{2,}\.lvclass").Select(m => m.Value)];
         }
         catch (InvalidDataException) { return []; }
@@ -1071,8 +1078,9 @@ internal static class LvClass
             // so the kind comes from the extension, not from the attribute.
             if ((string?)item.Attribute("Type") != "VI") continue;
 
-            var scope = Property(item, "NI.ClassItem.MethodScope") ??
-                        Property(item, "NI.LibItem.Scope");
+            // NI.LibItem.Scope is the one LabVIEW enforces (docs/lvclass-creation.md 10l)
+            var scope = Property(item, "NI.LibItem.Scope") ??
+                        Property(item, "NI.ClassItem.MethodScope");
 
             var isStatic = Property(item, "NI.ClassItem.IsStaticMethod");
 
@@ -1086,7 +1094,7 @@ internal static class LvClass
                     "1" => "public",
                     "2" => "private",
                     "3" => "protected",
-                    "4" => "not public (flavour unverified)",
+                    "4" => "community",
                     null => "public (no scope recorded)",
                     _ => $"unknown ({scope})",
                 },
@@ -1166,6 +1174,7 @@ internal static class LvClass
     /// </summary>
     public static string? SetProjectSourceOnly(string projectPath)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         var (text, style) = LvTextFile.Read(projectPath);
         var (changed, action) = WithProjectSourceOnly(text);
         if (action is null or "alreadyTrue") return action;
@@ -1275,6 +1284,7 @@ internal static class LvClass
 
     private static bool AddOwnerToProject(string projectPath, string name, string type, string relativeUrl)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         var document = XmlFile.Load(projectPath);
         var target = document.Root?.Elements("Item")
             .FirstOrDefault(i => (string?)i.Attribute("Type") == "My Computer")
@@ -1518,6 +1528,7 @@ internal static class LvClass
     public static int AddVisToProject(string projectPath, string folderName,
                                       IReadOnlyList<(string Name, string Url)> vis)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         if (vis.Count == 0) return 0;
 
         var document = XmlFile.Load(projectPath);
@@ -1644,6 +1655,7 @@ internal static class LvClass
     public static IReadOnlyList<string> RemoveLooseViEntries(string projectPath,
                                                              IEnumerable<string> viPaths)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         if (!File.Exists(projectPath)) return [];
         var wanted = viPaths.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (wanted.Count == 0) return [];
@@ -1691,6 +1703,7 @@ internal static class LvClass
     public static IReadOnlyList<string> RemoveTargetLevelVis(string projectPath,
                                                              IReadOnlyCollection<string> names)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         if (names.Count == 0) return [];
 
         var wanted = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1786,6 +1799,7 @@ internal static class LvClass
     /// </summary>
     public static IReadOnlyList<string> RemoveDuplicateViEntries(string projectPath)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         var hits = DuplicateViEntries(projectPath);
         if (hits.Count == 0) return [];
 

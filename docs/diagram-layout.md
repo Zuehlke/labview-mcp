@@ -3456,6 +3456,7 @@ A model with little context reads `ok` and stops. So every answer that wrote a V
 | `skipped` | asked for, but no step ran (read `savingStepsSkipped`) |
 | `openVI` | `openVI` skips the clean-ups |
 | `dqmhMain` | a DQMH Main.vi, left as Delacor drew it on purpose |
+| `endedEarlier` | the call failed at a step before the layout, which the note names: fix that and generate again (before 2026-12-25 this said `skipped`) |
 | `convertOnly` | the client's own `lvai_convert_aixml_to_vi`; the server's tools that convert inside a pipeline are not marked |
 
 Report-only: `ok` is never changed. Both VI agents read it and lay out a deliverable that is not
@@ -4124,3 +4125,30 @@ Tests: `RefineTests`, `LayoutNotWrittenTests`, `test_refine.py`, `test_wire_labe
 
 Not done: the names of constants are no obstacle yet, and a wire that is not the lowest still goes round a node in its row
 over it or under it, as it costs less.
+
+### 8za. A tunnel on a register's row, and a tree of a wire that lost ends, 2026-12-24
+
+Two findings of the 52 grafts, both on supplied panels of ATM builds:
+
+- an error tunnel and a shift register were put on one spot of a loop's border, and LabVIEW dropped the wire
+  (`Fixtures/layout/atm-graft-error-tunnel-and-register.txt`, `LayoutTunnelOnRegisterTests`);
+- a fan-out whose stored tree names ends the wire no longer has was kept over moved objects. LabVIEW repaired it in a
+  26.0 file and DROPPED it in a 17.0 one: eBad, 13 loose ends. It is planned again from the estimates now.
+
+### 8zb. Chains that meet in one array, and a comment's real width, 2026-12-25
+
+Two findings of the object-oriented station (`docs/cold-build-oo-station.md`).
+
+**Bands for chains that join.** `Build Demo Station.vi` makes four devices, each its own chain of class constant,
+Initialize, cast and settings, and collects them in one Build Array for a loop. That array made one data component of
+them, so section 6 saw no bands: columns, 14 data crossings. Where the plain rule finds no bands, a Build Array fed by two
+nodes or more is now cut out with all it feeds (`AfterJoins`), and the chains before it are bands. They win only on FEWER
+crossings, never on a tie; a constant with the one VI it feeds is no chain. 14 -> 4 crossings; 1033 x 482 -> 998 x 908 px,
+within the budget. Over 168 VIs of this project and Cold_10 no other plan changed.
+
+**A comment counted narrower than it is.** The planner takes a short comment as fitted to its text (220 px), which
+LabVIEW's route does with Size to Text. The FILE route wrote only the place and left the composer's 256 px box, which
+reached 13 px over the class constant beside it in `Test Measure Dispatch.vi`. The plan's row says `fit` now and
+`lvbd_layout_write.py` writes the size too.
+
+Tests: `LayoutOoStationTests`, `test_layout_write.py`.

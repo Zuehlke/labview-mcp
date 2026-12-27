@@ -115,4 +115,18 @@ public sealed class RunExpectationsTests : IDisposable
 
         Assert.Equal("Stats.Counts[0]", Assert.Single(failures).Path);
     }
+
+    /// <summary>A cluster may be written as an input takes it, its elements in order; that failed as "not equal" until 2026-12-26.</summary>
+    [Theory]
+    [InlineData("""[["12345","John"],["2","Jane"]]""", null)]
+    [InlineData("""[["12345","John"],["2","Joan"]]""", "Accounts[1].Name")]
+    [InlineData("""[["12345",null],["2",null]]""", null)]
+    [InlineData("""[["12345"],["2"]]""", "Accounts[0]")]
+    public void A_cluster_is_compared_with_a_list_in_element_order(string expected, string? failsAt)
+    {
+        var failures = RunExpectations.Check(
+            new JsonObject { ["Accounts"] = JsonNode.Parse(expected) },
+            (JsonObject)JsonNode.Parse("""{"Accounts":[{"Number":"12345","Name":"John"},{"Number":"2","Name":"Jane"}]}""")!);
+        Assert.Equal(failsAt, failures.FirstOrDefault()?.Path);
+    }
 }

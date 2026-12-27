@@ -150,6 +150,12 @@ The second ATM P/C OO build ran beside the first build's open project and its li
   as "last seen" just before the quit, and the start takes it unless the settings file names one
   (`labviewQuit` in the answer; measured: `chosen: remembered`).
 
+- **LabVIEW 2020 keeps an `LV Debug Deployment` window** (class `LVFrame`, visible flag set, 0 x 0, no
+  owner, itself the owner of the start window), which was taken for a dialog and refused every restart
+  (issue #292, reported on 2020 SP1). Since 2026-12-24 an unexplained window with NO AREA is
+  `hidden-system`: nobody can see or answer it. A minimised window has an area. The quit goes to the
+  `LVFrame` titled `LabVIEW` where there are several. Tested on that window list, not on LabVIEW 2020.
+
 **Not measured:** a 64-bit LabVIEW (none installed here). The quit reads the process by name and
 the frame by window class, neither of which depends on bitness, but that a 64-bit LabVIEW's frame
 is also `LVFrame` is assumed, not measured.
@@ -176,6 +182,10 @@ noted size 21 s past the noted one, at the end of the call that wrote it and aga
 anything. The content is not touched. A burst of edits therefore dates a file some minutes ahead.
 With it: 1, 2, 3, 5, the same through a caller whose subVI was edited, and the layout at its planned
 size. Not covered: a file edited outside this server, by a script or another server process.
+
+**A caller is kept the same way when only its callee's OWNER changed** (2026-12-24): a method's access scope
+is in the `.lvclass`, and a caller checked under the old scope kept its state until the CALLER's write
+time moved (`StaleLoads.Refresh`, `docs/lvclass-creation.md` §10l).
 
 ## 7. A LabVIEW just started is slow for minutes: it loads its palettes (2026-12-21)
 
@@ -234,7 +244,50 @@ Tests: `CacheStampTests`. Left: a DQMH wrapper is still composed again in place 
 helper whose AIXML is edited while the server runs. Old folders are not swept. Servers from before this change still
 write into the old folder, and among themselves they still disagree.
 
-## 9. Not measured yet
+## 9. A VI loaded between the memory check and the write (2026-12-26)
+
+**Symptom (the user's picture).** During an ATM build LabVIEW stood with "The VI Update Panel.vi has changed on disk
+since last saved or loaded by LabVIEW", Revert / Cancel, and every call waited. One agent regenerated the subVI while
+another drove the main VI that calls it. No `staleInMemory` had been answered.
+
+**Cause.** `lvai_generate_vi(s)` read LabVIEW's memory ONCE, before composing. Composing takes 1.5 to 4 s, and a call
+beside it could load the VI in them. The file was then replaced under the loaded copy, and the next LabVIEW step (the
+panel clean-up of a VI LabVIEW holds) raised the dialog; its helper ended with error 1013. The file routes had the same gap
+between their check and their write.
+
+**Reproduced** on a copy of the project, one subVI and no callers in the batch, the main VI started a given time after
+the generate call:
+
+| main VI started | server before | server now |
+|---|---|---|
+| while it was composed, stopped after 4 s | dialog, error 1013 | waits, writes after the stop, laid out, no dialog |
+| while it was composed, running for 17 s | - | refused after the wait, file byte-identical, no dialog |
+| before the check | `staleInMemory` | `staleInMemory` |
+
+**Repair: the check and the write are one step.** The VI is composed beside its place (`aixml2vi.py --write-to`).
+`StaleInMemoryGuard.WriteUnlessHeldAsync` then reads the memory again and renames the file into place inside
+`LabViewCom.AloneAsync`, where no other call of the server reaches LabVIEW. It reads again only when LabVIEW did
+something for us since the first reading (`LabViewCom.Activity`), so an undisturbed generate pays nothing.
+
+- A VI that is held then is waited for up to 10 s (`ReleaseWait`): a call reading a caller's state holds it for a moment.
+  Held longer, the answer is `staleInMemory` with nothing written.
+- The panel, the layout and the in-place edit routes ask in the same way at their write and answer `viInMemory`; panel and
+  layout inside a generate go on over LabVIEW's route, as for a VI that was held from the start.
+
+**What did not raise the dialog:** moving only the file's time under the held VI (what `StaleLoads` of section 6 does), and
+replacing the file and then running the panel helper by hand. So the exact condition LabVIEW asks under is not known, only
+that the race above meets it.
+
+**After Revert the VI stayed in memory** with its panel closed and its caller stopped, so later generates of it were
+refused. What still held it was not found; the test suite ran in the same LabVIEW next, and after it the VI was gone.
+
+**Not covered:** a VI the USER opens by hand, a running application that loads one itself, or another server process, in
+the seconds between the two; the edits of `.lvclass` and `.lvlib` files, which have checks of their own (`OwnerMemoryGuard`); the
+server's own tools that regenerate a VI inside their own close and reopen.
+
+Tests: `StaleInMemoryGuardTests` ("loaded between the check and the write"), `LabViewComTests`.
+
+## 10. Not measured yet
 
 - `possible-dialog` and its screenshot on this station: no dialog was up.
 - Which instance a VI opened with `lvai_open_file` WITHOUT a project lands in.

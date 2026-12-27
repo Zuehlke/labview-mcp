@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tools;
 using Xunit;
 
@@ -18,6 +19,7 @@ public sealed class StaleInMemoryGuardTests : IDisposable
     public void Dispose()
     {
         StaleInMemoryGuard.Override = null;
+        StaleInMemoryGuard.ReleaseWait = TimeSpan.FromSeconds(10);
         Directory.Delete(_dir, recursive: true);
     }
 
@@ -86,5 +88,86 @@ public sealed class StaleInMemoryGuardTests : IDisposable
         var o = (JsonObject)JsonNode.Parse((await Guard().RefusalAsync([a, b, c], 60, default))!)!;
         Assert.Equal(2, o["detail"]!["staleInMemory"]!.AsArray().Count);
         Assert.Contains("2 of these VIs", (string)o["error"]!);
+    }
+
+    // ---- loaded between the check and the write (2026-12-26, docs/labview-state.md 9)
+
+    /// <summary>LabVIEW as a race leaves it: free at the first reading, and each later one as given (the
+    /// last for good). Another call reaches LabVIEW during the first.</summary>
+    private static Func<int> LoadedAfterTheCheck(string vi, params bool[] later)
+    {
+        var readings = 0;
+        StaleInMemoryGuard.Override = () =>
+        {
+            var held = readings > 0 && later[Math.Min(readings, later.Length) - 1];
+            readings++;
+            LabViewCom.NoteActivity();
+            var map = new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase);
+            if (held) map[vi] = ("main", false);
+            return Task.FromResult<Dictionary<string, (string, bool)>?>(map);
+        };
+        return () => readings;
+    }
+
+    [Fact]
+    public async Task A_file_loaded_since_the_check_is_not_written()
+    {
+        var vi = Existing("Update Panel.vi");
+        LoadedAfterTheCheck(vi, true);
+        var since = await Guard().ReadingAsync(5, default);
+
+        var held = await StaleInMemoryGuard.WriteUnlessHeldAsync(vi, since, () => File.WriteAllText(vi, "NEW"), 5, default);
+
+        Assert.Equal("main", held!.Value.Context);
+        Assert.Equal("RSRC", File.ReadAllText(vi));
+    }
+
+    [Fact]
+    public async Task A_file_let_go_within_the_wait_is_written()
+    {
+        var vi = Existing("Update Panel.vi");
+        LoadedAfterTheCheck(vi, true, false);
+        var since = await Guard().ReadingAsync(5, default);
+
+        Assert.Null(await StaleInMemoryGuard.WriteUnlessHeldAsync(vi, since, () => File.WriteAllText(vi, "NEW"), 5, default,
+                                                                  TimeSpan.FromSeconds(20)));
+        Assert.Equal("NEW", File.ReadAllText(vi));
+    }
+
+    [Fact]
+    public async Task The_second_reading_that_fails_does_not_block()
+    {
+        var vi = Existing("Update Panel.vi");
+        StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(null);
+        var since = StaleInMemoryGuard.Reading.Nothing;
+        LabViewCom.NoteActivity();
+
+        Assert.Null(await StaleInMemoryGuard.WriteUnlessHeldAsync(vi, since, () => File.WriteAllText(vi, "NEW"), 5, default));
+        Assert.Equal("NEW", File.ReadAllText(vi));
+    }
+
+    /// <summary>
+    /// The whole tool, with the composer that writes the file: the application's main VI, started by another
+    /// call while its subVI was composed, had the file replaced under it, and LabVIEW stopped every
+    /// call with "has changed on disk since last saved or loaded by LabVIEW".
+    /// </summary>
+    [Fact]
+    public async Task Generate_refuses_a_VI_loaded_while_it_was_composed()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;    // no pylabview on this station
+        var vi = Existing("Update Panel.vi");
+        var xml = Path.Combine(_dir, "Update Panel.xml");
+        File.WriteAllText(xml, "<VI _name=\"Update Panel\" description=\"Probe\"></VI>");
+        StaleInMemoryGuard.ReleaseWait = TimeSpan.Zero;
+        var readings = LoadedAfterTheCheck(vi, true);
+
+        var answer = (JsonObject)JsonNode.Parse(await new BulkTools().GenerateViToolAsync(xml, vi, ct: default))!;
+
+        Assert.True((string?)answer["errorKind"] == "staleInMemory", answer.ToJsonString());
+        Assert.False((bool)answer["ok"]!);
+        Assert.True((bool)answer["detail"]!["nothingWritten"]!);
+        Assert.Equal("RSRC", File.ReadAllText(vi));
+        Assert.Empty(Directory.GetFiles(_dir, "*.part~"));
+        Assert.True(readings() >= 2);
     }
 }

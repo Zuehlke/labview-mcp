@@ -53,11 +53,12 @@ internal static class PaletteLookReplace
 
         // ---- which entries the file route takes
         var byFile = new List<Look>();
+        var since = StaleInMemoryGuard.Reading.Unknown;
         var byLabview = new List<Look>();
         if (route == "labview") byLabview.AddRange(looks);
         else
         {
-            var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+            var memory = since = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
             var held = memory.Held.TryGetValue(vi, out var where)
                 ? $"LabVIEW holds the VI in memory ({where.Context} instance{(where.Modified ? ", with UNSAVED changes" : "")})"
                 : null;
@@ -80,7 +81,7 @@ internal static class PaletteLookReplace
 
         if (byFile.Count > 0)
         {
-            var file = await ByFileAsync(bundle, scripts, vi, byFile, timeoutSeconds, ct);
+            var file = await ByFileAsync(bundle, scripts, vi, byFile, since, timeoutSeconds, ct);
             foreach (var r in file.Results) results.Add(r);
             if (file.Backup is not null) step["backupPath"] = file.Backup;
             foreach (var l in file.ToLabview)
@@ -117,7 +118,8 @@ internal static class PaletteLookReplace
     /// type table unchanged - and only then copy it over the VI (a backup first).
     /// </summary>
     private static async Task<FileOutcome> ByFileAsync(PyLabview.Bundle bundle, string scripts,
-                                                       string vi, List<Look> looks, int timeoutSeconds, CancellationToken ct)
+                                                       string vi, List<Look> looks, StaleInMemoryGuard.Reading since,
+                                                       int timeoutSeconds, CancellationToken ct)
     {
         var results = new List<JsonObject>();
         var toLabview = new List<(Look, string, string)>();
@@ -186,7 +188,9 @@ internal static class PaletteLookReplace
             }
 
             var backup = InPlaceEditTools.Backup(vi);
-            File.Copy(rebuilt, vi, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(vi, since, () => File.Copy(rebuilt, vi, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return new([.. results, .. take.Select(l => Failed(l, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded)))], toLabview, null);
             foreach (var l in take)
             {
                 var d = done.OfType<JsonObject>().FirstOrDefault(x => x["control"]?.GetValue<string>() == l.Label);

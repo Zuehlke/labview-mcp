@@ -155,7 +155,12 @@ internal sealed class DiagramCleanup
             // pipeline took before applying is the VI as it was generated
             if (answer?["backupPath"]?.GetValue<string>() is { } backup && File.Exists(backup))
             {
-                try { File.Copy(backup, full, overwrite: true); step["restored"] = true; }
+                try
+                {
+                    // an unchanged file is not written again: LabVIEW may hold the VI
+                    if (!File.ReadAllBytes(full).AsSpan().SequenceEqual(File.ReadAllBytes(backup))) File.Copy(backup, full, overwrite: true);
+                    step["restored"] = true;
+                }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { step["restored"] = false; }
             }
             step["layout"] = answer?.DeepClone();
@@ -240,13 +245,14 @@ internal sealed class DiagramCleanup
     }
 
     /// <summary>The file route of the panel step: (the step, null, null) when it ran or skipped
-    /// a tab/splitter panel, (null, kind, detail) when LabVIEW's route must take it.</summary>
-    private async Task<(JsonObject? Step, string? Kind, string? Detail)> ArrangePanelInFileAsync(
-        string full, int timeoutSeconds, CancellationToken ct)
+    /// a tab/splitter panel, (null, kind, detail) when LabVIEW's route must take it. A caller with several
+    /// VIs passes its one reading of LabVIEW's memory: a reading took 5.8 s where LabVIEW held much.</summary>
+    internal async Task<(JsonObject? Step, string? Kind, string? Detail)> ArrangePanelInFileAsync(
+        string full, int timeoutSeconds, CancellationToken ct, StaleInMemoryGuard.Reading? memory = null)
     {
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
-        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        memory ??= await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (memory.Held.TryGetValue(full, out var where))
             return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
                                         (where.Modified ? ", with UNSAVED changes" : "") + ")");
@@ -277,7 +283,9 @@ internal sealed class DiagramCleanup
             var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
             if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
                 return (null, "rebuildFailed", rebuild?["error"]?.GetValue<string>() ?? "pylabview could not rebuild the VI");
-            File.Copy(rebuilt, full, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(full, memory, () => File.Copy(rebuilt, full, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return (null, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded));
 
             JsonObject? answer = null;
             try { answer = JsonNode.Parse(run["stdout"]?.GetValue<string>() ?? "") as JsonObject; }

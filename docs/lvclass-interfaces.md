@@ -196,6 +196,11 @@ Both verify checks in `lvai_create_class` are membership tests, not "is it first
 used to be the latter and would have started failing the moment `parentInterfaces` was used
 alongside `parentClassPath`.
 
+**In the FILE since 2026-12-24**, as `lvai_create_interface` (`docs/lvclass-creation.md` §11): the parent list, the
+parents' encoded links, version and history as `Write Parent Interfaces` saves them, with no LabVIEW and no project.
+Checked against LabVIEW's own save on `Fixtures/class-routes/override`. LabVIEW holding the class sends the call to
+VI Server (`fileRouteSkipped`, `viInMemory`), which needs the project open and active.
+
 ### 2.3 Verifying — from the file
 
 `IsInterface` true, no private data item, and every requested parent present in `Parent Libraries`.

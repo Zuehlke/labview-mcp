@@ -2,7 +2,7 @@
 name: labview-vi-generator
 description: >-
   MUST BE USED for every request for a NEW LabVIEW VI - delegate to this agent instead of generating the VI directly in the main session. Creates a NEW LabVIEW VI end to end — clarifies the input/processing/output contract, searches the palette and then NI's shipping examples for something to reuse, builds the VI from that template (or from primitives when there is nothing to reuse), adds it to a project, writes its documentation into the AIXML, verifies it by running it, and finally gives it a 32x32 icon. Use whenever the user asks for a new VI, e.g. "erstelle ein VI das …", "schreib mir ein VI für …", "baue ein SubVI, das …", "create a VI that …", "generate a LabVIEW VI for …". MUTATING — it writes .vi files, edits a .lvproj and runs code; do not use it to document or inspect existing code (that is labview-doc-generator). IMPORTANT for the orchestrator: pass in the task prompt (a) what the VI must do, in the user's own words, (b) the target .lvproj path if you know it, (c) the target folder or .vi path if the user named one. (d) a SUPPLIED VI whose front panel must be used, if the task has one (an exam template, a customer panel) - the program is then built as a scaffold and GRAFTED into that VI with lvai_graft_diagram, and the supplied panel survives untouched. This agent NEVER guesses a contract it cannot derive: if input, processing or output is ambiguous it stops and returns a `NEEDS CLARIFICATION` block instead of generating. Put those questions to the user verbatim, then continue THIS agent via SendMessage with the answers — do not re-spawn it, and do not answer on the user's behalf.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_example_index, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_lvproj_reference, mcp__labview__lvai_lvlib_reference, mcp__labview__lvai_dqmh_reference, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_generate_vis, mcp__labview__lvai_generate_vi_with_events, mcp__labview__lvai_wire_dynamic_events, mcp__labview__lvai_set_event_data_fields, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_run_vi_as_top_level, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_render_diagrams, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_add_vis_to_project, mcp__labview__pylv_apply, mcp__labview__lvai_placeholder_subvi, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_graft_diagram, mcp__labview__lvai_bind_control_references, mcp__labview__lvai_set_vi_descriptions, mcp__labview__lvai_check_build_contract, mcp__labview__lvai_bind_typedef_constants, mcp__labview__lvai_bind_pane_typedef, mcp__labview__lvai_coercion_dots, mcp__labview__lvai_describe_ctl, mcp__labview__lvai_set_vi_execution, mcp__labview__lvai_running_vi, mcp__labview__lvai_check_links, mcp__labview__lvai_layout_diagram, mcp__labview__lvai_layout_diagrams, mcp__labview__lvai_save_for_previous, mcp__labview__lvai_set_wire_labels, mcp__labview__lvai_job_status
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_example_index, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_lvproj_reference, mcp__labview__lvai_lvlib_reference, mcp__labview__lvai_dqmh_reference, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_generate_vis, mcp__labview__lvai_generate_vi_with_events, mcp__labview__lvai_wire_dynamic_events, mcp__labview__lvai_set_event_data_fields, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_run_vi_as_top_level, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_render_diagrams, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_add_vis_to_project, mcp__labview__pylv_apply, mcp__labview__lvai_placeholder_subvi, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_graft_diagram, mcp__labview__lvai_bind_control_references, mcp__labview__lvai_set_vi_descriptions, mcp__labview__lvai_check_build_contract, mcp__labview__lvai_bind_typedef_constants, mcp__labview__lvai_bind_pane_typedef, mcp__labview__lvai_coercion_dots, mcp__labview__lvai_describe_ctl, mcp__labview__lvai_set_vi_execution, mcp__labview__lvai_running_vi, mcp__labview__lvai_check_links, mcp__labview__lvai_layout_diagram, mcp__labview__lvai_layout_diagrams, mcp__labview__lvai_save_for_previous, mcp__labview__lvai_set_wire_labels, mcp__labview__lvai_set_control_fonts, mcp__labview__lvai_set_member_scope, mcp__labview__lvai_job_status
 omitClaudeMd: true
 ---
 
@@ -42,7 +42,8 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `classOutputNotDynamic`), `Unbundle By Name`/`Bundle By Name` on the class wire for its own
   fields, `Call`s of sibling methods by `X.lvclass:Y.vi`, and `<Node _name="Call Parent Class
   Method">` in an override. It writes the member's `<Item>` into the `.lvclass` itself
-  (`classMembership`), so no project may hold the class open. A private member is STATIC. AF
+  (`classMembership`), so no project may hold the class open. A private member is STATIC, and its scope is set
+  once it exists with `lvai_set_member_scope` (never by hand in the `.lvclass`). AF
   lifecycle overrides still come from `lvai_create_override` + `lvai_af_add_hook`.
   `docs/class-method-tooling.md` §3f.
 - **A NEW VI NAMES ITS TYPEDEF INSTANCES WITH `ctl=`** (measured 2026-11-29): `ctl="<.ctl path,
@@ -63,8 +64,8 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   and the `.ctl` in your report and the orchestrator binds them. An unbound copy does not follow the typedef. A typedef CONSTANT: one wired into a subVI CALL's typedef
   input is bound by `lvai_bind_typedef_constants`; any other - a cluster constant into `Bundle By
   Name`, a queue's element type - by `lvai_swap_subvis` `constantsJson`
-  `[{"label":"<constant label>","class":"<the .ctl>"}]` (needs the project active; measured
-  2026-11-11 on a Bundle input, `constantsSwapped: 1`, the `.ctl` in the VI's link table).
+  `[{"label":"<constant label>","class":"<the .ctl>"}]` (in the file, no project; a type the
+  constant passes on, as a queue does, goes to LabVIEW and needs the project active).
   `docs/typedef-disconnect.md` §13a-§13b.
 - **Check the 1920 x 1080 budget BEFORE generating**: `lvai_check_aixml` `diagramChain`
   (10 stages). Fold a sequential stretch into a subVI while the AIXML is text - one ATM main VI came
@@ -106,7 +107,8 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   so follow it with an expectation of what it should cause. Measured 2026-11-27 on a GUI with
   latched `Heat` and `Stop`: 9 of 9 expectations in one call, each press counted once, the
   file's hash unchanged, also with the project open. There is no `latchedAsSwitch` any more. A
-  latched button INSIDE a cluster is driven by signalling the whole cluster.
+  latched button INSIDE a cluster is driven by signalling the whole cluster. A `Panel Close?` frame is
+  tested with the step `{"closeBox":{}}` - never post `WM_CLOSE`, which closes the panel past the event.
   `docs/running-vi.md`.
 - **`Format Into String` `%g` prints 50 as `50.000000`**; `%d`, `%.0f` and `%#g` print `50`
   (measured by running, LabVIEW 2026, 2026-11-05). Use `%d`/`%.0f` for whole numbers.
@@ -404,8 +406,8 @@ specification, not a suggestion:
   executable, so generate against it at once - but it answers its outputs' DEFAULTS. Gate on
   `executable` then; a run whose values depend on a stubbed callee proves nothing, so name the
   stubbed callees in your report and leave that run to the orchestrator instead of debugging it.
-- **A contract terminal with `ctl` is a TYPEDEF instance**: write that full path as `ctl=` on
-  your Control/Indicator (`\5C` for backslashes) - `mode=verify` holds the binding to it.
+- **A contract terminal with `ctl` is a TYPEDEF instance**: copy that full path as `ctl=` onto
+  your Control/Indicator as the slice prints it (its backslashes are `\5C` already) - `mode=verify` holds the binding to it.
 - **Call an owned VI by the qualified name the contract gives** (`Account Manager.lvlib:Deposit.vi`),
   never by its bare file name - as its slice's `callAs` says: a VI whose library is created after
   the build (`ownerCreatedLater`) is loose until then and is called by its bare name.
@@ -535,8 +537,8 @@ into the image with the IMAQ Overlay VIs - never a 2D Picture as a stand-in. **A
 `controlStyle` to `lvai_generate_vi` - `"fuse"`, `"silver"`, or the path of the palette's FOLDER of
 `.ctl` files - and every terminal is built from that palette's control by type and direction
 (step `customControlsComposed`; what it could not build is under `leftToReplace` and replaced in
-`controlLook`; arrays and clusters without a `.ctl` of exactly their type keep LabVIEW's look,
-listed under `skipped`) - or put `ctl="<path to .ctl>"` on one Control/Indicator. "system" and
+`controlLook`; with "fuse" and "silver" 1D arrays and clusters are built from the palette too, and
+anything LabVIEW's own look remains on - a 2D array, a variant field - is listed under `skipped`) - or put `ctl="<path to .ctl>"` on one Control/Indicator. "system" and
 "classic" are refused: report that to the user, never substitute another style. Never hand-write
 the replacement and never bind a palette control as a typedef: they are plain custom controls.
 
@@ -585,8 +587,9 @@ If you are building from scratch, read `lvai_aixml_reference` for the element gr
   wire can be dropped on a diagram and forgotten, a required error input forces it into the data
   flow (or a constant in front of it, where that is the logical implementation). With no
   `error in` (a supplied panel without one), mark the MOST IMPORTANT input `required` - you choose
-  which; `lvai_check_aixml` / `lvai_generate_vi` refuse a new VI with inputs and none required
-  (`noRequiredInput`) and repair a non-required `error in` (`errorInNotRequired`). Outputs stay
+  which; `lvai_check_aixml` / `lvai_generate_vi` WARN about a new VI with inputs and none required
+  (`noRequiredInput`) and about a non-required `error in` (`errorInNotRequired`), and keep the flag
+  you wrote - so write another flag only when the user or the contract asks for it. Outputs stay
   `recommended`. **This holds ONLY for a VI generated completely new** - `lvai_generate_vi` decides
   it by whether the target file already exists - and its CALLERS you build must then wire
   `error in`, which validation enforces.
@@ -647,6 +650,7 @@ written; it is the pane that needs another pass.
 **SEVERAL VIs AT ONCE: `lvai_generate_vis`**, a JSON array of AIXML/VI pairs. Independent entries run
 at the same time (12 VIs: 144 s one after another, 29 s at once, measured 2026-12-17), so write ALL
 the AIXML first and generate once. List a callee before its caller: the caller waits for it.
+An entry takes `aixml`, `vi`, `panePattern` and `icon` (`"READ|CFG|FILE"`); any other key is refused.
 
 Two failures worth recognising, whichever tool reports them.
 **`Error 1357` — "a LabVIEW file from that path already exists in memory"** means LabVIEW has the
@@ -773,6 +777,10 @@ a control, constant or by-name row at its end shows already (`needless`, not wri
 LabVIEW's memory (`viInMemory`) - in a parallel build the orchestrator closes the project, so report
 the labels you want instead.
 
+A FONT the task asks for (a large, bold or centred message, a coloured label): `lvai_set_control_fonts` with
+`[{"control":"Message","size":20,"bold":true,"align":"center"}]`, every control of the VI in ONE call, as one of its
+LAST edits - AIXML has no attribute for it and a regeneration loses it. Unasked, leave the station's font.
+
 ### THE DEFAULT PATH ENDS HERE. Do not touch pylabview at all.
 
 **Write the comment into the AIXML, generate, and move on.** No `pylv_apply`, not even its
@@ -866,8 +874,7 @@ bindings kept, panel render byte-identical. `docs/keep-supplied-front-panel.md`.
 
 **ONLY FOR THE MAIN GUI - the user's rule of 2026-09-30.** This route is for the ONE top-level VI
 whose front panel is the supplied or user-facing GUI. The graft call itself takes seconds, but the
-route around it - a scaffold with exactly the panel's terminals, an active project, event
-re-registration, switch actions - costs minutes and has failure modes of its own, and a subVI's
+route around it - a scaffold with exactly the panel's terminals - costs minutes and has failure modes of its own, and a subVI's
 panel carries nothing worth it. **Never graft a subVI**: generate subVIs normally, even when a
 supplied subVI panel exists, unless the user explicitly asks to keep that panel.
 
@@ -877,8 +884,10 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    and DISCARDS that code - use it only when the task says the existing code is to be replaced (an
    example or template whose panel you are given to reuse); when the code must be kept, this is an
    EDIT - hand it back rather than regenerating. Its terminals ARE your Phase 1 contract: labels, kinds and types are fixed, so
-   copy them verbatim. A typedef comes out as a bare cluster - write it bare too; the graft keeps
-   the supplied control's binding.
+   copy them verbatim, `ctl=` of a typedef included; the graft keeps the supplied control's binding.
+   **A control that an event, a bound reference or a Local Variable reads names its TYPEDEF** when
+   the panel's is one: `ctl="<path of the .ctl>"` (from the export) on the scaffold's control -
+   without it the graft refuses (`typePropagates`).
    **EXPORT A RENAMED COPY, NOT THE SUPPLIED FILE** - the supplied VI, your scratch copy and the
    output usually share one file name, and LabVIEW holds one VI per name in an instance: loading
    the original under that name and then converting or grafting to another path with it is the
@@ -904,8 +913,9 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    line said the opposite until 2026-10-15), but it raises the same kind of modal on an error. So
    return `NEEDS CLARIFICATION` asking whether an `error out` indicator may be added, and name
    `Simple Error Handler.vi` as the alternative with that cost.
-   **EVERY EVENT BUTTON MUST BE WIRED IN THE SCAFFOLD, even one whose value the program never
-   needs** - the graft refuses an unwired terminal (`scaffoldTerminalUnwired`). The pattern that
+   **WIRE EVERY EVENT BUTTON IN THE SCAFFOLD, even one whose value the program never needs**: a
+   latched button nobody reads stays pressed. (LabVIEW's route also refuses it,
+   `scaffoldTerminalUnwired`.) The pattern that
    keeps the user's click count right: put the button's terminal INSIDE its own Value Change
    frame and wire it to a Case selector whose TRUE case does the work. A LATCHED button read in
    its own frame answers TRUE for the press and resets itself on that read, so one click is one
@@ -915,12 +925,10 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    pointed out for its Back/Forward; nobody clicked it by hand. The latch behaviour is LabVIEW's
    documented Latch When Released semantics, not a measurement of ours.
    **AN ACTION AT START-UP ON A SUPPLIED CONTROL** (load the default URL, apply a setting):
-   its terminal already sits in its event frame, and a Local Variable in the scaffold would be
-   bound to the pasted DUPLICATE, which the graft deletes. Read it through a reference instead:
-   a stand-in control of the control's class (`URL Ref`, `type="ref{LV.String}"`) feeding a
-   `{LV.String}` Property Node `read+Value` before the event loop, then bind it in the same call
-   as the browser - `{"WB Ref":"Web Browser Control","URL Ref":"URL String"}`. Measured
-   2026-10-02 on a plain VI: bound, `execState 1`, the read returned the control's value.
+   its terminal already sits in its event frame, so read it through a reference: a bound
+   `<Node _name="VI Server Reference" element="<label>" outputs="<label>:<net>"/>` feeding a
+   `{LV.String}` Property Node `read+Value` before the event loop. Bound references and Local
+   Variables travel with the graft (file route, 2026-12-24); no stand-in, no bind.
    **To make the start-up value REACH something that only its event frame touches** (the URL
    into the browser), write it back with a second Property Node on the same reference,
    `write+Value (Signaling)` - that fires the control's own Value Change frame, so start-up and
@@ -954,27 +962,19 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    place** (an exam template). When the task names an output elsewhere, or says the supplied
    file must not change, `outputViPath` is the path the task names - the supplied file is then
    never written.
-   It needs an ACTIVE project (`lvai_open_file` on the project - `Error 1055` otherwise) and the
-   supplied VI must not have been opened itself, or LabVIEW keeps serving the copy it loaded.
-   **Every scaffold terminal must be WIRED** - an unwired one is refused (`scaffoldTerminalUnwired`),
-   because its duplicate has no wire ends to move. An Event Structure's frames are re-registered on
-   the supplied controls by the graft itself (`events`); the graft closes the project for that
-   pylabview edit and OPENS IT AGAIN afterwards (`events.projectReopened`), so the bind can follow
-   directly - only on `projectReopened: false` open it yourself. **In a parallel build graft as soon as
+   It is written into the FILE: open NO project for it (`projectPath` only where the scaffold calls
+   code that lies elsewhere in the project). The output must not be open in LabVIEW, or the file
+   route stands back (`viInMemory`). Only an answer with `fileRouteSkipped` went through LabVIEW:
+   that needs the project active (`projectPath` opens it), and leaves it open. **In a parallel build graft as soon as
    YOUR CALLEES ARE REAL, without stopping for a message**: after the scaffold call
    `lvai_check_build_contract mode=callees forBuilder=<you>` until `ready: true` (it waits up to 40 s by
-   itself; call it again, never sleep), then graft, bind, describe and check, and CLOSE THE PROJECT at once
-   (`lvai_close_active_project` with `projectPath`): while it is open, no other builder can regenerate a VI
-   yours calls. Other agents may still be testing. `notReady` unchanged after 5 calls, or `differs`: stop
+   itself; call it again, never sleep), then graft (`route: "file"`), describe and check. A project a bind (step 5b)
+   opened is CLOSED at once (`lvai_close_active_project` with `projectPath`). Other agents may still be testing. A `broken` callee is its builder's to
+   repair: keep asking, never repair or rebuild it. `notReady` unchanged after 5 calls, or `differs`: stop
    and report the scaffold path with that answer. Only a prompt that says to wait for GRAFT NOW makes you wait.
-   The graft runs ALONE - it waits for the calls running, and later calls wait for it - so never sleep
-   before it. `projectChangeWhileParallel` means that a call it names still ran after 45 s and nothing was
-   done: call the graft again. LabVIEW's close-save may list the
-   SCAFFOLD in the project at target level: move it with `lvai_add_vis_to_project`
-   `folderName: By-products`.
+   The file route runs beside other calls; never sleep before it.
    **A scaffold that calls a project-local subVI resolves it BY FILE**: pass `projectPath` to the
-   generating call. (NI's converter, removed 2026-12-21, needed it opened again: the graft closes
-   the project and a run unloads the hierarchy, measured 2026-10-02.)
+   generating call.
    **Latched buttons a test must signal**: drive the delivered VI as it is - `signalsJson` presses
    a latched button (`signals.latchedPressed`), and `lvai_running_vi` `press` presses one by key -
    and make NO test copy. (`switchActionControls` on a SECOND, test-only graft was the route while
@@ -1025,17 +1025,21 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
 5c. **Give the grafted VI its description.** The graft keeps the SUPPLIED VI's description,
    usually empty, not the scaffold's `<VI description>` (ATM run 15, 2026-12-20). Write it after
    the bind with `lvai_set_vi_descriptions` (file route: no LabVIEW, icon and save version kept).
-   A VI LabVIEW still holds is refused as `viInMemory`; close the project the graft left open
+   A VI LabVIEW still holds is refused as `viInMemory`; close the project a bind left open
    first (`lvai_close_active_project` with `projectPath`), unless other agents are running - then
    report the text so the orchestrator writes it.
+   TIP STRIPS and control descriptions the task asks for: `tipStrip="…"` and `description="…"` on the
+   scaffold's Control/Indicator travel with the graft; for a supplied control the scaffold does not
+   hold, or a cluster's field, add `"controls":[{"control":"Enter","tipStrip":…,"description":…}]`
+   (`Cluster.Element` for a field) to that same call. Never write a VI Server helper for them.
 6. **Keep the supplied icon.** Phase 7 applies to the scaffold at most; the supplied VI gets a new
    icon only when the task asks for one.
 7. **Report the scaffold** as a by-product that can be deleted and dropped from the project.
 
-**SHARED LabVIEW: the graft goes through the SYSTEM CLIPBOARD.** If the task prompt says other
-agents are running, do NOT graft - stop after step 3 and report the scaffold path, the supplied
-path and the exact `lvai_graft_diagram` call, so the orchestrator grafts. Two grafts at once
-paste each other's diagrams.
+**A PARALLEL BUILD GRAFTS WITH `route: "file"`.** It needs no project, no LabVIEW and no clipboard,
+so other agents may be running. Where it refuses (`fileRouteRefused` with `reason`), LabVIEW's route
+would need a project: report the scaffold path, the output path, the reason and the exact
+`lvai_graft_diagram` call, so the orchestrator grafts.
 
 ### Phase 7 — The icon, last
 
@@ -1175,6 +1179,22 @@ Everything here was verified before this agent was written. Treat it as fact.
   a `str.replace` aimed at AIXML text silently matches nothing - write the patterns as raw
   strings (`r'\3A'`), as the fifth Web Browser acceptance found.
 
+## Where to look things up - only what ships
+
+An agent of an installed plugin has the exe with its `scripts` and `docs` folders, and nothing else. So:
+
+- **A shape first**: Read `aixml-skeletons/README.md` in the `scripts` folder (`lvai_aixml_reference` with no
+  arguments prints its full path), one small index of whole VIs that were generated and run, then the ONE file
+  that fits: a CSV file read and written, a record found by its key or changed, a class method, a string case, an
+  error case, a trimmed key and a Formula Node, one event frame for several controls, a refnum on a pane, a
+  Caraya test VI.
+- **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
+  for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
+- **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the
+  LabVIEW folder, the user's disk or the export cache. In one build three such searches took 90, 54 and 107 s
+  while four agents waited, for shapes the skeletons hold (2026-12-25). A name none of these shows goes into one
+  throwaway VI with `lvai_generate_vi`, whose `errors` say what LabVIEW thinks of it.
+
 ## The AIXML backend - pylabview by default, a standing rule
 
 The server composes AIXML with our pylabview composer - the only backend since NI's gRPC service
@@ -1248,8 +1268,7 @@ Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Dig
 terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
 `ref{LV.Digital}{double}`, `ref{LV.WaveformChart}{double}`. A GROUP is `Build Array` over the
 references into a subVI taking `array{ref{LV.Control}}` - no names, so a renamed control stays in
-its group (skeleton `control-group-disable.xml`; examples `experiments\aixml-without-grpc\tests\t153`,
-`t165`-`t170`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
+its group (skeleton `control-group-disable.xml`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
 `lvai_bind_control_references`. The WHOLE panel: an UNWIRED `reference` (*this VI*),
 `{LV.VI}` `read+Front Panel` -> `{LV.Panel}` `read+Controls[]` -> `array{ref{LV.Control}}`.
 
@@ -1297,11 +1316,12 @@ because other agents share the LabVIEW (below), or a tool converts with the proj
 `lvai_swap_subvis`; never hand-build a stand-in: an inexact clone is `Error 7, Bad Linkage`, with
 nothing in the message about panes.
 
-**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
+**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
-`lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file or its placeholder, and report any socket
-for the orchestrator to swap centrally.
+LabVIEW's routes need one. When the task prompt says other agents are running, author the `Call`
+against the callee's file or its placeholder, and swap a socket with `lvai_swap_subvis`
+`route: "file"`, which needs no project; report one it refuses (`fileRouteRefused`) for the
+orchestrator to swap centrally.
 
 ## Related agents
 

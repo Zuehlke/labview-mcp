@@ -30,6 +30,18 @@ public sealed class LayoutVerdictTests
         Assert.Null(o["notLaidOut"]);
     }
 
+    /// <summary>Issue #290: which of several same-named VIs a bare Call links is said at the top.</summary>
+    [Fact]
+    public void An_ambiguous_call_is_named_at_the_top()
+    {
+        var o = Verdict(Answer(
+            new JsonObject { ["step"] = "convert", ["answer"] = new JsonObject { ["composerReport"] =
+                new JsonArray("Control 'x' <- y", "WARNING: ambiguous call: 'Twin.vi' is the name of 2 VIs") } },
+            new JsonObject { ["step"] = "cleanUpDiagram", ["ok"] = true }));
+        Assert.Equal("'Twin.vi' is the name of 2 VIs", Assert.Single(o["ambiguousCalls"]!.AsArray())!.GetValue<string>());
+        Assert.Null(Verdict(Answer())["ambiguousCalls"]);
+    }
+
     [Fact]
     public void A_structure_moved_whole_is_named_at_the_top()
     {

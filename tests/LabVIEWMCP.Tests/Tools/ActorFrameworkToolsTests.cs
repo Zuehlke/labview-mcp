@@ -183,7 +183,7 @@ public class ActorFrameworkToolsTests
     [Theory]
     [InlineData("2", "private")]
     [InlineData("3", "protected")]
-    [InlineData("4", "not public")]
+    [InlineData("4", "community")]
     public void AMethodThatIsNotPublicIsRefusedBeforeCopyClassRuns(string scope, string named)
     {
         using var tree = new Tree(descendsFromActor: true, "Increment.vi");

@@ -78,6 +78,44 @@ public sealed class SeedConstantTests
         finally { File.Delete(ctl); }
     }
 
+    /// <summary>
+    /// ATM run 44 (2026-12-25): five VIs of a state machine refused at once, each naming one message
+    /// typedef in several frames. Where the COMPOSER binds, a shared label is no reason to refuse; what
+    /// it leaves is counted per constant, and LabVIEW's Replace is not let loose on an ambiguous label.
+    /// </summary>
+    [Fact]
+    public async Task Constants_sharing_a_label_go_to_the_composer_and_never_to_Replace()
+    {
+        var ctl = Path.Combine(Path.GetTempPath(), "Mode-" + Guid.NewGuid().ToString("n")[..8] + ".ctl");
+        File.WriteAllText(ctl, "");
+        try
+        {
+            var path = ctl.Replace("\\", "\\5C");
+            var doc = $"""
+                <VI _name="t.vi" description="x">
+                  <Constant _name="Mode" ctl="{path}" type="uint16{"{"}A,B{"}"}" value="0" uid="4200"/>
+                  <Constant _name="Mode" ctl="{path}" type="uint16{"{"}A,B{"}"}" value="1" uid="4201"/>
+                </VI>
+                """;
+            var plan = LabVIEWMcp.Infra.ControlLook.Rewrite(doc, null, null, keepTypedefCtl: true);
+
+            Assert.Null(plan.Refusal);
+            Assert.Equal(2, plan.Replacements.Count);
+            Assert.All(plan.Replacements, r => Assert.True(r.SharedLabel));
+
+            (bool, string, string) bound = (true, "Mode", ctl);
+            Assert.Empty(LabVIEWMcp.Infra.ControlLook.LeftAfterBinding(plan.Replacements, [bound, bound]));
+            // one bound, one not: the other is still there, and it is refused by name with no LabVIEW asked
+            var left = LabVIEWMcp.Infra.ControlLook.LeftAfterBinding(plan.Replacements, [bound]);
+            Assert.Single(left);
+            var step = await LabVIEWMcp.Infra.ControlLook.RunAsync(@"C:\none.vi", left, 5, default);
+            Assert.False(step["ok"]!.GetValue<bool>());
+            Assert.Contains("a _name of its own", step["note"]!.GetValue<string>());
+            Assert.Single(step["constantsSharingALabel"]!.AsArray());
+        }
+        finally { File.Delete(ctl); }
+    }
+
     /// <summary>Loop re-test of 2026-11-30: ESC in a case value made the test document no XML.</summary>
     [Fact]
     public void A_control_character_in_a_value_is_written_as_an_AIXML_escape()

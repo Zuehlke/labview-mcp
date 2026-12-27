@@ -37,7 +37,9 @@ internal static class ControlLook
     internal const string StyleParameterDescription = """
         Give every Control and Indicator the look of a control PALETTE, chosen per type and direction
         (error in/out, numerics, Booleans - a control named stop gets the Stop Button -, strings,
-        paths, enums, timestamps; arrays and clusters only from a .ctl of exactly their type).
+        paths, enums, timestamps). "fuse" and "silver" also build a 1D ARRAY and a CLUSTER, nested
+        too, from the palette's own shell with its controls inside; from any other folder those
+        come only from a .ctl of exactly their type.
         "fuse" (alias "nxg"): Fuse Design System, vi.lib\NXG_controls. "silver": vi.lib\silver_ctls.
         ANY OTHER PALETTE: the path of a folder of .ctl files (absolute, or relative to the LabVIEW
         folder or its vi.lib/user.lib) - a vendor's palette or your own; each .ctl is read for its
@@ -101,7 +103,15 @@ internal static class ControlLook
 
     /// <summary>One control to replace: its label, the .ctl, and what asked for it.</summary>
     internal sealed record Replacement(string Label, string Ctl, string Origin, bool IsIndicator,
-                                       bool IsConstant = false, bool ArrayElement = false);
+                                       bool IsConstant = false, bool ArrayElement = false)
+    {
+        /// <summary>
+        /// Another ctl= constant of the document carries this label. The COMPOSER binds each constant on
+        /// its own element, so for it that is nothing; the Replace helper finds a constant by its label
+        /// and cannot tell them apart, so one left to it is reported, not replaced.
+        /// </summary>
+        public bool SharedLabel { get; init; }
+    }
 
     /// <summary>The helper that replaces a diagram CONSTANT by its label (ctl= on a Constant).</summary>
     internal const string ConstantHelperFileName = "lvbd_replace_constant.xml";
@@ -144,7 +154,7 @@ internal static class ControlLook
     /// for every terminal without one), and the document with every ctl attribute removed. The text
     /// is rewritten in place, attribute by attribute - nothing else in it changes.
     /// </summary>
-    /// <param name="keepTypedefCtl">On pylabview: keep each scalar's ctl= in the document, as the
+    /// <param name="keepTypedefCtl">On pylabview: keep each ctl= in the document, as the
     /// resolved absolute path, so the COMPOSER binds a typedef in the file (TypedefBoundPrefix) or
     /// builds a custom control from its .ctl (CustomComposedPrefix) - and WRITE one for every control
     /// the style maps; a replacement is still listed, and dropped once the composer's report names it.</param>
@@ -173,23 +183,26 @@ internal static class ControlLook
             {
                 var resolved = ResolveCtl(ConstantTools.Unescape(ctl, keepSeparators: false), labviewRoot);
                 if (resolved is null)
-                    refusal ??= $"{m.Groups[1].Value} '{label}': ctl=\"{ctl}\" names no .ctl file (an absolute " +
-                                "path, or one relative to the LabVIEW folder such as " +
-                                "vi.lib\\5CNXG_controls\\5CString\\5CString Control NI_NXG.ctl).";
+                    refusal ??= $"{m.Groups[1].Value} '{label}': ctl=\"{ctl}\" names no .ctl file" +
+                                (ResolveCtl(ctl, labviewRoot) is { } unescaped
+                                    // the file is there, the spelling is not AIXML's (ATM run 41, 2026-12-25)
+                                    ? $" as AIXML reads it: a backslash in an attribute is \\5C. Write{CtlAttribute(unescaped)}."
+                                    : " (an absolute path with every backslash written \\5C, " +
+                                      "C:\\5CProject\\5CMode.ctl, or one relative to the LabVIEW folder such as " +
+                                      "vi.lib\\5CNXG_controls\\5CString\\5CString Control NI_NXG.ctl).");
                 else if (label.Length == 0)
                     refusal ??= $"A {m.Groups[1].Value} with ctl=\"{ctl}\" has no _name: the control is found by its label.";
-                else if (constant && IsArrayType(attrs.GetValueOrDefault("type")))
+                else if (constant && !keepTypedefCtl && IsArrayType(attrs.GetValueOrDefault("type")))
                     refusal ??= $"Constant '{label}': ctl= on an ARRAY constant is not supported - a .ctl names the " +
                                 "element type, and replacing the whole constant from it would make it a scalar. " +
                                 "Bind the array's element typedef in the .ctl itself (an array typedef), or wire the " +
                                 "constant from a typedef-bound control.";
                 else
-                    // ctl= ON AN ARRAY control names the ELEMENT's typedef: the element is replaced,
-                    // never the array (2026-11-30)
+                    // ctl= ON AN ARRAY names the ELEMENT's typedef: the element is replaced, never the
+                    // array (2026-11-30). The composer binds it in the file, a constant's too (2026-12-25)
                     replacements.Add(new Replacement(label, resolved, "ctl", indicator, constant,
-                                                     ArrayElement: !constant && IsArrayType(attrs.GetValueOrDefault("type"))));
-                var keep = keepTypedefCtl && resolved is not null && label.Length > 0
-                           && !IsArrayType(attrs.GetValueOrDefault("type"));
+                                                     ArrayElement: IsArrayType(attrs.GetValueOrDefault("type"))));
+                var keep = keepTypedefCtl && resolved is not null && label.Length > 0;
                 return m.Value.Replace(CtlAttr.Match(m.Value).Value, keep ? CtlAttribute(resolved!) : "",
                                        StringComparison.Ordinal);
             }
@@ -210,6 +223,12 @@ internal static class ControlLook
                     if (keepTypedefCtl)
                         return m.Value[..(m.Groups["end"].Index - m.Index)].TrimEnd() + CtlAttribute(file) + m.Groups["end"].Value;
                 }
+                else if (keepTypedefCtl && PaletteShell(style, type) is { } shell)
+                    // an ARRAY or CLUSTER of a named palette (issue #295): built by the composer
+                    // from the shell and the palette's controls. No Replace is listed - LabVIEW's
+                    // takes the shell's own (empty) type, so it is no fallback here
+                    return m.Value[..(m.Groups["end"].Index - m.Index)].TrimEnd() + CtlAttribute(shell) +
+                           PathAttribute(PaletteAttribute, PaletteRoles(style, indicator)) + m.Groups["end"].Value;
                 else
                     skipped.Add(new JsonObject { ["control"] = label, ["type"] = type,
                                                  ["reason"] = $"no {style.Name} control for this type" });
@@ -219,7 +238,16 @@ internal static class ControlLook
         // A CONSTANT IS FOUND BY ITS LABEL, and the helper replaces ONE per label: two ctl=
         // constants sharing a label left the other one bare, in silence - 2 of 3 `Mode` constants
         // of a generated test kept their coercion dots (measured 2026-11-30). Refused by name.
-        if (refusal is null && replacements.Where(r => r.IsConstant).GroupBy(r => r.Label, StringComparer.Ordinal)
+        // ONLY LabVIEW'S REPLACE NEEDS THAT: the composer binds each constant on its own element, and a
+        // state machine names one message typedef in every frame - ATM run 44 (2026-12-25) had five
+        // VIs refused at once. With the composer binding, sharers are marked and go through.
+        if (keepTypedefCtl)
+        {
+            var shared = replacements.Where(r => r.IsConstant).GroupBy(r => r.Label, StringComparer.Ordinal)
+                .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+            replacements = [.. replacements.Select(r => r.IsConstant && shared.Contains(r.Label) ? r with { SharedLabel = true } : r)];
+        }
+        else if (refusal is null && replacements.Where(r => r.IsConstant).GroupBy(r => r.Label, StringComparer.Ordinal)
                 .FirstOrDefault(g => g.Count() > 1) is { } twice)
             refusal = $"{twice.Count()} constants with ctl= share the label '{twice.Key}': a constant is found by " +
                       "its label and only one of them would be bound. Give each a _name of its own " +
@@ -246,6 +274,24 @@ internal static class ControlLook
                   .Where(p => p.Length == 3 && p[1].Length > 0)
                   .Select(p => (p[0] == "constant", p[1], p[2]))];
 
+    /// <summary>
+    /// What is left for LabVIEW's Replace once the composer's report names what it bound. ONE replacement
+    /// leaves per report line, by kind, label and .ctl: two constants may share a label, and one bound
+    /// must not hide the other that was not.
+    /// </summary>
+    internal static List<Replacement> LeftAfterBinding(IReadOnlyList<Replacement> replacements,
+                                                       IReadOnlyList<(bool IsConstant, string Label, string Ctl)> bound)
+    {
+        List<Replacement> left = [.. replacements];
+        foreach (var (isConstant, label, ctl) in bound)
+        {
+            var i = left.FindIndex(r => r.IsConstant == isConstant && r.Label == label
+                                        && string.Equals(r.Ctl, ctl, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0) left.RemoveAt(i);
+        }
+        return left;
+    }
+
     /// <summary>A .ctl named absolutely or relative to the LabVIEW folder (or its vi.lib), or null.</summary>
     internal static string? ResolveCtl(string ctl, string? labviewRoot)
     {
@@ -265,8 +311,10 @@ internal static class ControlLook
     private const string ErrorCluster = "cluster{bool.status,int32.code,string.source}";
 
     /// <summary>A ctl attribute naming <paramref name="path"/> as AIXML spells it (a backslash is \5C).</summary>
-    private static string CtlAttribute(string path) =>
-        $" ctl=\"{path.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal).Replace("\\", "\\5C", StringComparison.Ordinal)}\"";
+    private static string CtlAttribute(string path) => PathAttribute("ctl", path);
+
+    private static string PathAttribute(string name, string path) =>
+        $" {name}=\"{path.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal).Replace("\\", "\\5C", StringComparison.Ordinal)}\"";
 
     private static string Squeezed(string type) => Regex.Replace(type.Trim(), @"\s+", "");
 
@@ -275,7 +323,7 @@ internal static class ControlLook
     /// <summary>
     /// The control of a NAMED palette (Fuse, Silver: the same folders, file names ending in the
     /// palette's suffix) for an AIXML type, as a full path, or null where it has none that keeps the
-    /// type (an array, a cluster, a refnum). An indicator the palette has no file for takes the
+    /// type (a refnum; an array or a cluster, which <see cref="PaletteShell"/> answers for the composer). An indicator the palette has no file for takes the
     /// control's (Silver has no File Path Indicator) - the composer flips it, as a part of the other
     /// direction is flipped. The Fuse choices were measured to keep type, direction, label and pane
     /// slot (2026-11-19).
@@ -296,6 +344,43 @@ internal static class ControlLook
         // NO ARRAYS OR OTHER CLUSTERS: a palette's Array or Cluster holds content of its own (an
         // array{double.Numeric}); on Replace it became the terminal's type (measured 2026-11-19)
         return names.Select(n => Path.Combine(style.Folder, $"{n} {style.Suffix}.ctl")).FirstOrDefault(File.Exists);
+    }
+
+    /// <summary>The attribute that hands the composer the palette's control per role (PALETTE_ATTR there).</summary>
+    internal const string PaletteAttribute = "paletteParts";
+
+    /// <summary>The empty array or cluster shell of a NAMED palette for an AIXML type, or null (issue #295).</summary>
+    internal static string? PaletteShell(ControlStyle style, string type)
+    {
+        var name = IsArrayType(type) ? "Array"
+            : Squeezed(type).StartsWith("cluster{", StringComparison.Ordinal) ? "Cluster" : null;
+        if (name is null || style.Suffix is null) return null;
+        var file = Path.Combine(style.Folder, "ArrayMatrixCluster", $"{name} {style.Suffix}.ctl");
+        return File.Exists(file) ? file : null;
+    }
+
+    /// <summary>
+    /// "role=path|role=path": the palette's control for everything an array or cluster may hold, by
+    /// the roles the composer's _palette_role answers. The scalars are <see cref="RoleCtl"/>'s
+    /// choices, so a field looks as the same control does beside the cluster.
+    /// </summary>
+    internal static string PaletteRoles(ControlStyle style, bool indicator)
+    {
+        string? Shell(string name)
+        {
+            var file = Path.Combine(style.Folder, "ArrayMatrixCluster", $"{name} {style.Suffix}.ctl");
+            return File.Exists(file) ? file : null;
+        }
+        (string Role, string? Ctl)[] roles =
+        [
+            ("cluster", Shell("Cluster")), ("array", Shell("Array")),
+            ("numericArray", Shell("Array - Numeric")), ("stringArray", Shell("Array - String")),
+            ("error", RoleCtl(style, ErrorCluster, indicator, "")), ("numeric", RoleCtl(style, "double", indicator, "")),
+            ("enum", RoleCtl(style, "uint16{a}", indicator, "")), ("bool", RoleCtl(style, "bool", indicator, "")),
+            ("stop", RoleCtl(style, "bool", indicator, "stop")), ("string", RoleCtl(style, "string", indicator, "")),
+            ("path", RoleCtl(style, "path", indicator, "")), ("timestamp", RoleCtl(style, "timestamp", indicator, "")),
+        ];
+        return string.Join("|", roles.Where(r => r.Ctl is not null).Select(r => $"{r.Role}={r.Ctl}"));
     }
 
     /// <summary>
@@ -383,12 +468,35 @@ internal static class ControlLook
     }
 
     /// <summary>
+    /// The data type and default each of these .ctl files holds, as AIXML literals - read by
+    /// ctl_catalogue.py, no LabVIEW. A file it cannot read is left out.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, (string Type, string Value)>> CtlTypesAsync(
+        IReadOnlyList<string> ctls, int timeoutSeconds, CancellationToken ct)
+    {
+        var types = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase);
+        if (AixmlComposer.Locate(out _) is not { } setup) return types;
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "ctl_catalogue.py"),
+                                           [.. ctls.Distinct(StringComparer.OrdinalIgnoreCase)], timeoutSeconds, ct);
+        var json = run.StdOut.Split('\n').LastOrDefault(l => l.TrimStart().StartsWith('{'));
+        if (run.ExitCode != 0 || json is null || JsonNode.Parse(json) is not JsonObject o) return types;
+        foreach (var (path, list) in o)
+            if ((list as JsonArray)?.FirstOrDefault() is JsonObject e && e["type"]?.GetValue<string>() is { } type
+                && e["value"]?.GetValue<string>() is { } value)
+                types[path] = (type, value);
+        return types;
+    }
+
+    /// <summary>
     /// The composer's report line for a control it BUILT from its .ctl's own object
     /// (<c>customControl control|label|path</c>, issue #259) - no Replace follows for it;
     /// <c>customControlNotComposed control|label|why</c> names one left to LabVIEW's Replace.
     /// </summary>
     internal const string CustomComposedPrefix = "customControl ";
     internal const string CustomNotComposedPrefix = "customControlNotComposed ";
+
+    /// <summary>A field or element of a palette container the palette has no control for: LabVIEW's own look.</summary>
+    internal const string CustomClassicPartPrefix = "customControlClassicPart ";
 
     /// <summary>(label, .ctl or why) of every line of the report starting with <paramref name="prefix"/>.</summary>
     internal static List<(string Label, string Detail)> CustomByComposer(JsonArray? report, string prefix = CustomComposedPrefix) =>
@@ -413,10 +521,36 @@ internal static class ControlLook
     {
         var full = Path.GetFullPath(viPath);
         var step = new JsonObject { ["step"] = "controlLook", ["backend"] = AixmlBackend.PyLabview };
+        // AN ARRAY CONSTANT the composer did not bind (a library's typedef, ...): LabVIEW's Replace takes
+        // the whole constant and would make it a scalar, so it stays a plain copy - said, not a failure
+        var plain = replacements.Where(r => r is { IsConstant: true, ArrayElement: true }).ToList();
+        if (plain.Count > 0)
+        {
+            replacements = [.. replacements.Except(plain)];
+            step["arrayConstantsNotBound"] = new JsonArray([.. plain.Select(r => (JsonNode)new JsonObject
+            {
+                ["constant"] = r.Label, ["ctl"] = r.Ctl,
+                ["reason"] = "only the composer binds an array constant's element typedef; its report line " +
+                             $"`typedefNotBound constant|{r.Label}|...` says why it did not. The constant is a " +
+                             "plain copy of the type, and a wire to a typedef terminal shows a coercion dot.",
+            })]);
+        }
+        // SEVERAL ctl= CONSTANTS OF ONE LABEL that the composer left: the helper would replace whichever
+        // it finds, perhaps one already bound - said by name, and the step fails
+        var ambiguous = replacements.Where(r => r is { IsConstant: true, SharedLabel: true }).ToList();
+        if (ambiguous.Count > 0)
+        {
+            step["constantsSharingALabel"] = new JsonArray([.. ambiguous.Select(r => (JsonNode)new JsonObject
+                { ["constant"] = r.Label, ["ctl"] = r.Ctl })]);
+            return Fail(step, $"{ambiguous.Count} constant(s) with ctl= were not bound by the composer (its report line " +
+                              "`typedefNotBound constant|<label>|...` says why) and share their label with another: " +
+                              "LabVIEW's Replace finds a constant by its label only, so nothing was replaced. Give each " +
+                              $"a _name of its own ('{ambiguous[0].Label}', '{ambiguous[0].Label} 2', ...).");
+        }
         if (replacements.Count == 0)
         {
             step["ok"] = true;
-            step["note"] = "No control asked for a .ctl - nothing replaced.";
+            step["note"] = "No control asked for a .ctl that LabVIEW has to place - nothing replaced.";
             return step;
         }
         if (AixmlComposer.Locate(out var missing) is not { } setup)

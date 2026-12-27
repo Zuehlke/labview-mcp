@@ -138,7 +138,7 @@ public sealed class AddClassFieldFileRouteTests : IDisposable
             lvclass, fields: "timestamp.Stamp", route: "file"))!;
 
         Assert.Equal("fileRouteRefused", answer["errorKind"]?.GetValue<string>());
-        Assert.Equal("fieldDefault", answer["detail"]?["reason"]?.GetValue<string>());
+        Assert.Equal("fieldType", answer["detail"]?["reason"]?.GetValue<string>());
         Assert.Equal(before, File.ReadAllBytes(lvclass));
     }
 }

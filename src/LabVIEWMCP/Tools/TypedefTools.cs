@@ -347,7 +347,9 @@ internal sealed class TypedefTools
                                    new { viPath = file, rebuild = rebuild?.DeepClone() }), null, null);
 
             var backup = InPlaceEditTools.Backup(file, InPlaceEditTools.BackupFolder());
-            File.Copy(rebuilt, file, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(file, memory, () => File.Copy(rebuilt, file, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return (null, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded));
 
             JsonArray? bound = null;
             string? callee = null;
@@ -816,7 +818,7 @@ internal sealed class TypedefTools
         One entry per call NODE (`nodeIndex`, `uid` from the file), so a subVI called twice is reported twice. `clean` is
         true only when nodes were actually examined. A dot on a VARIANT input is not a finding:
         reported as `intoVariant`, counted under `coercedIntoVariant`, and does not make `clean`
-        false.
+        false. Nor is one on a parent class's input a child object goes to (`intoParentClass`; file route).
         """)]
     public async Task<string> CoercionDotsAsync(
         [Description(@"Absolute path to the .vi to inspect")] string viPath,
@@ -1057,7 +1059,7 @@ internal sealed class TypedefTools
                 new { subViName, subVisOnDiagram = all.Select(c => (string?)c["subVi"]).Distinct().ToArray() });
 
         var calls = new JsonArray();
-        int coerced = 0, intoVariant = 0, checkedTerminals = 0;
+        int coerced = 0, intoVariant = 0, intoParent = 0, checkedTerminals = 0;
         foreach (var c in chosen)
         {
             var terminals = new JsonArray();
@@ -1066,8 +1068,11 @@ internal sealed class TypedefTools
             {
                 var dot = (bool?)t["coercionDot"] == true;
                 var variant = dot && (bool?)t["intoVariant"] == true;
+                // a child object on its parent's terminal: ordinary object orientation, nothing to repair
+                var parentClass = dot && !variant && (bool?)t["intoParentClass"] == true;
                 checkedTerminals++;
                 if (variant) intoVariant++;
+                else if (parentClass) intoParent++;
                 else if (dot) { callCoerced++; coerced++; }
                 var terminal = new JsonObject
                 {
@@ -1076,9 +1081,11 @@ internal sealed class TypedefTools
                     ["coercionDot"] = dot,
                 };
                 if (variant) terminal["intoVariant"] = true;
-                if (dot && !variant && (string?)t["sinkTypedef"] is { Length: > 0 } sinkTypedef)
+                if (parentClass) terminal["intoParentClass"] = true;
+                var finding = dot && !variant && !parentClass;
+                if (finding && (string?)t["sinkTypedef"] is { Length: > 0 } sinkTypedef)
                     terminal["sinkTypedef"] = sinkTypedef;
-                if (dot && !variant && t["source"] is JsonObject source)
+                if (finding && t["source"] is JsonObject source)
                 {
                     terminal["source"] = source.DeepClone();
                     if (FileDotRepair(source, (string?)t["sinkTypedef"]) is { } repair)
@@ -1111,13 +1118,17 @@ internal sealed class TypedefTools
             ["terminalsChecked"] = checkedTerminals,
             ["coerced"] = coerced,
             ["coercedIntoVariant"] = intoVariant,
+            ["coercedIntoParentClass"] = intoParent,
             ["calls"] = calls,
             ["note"] = none
                 ? "This diagram has no subVI call, read from the file - so there is no terminal a dot could be on."
                 : coerced == 0
-                    ? intoVariant > 0
-                        ? $"Nothing to repair. The {intoVariant} dot(s) there are on VARIANT inputs (marked " +
-                          "intoVariant) - an ordinary conversion into a Variant, which no typedef binding changes."
+                    ? intoVariant + intoParent > 0
+                        ? "Nothing to repair." +
+                          (intoVariant > 0 ? $" The {intoVariant} dot(s) on VARIANT inputs (marked intoVariant) are an " +
+                                             "ordinary conversion into a Variant, which no typedef binding changes." : "") +
+                          (intoParent > 0 ? $" The {intoParent} dot(s) marked intoParentClass are child objects on " +
+                                            "a parent class's input: LabVIEW's ordinary dot, and no repair." : "")
                         : "No coercion dot on any subVI call terminal. Nothing to repair."
                     : $"{coerced} terminal(s) are coerced. Each names its `source` (read from the file: what " +
                       "is wired into the terminal). Where the terminal is a typedef (`sinkTypedef`) it names " +
@@ -1456,12 +1467,8 @@ internal sealed class TypedefTools
         {
             if (!int.TryParse((string?)terminal.Attribute("TypeID"), out var id) || id < 0 || id >= flat.Count)
                 continue;
-            var type = flat[id];
-            if ((string?)type.Attribute("Type") != "TypeDef") continue;
-            var ctl = type.Elements("Label").Select(l => (string?)l.Attribute("Text"))
-                .LastOrDefault(t => t is not null && t.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase));
-            if (ctl is null) continue;
-            found.Add(new PaneTypedef((string?)type.Element("TypeDesc")?.Attribute("Label") ?? "", ctl));
+            if (PaneDispatch.TypedefOf(flat[id], flat) is { } typedef)
+                found.Add(new PaneTypedef(typedef.Terminal, typedef.Typedef));
         }
         return found;
     }
@@ -1781,7 +1788,9 @@ internal sealed class TypedefTools
                                    new { viPath = file, rebuild = rebuild?.DeepClone() }), null, null);
 
             var backup = InPlaceEditTools.Backup(file, InPlaceEditTools.BackupFolder());
-            File.Copy(rebuilt, file, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(file, memory, () => File.Copy(rebuilt, file, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return (null, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded));
 
             JsonArray? bound = null;
             try { bound = JsonNode.Parse(bind["stdout"]?.GetValue<string>() ?? "")?["bound"] as JsonArray; }

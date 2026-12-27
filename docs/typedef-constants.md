@@ -254,7 +254,9 @@ with `route: "file"`:
 - a label that is not found, is ambiguous or is a cluster element;
 - a control already bound;
 - a control whose class is not a plain one (`styledControl`: its look would come from the `.ctl`);
-- a library-owned, nested or array typedef, or a type that is not the `.ctl`'s;
+- a library-owned, nested or array typedef, or a type that is not the `.ctl`'s (a NEW VI's nested
+  and array instances are composed bound, §3e, and a CLASS FIELD's nested typedef since 2026-12-26,
+  `docs/lvclass-creation.md` §11; this route for an existing VI's pane is not extended);
 - a heap type the control shares with another object;
 - a wire from the control into anything but indicators and subVI inputs (`typePropagates`: a
   primitive derives its types from its inputs).
@@ -268,6 +270,51 @@ the project (F3 of the branch acceptance: `Mode Name.vi`, whose enum feeds `Form
 The verdict is `verified`: each terminal's type on the saved pane is its `.ctl`, read from the
 file as on LabVIEW's route. Callers relink when LabVIEW loads them; `lvai_coercion_dots` on a caller
 shows what the binding changed there.
+
+### 3e. A nested typedef and an array of a typedef are COMPOSED bound (2026-12-25)
+
+Symptom, ATM run 41: `typedefNotBound constant|ATM Message|it holds a typedef of its own` stopped a graft
+by file, `ctl=` on an array constant was refused, and arrays went to LabVIEW's Replace. Agents built
+helper VIs around the first and left coercion dots with the second.
+
+What LabVIEW 2026 writes, read off a control, an indicator and constants it bound itself:
+
+- the HOLDER of §3b is the same at every depth: a cluster's field that is a typedef gets one inside the
+  outer holder's body, and an array's ELEMENT gets one with a blank label;
+- `ctl=` on an array names the ELEMENT's typedef: the type is `Array{TypeDef{...}}`;
+- the link of a `.ctl` that is only nested in another one carries `TypedLinkFlags="2048"`, a direct one `0`;
+- a wire from a plain array into a typedef'd array terminal wears a coercion dot, as a scalar's does.
+
+Measured on VIs composed with no LabVIEW: executable, no linker error, values right through a For Loop
+and an `Unbundle By Name`. **LabVIEW treats them as bound:** `Prop.vi` holds `Job.ctl` (with `Mode.ctl` in
+it), `array{Mode}` and `array{Job}`, each as a control and a constant with an indicator behind each. An
+item added to `Mode.ctl` and `lvai_resave_callers` reached all 12 instances, and the constants kept their
+values. The scaffold of run 41 with its `ATM Message` constant put back grafts by file (`execState 1`), and
+`Test Deposit.vi` with `ctl=` on its six array constants has no dot left to repair; its suite is green (22 of 22).
+
+The READER writes `ctl=` for arrays since the same day. Before, a bound array looked unbound in every
+export, and `lvai_check_build_contract` answered `'Actions' is not bound to a typedef` for a bound one.
+
+**A typedef of a REFNUM whose element is a typedef** (queue, notifier, user event, DVR; `Job Queue.ctl` of
+`docs/typedef-disconnect.md` §7a0) is composed bound since 2026-12-26. Until then the composer took the
+refnum for a cluster and ended in `TypeError: 'NoneType' object is not iterable` in `_bind_inside` (cold
+build 5). A refnum keeps its element in a `ddo` of its own, as an array does. What LabVIEW 2026's Replace
+wrote there, and the composer now writes:
+
+| element of the refnum | holder `objFlags` | body `objFlags` |
+|---|---|---|
+| control / indicator | 60 / 61: the element's 0x18 moves to the holder | without 0x38 |
+| constant | 60, its hidden label holding the element's name | without 0x38 |
+
+Loaded executable: control and constant of all four kinds, an array of the queue typedef, and a cluster
+typedef holding it. A job enqueued in a caller came out of the subVI with the bound pane, and a field added
+to `Job.ctl` was in the subVI's queue type at the next load. The `type=` must carry the element's label as
+the `.ctl` has it (`ref{Queue}{cluster{...}.Job}`); without it the answer is "its type is not the terminal's".
+
+Not bound: the list in `docs/aixml-reference.md`, "THE COMPOSER BINDS IT IN THE FILE".
+
+The typedef AROUND a changed one is saved by `lvai_resave_callers` too, since the same day
+(`docs/typedef-disconnect.md` §16).
 
 ## 4. Finding the dots — `scripts/lvbd_coercion_dots.xml`, `lvai_coercion_dots`
 
@@ -383,6 +430,10 @@ bound to that `.ctl` already, and every other dot says `conversion` instead. The
 `source` stay. `CoercionDotsFileRouteTests` asserted the constant repair for an int32 into a plain
 double until that day.
 The file route treats a diagram with no call as LabVIEW's does: `ok`, not `clean`.
+
+**A child object on a parent class's input is no finding** (2026-12-25). LabVIEW saves the ordinary dot there when the
+terminal is static, none when it is dynamic. The file route reports it as `intoParentClass`, counts it under
+`coercedIntoParentClass` and keeps `clean` true; it was counted as coerced, with typedef repairs offered, until then.
 
 ## 5. Repairing them — `lvai_bind_typedef_constants`
 
@@ -607,3 +658,31 @@ open all correct, at most one retry each; `Gibtsnicht.vi` refused as `subViNotOn
 
 `lvai_exec_state` opens its VI without an application reference too, and has not been measured
 against this.
+
+## A bound control that has an event, or a property node on the diagram (2026-12-24)
+
+`lvai_bind_pane_typedef` answered `ok` for a VI that afterwards was eBad ("Property Node: Invalid property"), and an
+event on the bound control no longer fired. Both are fixed in `pylv-bind-typedef.py`: the property node's class index
+follows the type list (`docs/class-method-tooling.md` §6), the event names the control inside the typedef's holder
+(`docs/keep-supplied-front-panel.md` §6m).
+
+## What a Select answers (2026-12-25)
+
+Symptom (ATM run 40): a `Select` between an enum typedef and a plain enum of the same items, with a Case Structure
+behind it, was refused as `enum selectors on a NumUInt8 wire`; two typedef values chosen by a `Select` reached a typedef
+terminal with a coercion dot. The composer knew only operands of ONE type or numbers of several, and otherwise left the
+donor part's U8. The rules below were read from 41 probe VIs after LabVIEW 2026 had saved them; the composer now writes
+the same types and dots on all 41 (`adapt_operands` in `aixml2vi.py`, `ComposerOperandTypeTests`).
+
+| operands | `Select` answers | dots |
+|---|---|---|
+| enums, one item list the beginning of the other | the enum with the longer list; at equal length the typedef, then the wider number, then the `f` operand | on the other one, unless it is the same type |
+| enums with other items | a plain number, the wider base | on both |
+| enum and number | a plain number, wide enough for both | on the enum, and on a number of another representation |
+| typedef number and plain number | the wider; at equal width the typedef | on the other |
+| typedef cluster and the same plain cluster | the typedef | on the plain one |
+
+- **Arithmetic** (`Add`, ...) makes a plain number of EVERY enum, with a dot on each; `Increment` of one enum keeps it.
+- **A comparison** answers a Boolean, as deep an array as its deepest operand, a cluster of Booleans for clusters, and one
+  Boolean with `aggregate="true"`. A typedef beside its plain type wears no dot there. `Equal?` had always been composed
+  with an ARRAY of Booleans on its output, whatever its operands; LabVIEW corrected that on load, so nothing showed it.

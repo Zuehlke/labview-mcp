@@ -82,6 +82,11 @@ public class KnowledgeToolsTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Contains("SELF-CONTAINED", result, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Sections (pass one as `section`)", result);
 
+        // the whole VIs to copy, as a path that can be read as it stands (ATM run 43)
+        var index = System.Text.RegularExpressions.Regex.Match(result, @"Read (.+README\.md)").Groups[1].Value;
+        Assert.True(File.Exists(index), result);
+        Assert.Contains("clean-key-and-round.xml", File.ReadAllText(index));
+
         // ...but not the whole 19 KB document
         Assert.True(result.Length < 4000, $"default answer is too big ({result.Length} chars)");
     }

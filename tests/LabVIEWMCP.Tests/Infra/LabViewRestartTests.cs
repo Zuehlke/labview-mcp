@@ -50,6 +50,30 @@ public sealed class LabViewRestartTests
         Assert.True(memory.Restart);
     }
 
+    /// <summary>
+    /// Issue #292, LabVIEW 2020: an `LV Debug Deployment` LVFrame, visible, 0 x 0, owned by nobody
+    /// and owning the start window, was taken for a dialog and refused every restart.
+    /// </summary>
+    [Fact]
+    public void LabVIEW_2020s_debug_deployment_window_without_any_size_is_no_dialog()
+    {
+        var machine = new FakeLabViewMachine();
+        machine.AddProcess(42, "LabVIEW", path: @"C:\Program Files (x86)\National Instruments\LabVIEW 2020\LabVIEW.exe");
+        machine.AddWindow(42, "LVFrame", "LV Debug Deployment", visible: true, handle: 5, noArea: true);
+        machine.AddWindow(42, "LVFrame", "LabVIEW", visible: true, handle: 7);
+        machine.AddWindow(42, "LVDChild", "LabVIEW", visible: true, owner: 5);
+
+        var decision = LabViewRestart.Decide(LabViewRestart.Always, LabViewState.Take(machine), Clean);
+        Assert.Null(decision.Refusal);
+        Assert.True(decision.Restart);
+
+        // the control arm: the same window WITH a size, and a real dialog beside the empty one
+        Assert.NotNull(LabViewRestart.Decide(LabViewRestart.Always,
+            LabViewState.Take(LabView(("LVFrame", "LV Debug Deployment"))), Clean).Refusal);
+        machine.AddWindow(42, "LVDChild", "Save changes before closing?", visible: true, owner: 7);
+        Assert.NotNull(LabViewRestart.Decide(LabViewRestart.Always, LabViewState.Take(machine), Clean).Refusal);
+    }
+
     /// <summary>Measured live 2026-12-11: a shown Context Help window refused the restart as `dialogOpen`.</summary>
     [Fact]
     public void A_shown_context_help_window_is_no_dialog()

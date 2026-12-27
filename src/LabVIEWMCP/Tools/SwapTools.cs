@@ -10,7 +10,9 @@ using ModelContextProtocol.Server;
 namespace LabVIEWMcp.Tools;
 
 /// <summary>
-/// Repointing subVI nodes and diagram constants through LabVIEW's own <c>Replace</c>, many at a time.
+/// Repointing subVI nodes and diagram constants, many at a time: in the FILE by default
+/// (<see cref="SwapFileRoute"/>, 2026-12-24), through LabVIEW's own <c>Replace</c> where that does not
+/// fit. What follows is about the Replace route.
 ///
 /// WHY THIS EXISTS RATHER THAN A LOOP IN THE CALLER. Measured 2026-08-29 building a Caraya suite for
 /// a three-class hierarchy: 19 of the run's 44 <c>lvai_run_vi_and_read_values</c> calls were driving
@@ -62,30 +64,29 @@ internal sealed class SwapTools
     [McpServerTool(Name = "lvai_swap_subvis", Destructive = true, OpenWorld = true,
                    Title = "Repoint many subVI nodes and class constants on one diagram")]
     [Description("""
-        Edit: repoints subVI nodes and class constants on ONE block diagram through LabVIEW's own
-        {LV.SubVI} / {LV.Constant} Replace, then saves the VI in place. This is how a generated VI
-        comes to call class or project-local code: author the Call against a placeholder socket
-        (lvai_placeholder_subvi), then swap. Replace RE-TYPES THE WIRES, which a pylabview
-        retarget cannot - do not use pylv_apply's retarget for this.
+        Edit: repoints subVI nodes and replaces constants (by a class or a typedef) on ONE block
+        diagram, in place. Written into the FILE by default, with no LabVIEW and NO PROJECT: EVERY node
+        a socket names, wires, tunnels and shift registers re-typed, all other objects, layout and the
+        save version kept. A new type that has to pass anything else (an auto-indexing tunnel, a
+        primitive, an indicator), or a target with another connector pane, goes to LabVIEW's own
+        Replace (`fileRouteSkipped`). Do not use pylv_apply's retarget for this.
         swapsJson: [{"socket":"LVMCP Acc W1.vi","target":"C:\cls\Write Hersteller.vi"}]
         constantsJson: [{"label":"seed 1","class":"C:\cls\Netzteil.lvclass"}]
-        Nodes are swapped first, constants last. Nodes and constants are found at ANY DEPTH (loops,
-        Case frames).
-        PRECONDITION: the project must be OPEN and ACTIVE - Replace is a silent no-op outside the
-        IDE's instance; Error 1055 is `errorKind: noActiveProject` (lvai_run_lunit_tests leaves no
-        active project - call lvai_open_file between them).
+        Name ALL swaps and constants of a VI in ONE call: a class that arrives without its callees
+        fits nowhere. Nodes and constants are found at ANY DEPTH (loops, Case frames). `uid` in a
+        swapsJson entry (as in an AIXML export) means that ONE node, on the file route only.
+        LabVIEW'S ROUTE needs the project OPEN and ACTIVE: Replace is a silent no-op outside the
+        IDE's instance; Error 1055 is `errorKind: noActiveProject`. It swaps ONE node per socket
+        and call, `ok: false` until the last.
         REFUSALS: a socket named twice in swapsJson; a socket not on the diagram (`diagramSubVis`
         then lists every subVI name on the diagram, with repetition, as it was before this call). A
         node already pointed at a class member carries its QUALIFIED name
         (`Pump.lvclass:Read.vi`); the bare name matches nothing. A constant label carried by more
-        than one constant is not replaced (`constantsAmbiguous`, `ok: false`,
-        `errorKind: constantLabelAmbiguous`) while the rest are; an absent label is
-        `constantsNotOnDiagram`; `constantsSeen` 0 means the traversal matched nothing.
-        FIELDS: `nodesSwapped` is the outcome (`nodesAsked` the request; an errored helper landed
-        nothing). One socket on N nodes costs N calls: each call swaps one, `ok: false` until the
-        last. `socketsLeft` counts swapsJson ENTRIES still present, not nodes - read
-        `diagramSubVis` for nodes. `callTargets` from the verify export is the proof.
-        Broken wires are cleared last (removeBadWires); a lost connection makes `ok` false.
+        than one constant is `constantsAmbiguous`, an absent one `constantsNotOnDiagram`, `ok: false`:
+        the file route then writes NOTHING, LabVIEW's the rest.
+        FIELDS: `nodesSwapped` counts nodes (`nodesAsked` the entries); `socketsLeft` counts ENTRIES
+        still present - read `diagramSubVis` for nodes. `callTargets`, read from the saved file, is
+        the proof; `executable` LabVIEW's reading where it runs. `backupPath` is the file before.
         """)]
     public async Task<string> SwapSubVisAsync(
         [Description("""
@@ -97,9 +98,9 @@ internal sealed class SwapTools
         [Description(@"JSON array of {label, class} constant swaps. Omit to swap no constants.")]
         string? constantsJson = null,
         [Description("""
-            Re-export the VI before and after and report `callTargets`, `socketsLeft` (the verdict)
+            File route: read executability afterwards (the file itself is always read back first).
+            LabVIEW's route: re-export before and after for `callTargets`, `socketsLeft` (the verdict)
             and `wiringLost` (REPORTING ONLY - uids are unstable across Replace; never branch on it).
-            A failed or incomplete post-save export fails verification. The edits stay saved.
             """)]
         bool verify = true,
         [Description("""
@@ -127,15 +128,18 @@ internal sealed class SwapTools
             """)]
         bool cleanUpDiagram = true,
         [Description("""
-            After a saved swap, clear BROKEN wires and list them under `badWireCleanup`. A sink that
+            LabVIEW's route: clear BROKEN wires after it and list them under `badWireCleanup`. A sink that
             lost its sourced wire is named in `inputsLeftUnwired` and `ok` is false
             (`errorKind: badWireCleanupLostConnection`).
             """)]
-        bool removeBadWires = true)
+        bool removeBadWires = true,
+        [Description(ClassFileRoute.EditRouteDescription)] string? route = null)
     {
+        if (route is { Length: > 0 } && !ClassTools.IsRoute(route))
+            return Json.Error("badArguments", $"route '{route}' is neither \"file\" nor \"labview\".");
         if (editsJson is { Length: > 0 })
             return await ManyAsync(editsJson, verify, verbose, helperViPath, helperAixmlPath,
-                                   regenerateHelper, timeoutSeconds, cleanUpDiagram, removeBadWires, ct: ct);
+                                   regenerateHelper, timeoutSeconds, cleanUpDiagram, removeBadWires, route, ct: ct);
 
         // Now that `viPath` is optional in the schema, its absence has to be caught here - and
         // named, rather than arriving as a null-reference somewhere further down.
@@ -146,7 +150,7 @@ internal sealed class SwapTools
 
         return await OneAndCleanAsync(viPath, swapsJson, constantsJson, verify, verbose, helperViPath,
                                       helperAixmlPath, regenerateHelper, timeoutSeconds,
-                                      cleanUpDiagram, removeBadWires, ct: ct);
+                                      cleanUpDiagram, removeBadWires, route, ct: ct);
     }
 
     /// <summary>
@@ -158,17 +162,92 @@ internal sealed class SwapTools
                                                 bool verify, bool verbose, string? helperViPath,
                                                 string? helperAixmlPath, bool regenerateHelper,
                                                 int timeoutSeconds, bool cleanUpDiagram,
-                                                bool removeBadWires, CancellationToken ct)
+                                                bool removeBadWires, string? route, CancellationToken ct)
     {
-        var answer = await OneAsync(viPath, swapsJson, constantsJson, verify, verbose, helperViPath,
-                                    helperAixmlPath, regenerateHelper, timeoutSeconds, removeBadWires,
-                                    ct: ct);
+        var (answer, inFile) = await RoutedAsync(viPath, swapsJson, constantsJson, verify, verbose, helperViPath,
+                                                 helperAixmlPath, regenerateHelper, timeoutSeconds, removeBadWires,
+                                                 route, ct);
         if (!cleanUpDiagram || Read(answer) is not JsonObject node
             || node["ok"]?.GetValue<bool>() is not true)
             return answer;
         node["cleanUpDiagram"] = await new DiagramCleanup().RunAsync(
-            viPath, timeoutSeconds, ct);
+            viPath, timeoutSeconds, ct, route: inFile ? "auto" : "labview");
         return Json.Document(node);
+    }
+
+    /// <summary>The file route first; what it refuses before writing goes to LabVIEW's Replace, with
+    /// the reason in `fileRouteSkipped`.</summary>
+    private async Task<(string Answer, bool InFile)> RoutedAsync(string viPath, string? swapsJson, string? constantsJson,
+        bool verify, bool verbose, string? helperViPath, string? helperAixmlPath, bool regenerateHelper,
+        int timeoutSeconds, bool removeBadWires, string? route, CancellationToken ct)
+    {
+        Task<string> ThroughLabView() => OneAsync(viPath, swapsJson, constantsJson, verify, verbose, helperViPath,
+            helperAixmlPath, regenerateHelper, timeoutSeconds, removeBadWires, ct: ct);
+        if (string.Equals(route, OwnerDescriptionTools.LabViewRoute, StringComparison.OrdinalIgnoreCase) || _runHelper is not null)
+            return (await ThroughLabView(), false);
+        if (Asked(viPath, swapsJson, constantsJson, out var swaps, out var constants) is { } bad) return (bad, false);
+        // a member of an .llb is no file of its own; LabVIEW finds it
+        if (swaps.Select(s => s.Target).Concat(constants.Select(c => c.ClassPath))
+                 .FirstOrDefault(p => !File.Exists(p) && !p.Contains(".llb\\", StringComparison.OrdinalIgnoreCase)) is { } absent)
+            return (Json.Error("badArguments", $"There is no file at '{absent}'. Nothing was swapped."), false);
+
+        var file = new SwapFileRoute.Outcome(null, null, null);
+        var guarded = await Rpc.GuardAsync(async () =>
+        {
+            file = await SwapFileRoute.SwapAsync(viPath, swaps, constants, verify, timeoutSeconds, ct);
+            return file.Answer is null ? "{}" : Json.Document(file.Answer);
+        });
+        if (file.Answer is not null) return (guarded, true);
+        if (file.Kind is null) return (guarded, false);       // cancelled, or it threw: the guard's own answer
+        // a uid names one node, and LabVIEW's helper only knows names: it would take the first
+        if (string.Equals(route, OwnerDescriptionTools.FileRoute, StringComparison.OrdinalIgnoreCase)
+            || swaps.Any(s => s.Uid is not null))
+            return (Json.Error("fileRouteRefused", $"{file.Kind}: {file.Detail}",
+                               new { viPath = Path.GetFullPath(viPath), reason = file.Kind, detail = file.Detail }), false);
+        var answer = await ThroughLabView();
+        if (Read(answer) is not JsonObject node) return (answer, false);
+        node["route"] = OwnerDescriptionTools.LabViewRoute;
+        node["fileRouteSkipped"] = new JsonObject { ["reason"] = file.Kind, ["detail"] = file.Detail };
+        return (Json.Document(node), false);
+    }
+
+    /// <summary>The request read and checked, for either route; a refusal, or null.</summary>
+    private static string? Asked(string viPath, string? swapsJson, string? constantsJson,
+                                 out List<NodeSwap> swaps, out List<ConstantSwap> constants)
+    {
+        (swaps, constants) = ([], []);
+        if (!File.Exists(viPath))
+            return Json.Error("badArguments", $"No file at viPath '{viPath}'.");
+        try
+        {
+            swaps = NodeSwap.ParseAll(swapsJson);
+            constants = ConstantSwap.ParseAll(constantsJson);
+        }
+        catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message); }
+
+        if (swaps.Count == 0 && constants.Count == 0)
+            return Json.Error("badArguments",
+                "Neither swapsJson nor constantsJson names anything to do.");
+
+        // A duplicate socket name is the silent-wrong-node case, so it is refused rather than
+        // reported afterwards - afterwards there is nothing to see. Entries with a uid each say
+        // which node they mean.
+        if (swaps.GroupBy(s => s.Socket, StringComparer.OrdinalIgnoreCase)
+                 .FirstOrDefault(g => g.Count() > 1 && g.Any(s => s.Uid is null)) is { } repeated)
+            return Json.Error("badArguments",
+                $"'{repeated.Key}' is named {repeated.Count()} times in swapsJson. Matching is " +
+                "by VI Name, so two nodes calling the same socket cannot be told apart and the " +
+                "wrong subject would land in the wrong place with no error. Name each node by its " +
+                "`uid` too, or generate one socket per slot.");
+
+        // A pipe separates the helper's lists and is illegal in a Windows path, so a value
+        // carrying one would silently split into two.
+        if (swaps.SelectMany(s => new[] { s.Socket, s.Target })
+                 .Concat(constants.SelectMany(c => new[] { c.Label, c.ClassPath }))
+                 .FirstOrDefault(v => v.Contains('|')) is { } piped)
+            return Json.Error("badArguments",
+                $"'{piped}' contains a '|', which is what separates the helper's lists.");
+        return null;
     }
 
     /// <summary>
@@ -182,7 +261,8 @@ internal sealed class SwapTools
     private async Task<string> ManyAsync(string editsJson, bool verify, bool verbose,
                                          string? helperViPath, string? helperAixmlPath,
                                          bool regenerateHelper, int timeoutSeconds,
-                                         bool cleanUpDiagram, bool removeBadWires, CancellationToken ct)
+                                         bool cleanUpDiagram, bool removeBadWires, string? route,
+                                         CancellationToken ct)
     {
         JsonNode? parsed;
         try { parsed = JsonNode.Parse(editsJson); }
@@ -222,7 +302,7 @@ internal sealed class SwapTools
         {
             var one = await OneAndCleanAsync(edit.Vi, edit.Swaps, edit.Constants, verify, verbose,
                                              helperViPath, helperAixmlPath, regenerateHelper,
-                                             timeoutSeconds, cleanUpDiagram, removeBadWires, ct: ct);
+                                             timeoutSeconds, cleanUpDiagram, removeBadWires, route, ct: ct);
             var node = Read(one);
             answers.Add(new JsonObject { ["vi"] = edit.Vi, ["answer"] = node });
 
@@ -265,39 +345,7 @@ internal sealed class SwapTools
                                         CancellationToken ct) =>
         await Rpc.GuardAsync(async () =>
         {
-            if (!File.Exists(viPath))
-                return Json.Error("badArguments", $"No file at viPath '{viPath}'.");
-
-            List<NodeSwap> swaps;
-            List<ConstantSwap> constants;
-            try
-            {
-                swaps = NodeSwap.ParseAll(swapsJson);
-                constants = ConstantSwap.ParseAll(constantsJson);
-            }
-            catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message); }
-
-            if (swaps.Count == 0 && constants.Count == 0)
-                return Json.Error("badArguments",
-                    "Neither swapsJson nor constantsJson names anything to do.");
-
-            // A duplicate socket name is the silent-wrong-node case, so it is refused rather than
-            // reported afterwards - afterwards there is nothing to see.
-            if (swaps.GroupBy(s => s.Socket, StringComparer.OrdinalIgnoreCase)
-                     .FirstOrDefault(g => g.Count() > 1) is { } repeated)
-                return Json.Error("badArguments",
-                    $"'{repeated.Key}' is named {repeated.Count()} times in swapsJson. Matching is " +
-                    "by VI Name, so two nodes calling the same socket cannot be told apart and the " +
-                    "wrong subject would land in the wrong place with no error. Generate one socket " +
-                    "per slot.");
-
-            // A pipe separates the helper's lists and is illegal in a Windows path, so a value
-            // carrying one would silently split into two.
-            if (swaps.SelectMany(s => new[] { s.Socket, s.Target })
-                     .Concat(constants.SelectMany(c => new[] { c.Label, c.ClassPath }))
-                     .FirstOrDefault(v => v.Contains('|')) is { } piped)
-                return Json.Error("badArguments",
-                    $"'{piped}' contains a '|', which is what separates the helper's lists.");
+            if (Asked(viPath, swapsJson, constantsJson, out var swaps, out var constants) is { } bad) return bad;
 
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();
@@ -821,7 +869,7 @@ internal sealed class SwapTools
             .Select(m => m.Groups[1].Value)
             .Distinct(StringComparer.Ordinal)];
 
-    internal sealed record NodeSwap(string Socket, string Target)
+    internal sealed record NodeSwap(string Socket, string Target, string? Uid = null)
     {
         public static List<NodeSwap> ParseAll(string? json)
         {
@@ -832,7 +880,8 @@ internal sealed class SwapTools
                 var o = Object(entry, i, "swapsJson");
                 var socket = Text(o, "socket", i, "swapsJson");
                 var target = Text(o, "target", i, "swapsJson");
-                return new NodeSwap(socket, Path.GetFullPath(target));
+                return new NodeSwap(socket, Path.GetFullPath(target),
+                                    o["uid"]?.ToString() is { Length: > 0 } uid ? uid : null);
             })];
         }
     }

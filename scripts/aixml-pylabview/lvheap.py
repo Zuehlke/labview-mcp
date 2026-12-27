@@ -99,6 +99,41 @@ def flattened_bytes(text):
     return bytes(out)
 
 
+PATH_KINDS = {b"abs ": 0, b"rel ": 1, b"!pth": 2, b"unc ": 3}
+
+
+def find_path(data, start=0):
+    """Where the next flattened path starts, -1 for none. LabVIEW writes one as PTH0 (a uint16 kind
+    and count, components with a one-byte length, Windows-1252) and, where a component is not ASCII,
+    as PTH2 (a four-letter kind, a two-byte length each, UTF-8; measured on 2026, 2026-12-24)."""
+    return min((p for p in (data.find(t, start) for t in (b"PTH0", b"PTH1", b"PTH2")) if p >= 0), default=-1)
+
+
+def path_parts(b):
+    """A flattened path, either form -> (kind, [components]) with PTH0's kinds; None if it is none."""
+    if len(b) < 12 or b[:4] not in (b"PTH0", b"PTH1", b"PTH2"):
+        return None
+    end = min(len(b), 8 + int.from_bytes(b[4:8], "big"))
+    i, comps = 12, []
+    if b[:4] == b"PTH0":
+        kind, count = struct.unpack(">HH", b[8:12])
+        for _ in range(count):
+            if i >= end:
+                return None
+            comps.append(value_text(b[i + 1:i + 1 + b[i]]))
+            i += 1 + b[i]
+        return kind, comps
+    while i + 2 <= end:
+        n = int.from_bytes(b[i:i + 2], "big")
+        raw = b[i + 2:i + 2 + n]
+        try:
+            comps.append(raw.decode("utf-8") if b[:4] == b"PTH2" else value_text(raw))
+        except UnicodeDecodeError:
+            comps.append(value_text(raw))
+        i += 2 + n
+    return PATH_KINDS.get(b[8:12], 2), comps
+
+
 def parent_link_info(text):
     """NI.LVClass.ParentClassLinkInfo -> (parent class NAME, flattened PTH0 path bytes or None),
     or (None, None). A class file written before the plain-text Parent item (LabVIEW 2019 and
@@ -108,14 +143,14 @@ def parent_link_info(text):
     relative to the class file (measured on LabVIEW 2026's Pane Relief Main UI.lvclass and MGI's
     Special Monitor.lvclass)."""
     data = flattened_bytes(text)
-    names = re.findall(rb"[\w \-.()]{2,}\.lvclass", data)
+    names = re.findall(rb"[\w \-.()\x80-\xff]{2,}\.lvclass", data)
     if not names:
         return None, None
-    p = data.find(b"PTH0")
+    p = find_path(data)
     path = None
     if p >= 0 and p + 8 <= len(data):
         path = data[p:p + 8 + int.from_bytes(data[p + 4:p + 8], "big")]
-    return names[-1].decode("latin-1"), path
+    return value_text(names[-1]), path
 
 
 def value_bytes(s):
@@ -166,6 +201,70 @@ def pylv_to_text(s):
         return value_text(s.encode("mac_roman"))
     except UnicodeEncodeError:
         return s
+
+
+def heap_string(t):
+    """A heap string's text as LabVIEW wrote it: unquoted, a byte pylabview could not print
+    (`&#xNN;`, a control character) decoded, in CP1252. "" for none ([NULL]). STRICT: pylabview
+    decodes control characters only, so a `&#x22;` is seven characters in the file and on the panel."""
+    if t in (None, "[NULL]"):
+        return ""
+    if len(t) > 1 and t.startswith('"') and t.endswith('"'):
+        t = t[1:-1]
+    return pylv_to_text(re.sub(r"&#x([01][0-9A-Fa-f]);", lambda m: chr(int(m.group(1), 16)), t))
+
+
+def help_object(ddo):
+    """The object that carries a control's description and tip strip: the control's record, or for
+    a typedef instance (class typeDef) the BODY inside the holder - the part that is neither its
+    label nor its annex. Where VI Server's write put both, measured 2026-12-24."""
+    if ddo.get("class") == "typeDef":
+        parts = ddo.find("partsList")
+        for p in (parts if parts is not None else []):
+            if p.get("class") not in (None, "label", "annex"):
+                return p
+    return ddo
+
+
+def read_help(ddo):
+    """(description, tip strip) of a control's record, "" for none."""
+    def texts(obj):
+        items = obj.findall("description/strings/SL__arrayElement") if obj is not None else []
+        return [heap_string(i.text) for i in items[:2]] + [""] * (2 - len(items[:2]))
+    own, body = texts(ddo), texts(help_object(ddo))
+    return own[0] or body[0], own[1] or body[1]
+
+
+def set_help(ddo, description, tip, new_uid):
+    """Write a control's DESCRIPTION and TIP STRIP; None leaves one as it is, "" clears it.
+    They are ONE cLStrObj, `<description>`, before the record's typeDesc: its strings are the
+    description and, second, the tip strip. As LabVIEW 2026 saved them after a VI Server write
+    (2026-12-24, eight controls of the ATM's main VI and a probe): an absent description beside a
+    tip strip is [NULL], and with no tip strip the list has one string. A quote goes in RAW, as in
+    a label: written as `&#x22;`, as descriptions were until that day, LabVIEW showed those seven
+    characters. `new_uid` gives the uid of
+    an object that has to be made."""
+    old = read_help(ddo)
+    description = old[0] if description is None else description
+    tip = old[1] if tip is None else tip
+    obj = help_object(ddo)
+    if obj is not ddo:
+        for d in ddo.findall("description"):      # the holder's own would hide the body's
+            ddo.remove(d)
+    d = obj.find("description")
+    if d is None:
+        if not description and not tip:
+            return
+        d = ET.Element("description", {"class": "cLStrObj", "uid": str(new_uid())})
+        td = obj.find("typeDesc")
+        obj.insert(list(obj).index(td) if td is not None else len(obj), d)
+    for c in list(d):
+        d.remove(c)
+    texts = [description, tip] if tip else [description]
+    strings = ET.SubElement(d, "strings", {"elements": str(len(texts))})
+    for t in texts:
+        ET.SubElement(strings, "SL__arrayElement").text = (
+            '"%s"' % lv_text(t) if t else "[NULL]")
 
 
 def _pylabview_argv():
@@ -313,7 +412,8 @@ class Bundle:
         children, so tree() inlines them like any other container; measured on NI's Set and Map
         Collection examples, whose export writes set{string} and map{string.word,uint64.count}
         where the reader said ?115 and ?116 (2026-11-06)."""
-        for td in self.flat:
+        # NESTED ones too: a typedef that IS a map holds it inline, Nested="True" (issue #293)
+        for td in [e for t in self.flat for e in t.iter("TypeDesc")]:
             kind = {"115": "Set", "116": "Map"}.get(td.get("Type"))
             if kind is None or not td.get("File"):
                 continue
@@ -522,6 +622,8 @@ class TypeTable:
                 raw += b"\0"
             el.set("HasLabel", "1")
         el.set("_raw", raw.hex())
+        if tree.get("Nested") == "True":        # a typedef's wrapped type (issue #293)
+            el.set("Nested", "True")
         return el
 
     def _numbered_refnum_form(self, tree):
@@ -554,18 +656,22 @@ class TypeTable:
         sec = ET.Element("Section", {"Index": "0", "Format": "inline"})
         for i, el in enumerate(self.flat):
             el = copy.deepcopy(el)
-            raw = el.attrib.pop("_raw", None)
-            if raw is not None:
+            for n, e in enumerate(el.iter("TypeDesc")):
+                # the type itself, or the one a TYPEDEF wraps: a typedef that is a map or a set
+                # kept `_raw` and got no File, and the rebuild died on it (issue #293)
+                raw = e.attrib.pop("_raw", None)
+                if raw is None:
+                    continue
                 if out_dir is None:
                     raise RawTypeError("a raw type (a map, a set, a numbered refnum) needs the output folder to write its descriptor")
-                fn = "%s_VCTP_td%04d_%04d.bin" % (base, i, i)
+                fn = "%s_VCTP_td%04d_%04d%s.bin" % (base, i, i, "_n%d" % n if n else "")
                 with open(os.path.join(out_dir, fn), "wb") as f:
                     f.write(bytes.fromhex(raw))
-                el.set("File", fn)
+                e.set("File", fn)
                 # pylabview reads File before HasLabel - keep its own attribute order
-                if el.attrib.pop("HasLabel", None):
-                    el.set("HasLabel", "1")
-            else:
+                if e.attrib.pop("HasLabel", None):
+                    e.set("HasLabel", "1")
+            if el.get("File") is None:
                 # a label or an enum item is authored text: pylabview writes it as MacRoman,
                 # LabVIEW reads it in CP1252 (lv_text) - `Code Größe` was `Code Grš§e`
                 # until 2026-11-19. A raw type carries its label as CP1252 bytes already.

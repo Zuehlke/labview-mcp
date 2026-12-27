@@ -578,6 +578,31 @@ public sealed class AixmlCheckTests
         Assert.Equal(AixmlCheck.Severity.Error, finding.Severity);
     }
 
+    /// <summary>
+    /// Issue #291: the right border node of an In Place Element Structure names its left partner's
+    /// uid in `_id`. Raising the uid alone left it naming nothing, and the composer refused.
+    /// </summary>
+    [Fact]
+    public void ARaisedUidIsCarriedIntoItsPartners_id()
+    {
+        var fixedUp = AixmlCheck.Fix("""
+            <VI _name="X.vi" description="d">
+              <Control _name="x" type="double" uid="1" uid_parent="root" value="0" outputs="value:1.value"/>
+              <Node _name="New Data Value Reference" uid="4" uid_parent="root" inputs="data value:1.value" outputs="data value reference:4.r"/>
+              <Structure _name="In Place Element Structure" uid="5" uid_parent="root">
+                <Node _name="Data Value Reference Read / Write Element" inputs="value:4.r" outputs="value:6.value,value:" uid="6" uid_parent="5"/>
+                <Tunnel _id="6" inputs="value:1.value" outputs="value:10.value" uid="10" uid_parent="5"/>
+                <Node _id="6" _name="Data Value Reference Read / Write Element" inputs="value:6.value" outputs="value:9.value,value:" uid="9" uid_parent="5"/>
+              </Structure>
+            </VI>
+            """);
+        var nodes = System.Xml.Linq.XElement.Parse(fixedUp.Xml).Descendants("Node")
+            .Where(n => ((string)n.Attribute("_name")!).StartsWith("Data Value Reference", StringComparison.Ordinal)).ToList();
+        Assert.NotEqual("6", (string?)nodes[0].Attribute("uid"));
+        Assert.Equal((string?)nodes[0].Attribute("uid"), (string?)nodes[1].Attribute("_id"));
+        Assert.Contains("<Tunnel _id=\"6\"", fixedUp.Xml, StringComparison.Ordinal);   // a name, no uid
+    }
+
     [Fact]
     public void AWrongRootElementIsReported() =>
         Assert.Contains(AixmlCheck.Check("<Diagram><Node uid=\"9010\" uid_parent=\"root\"/></Diagram>"),
@@ -832,7 +857,7 @@ public sealed class AixmlCheckTests
     /// <summary>
     /// THE USER'S RULE OF 2026-10-31, which replaced "error in is recommended": a VI generated
     /// COMPLETELY NEW makes its `error in` REQUIRED, so no caller can drop it on a diagram and
-    /// forget it. Reported as a warning and repaired - the rule decides the flag.
+    /// forget it. Reported as a warning; the stated flag is kept (issue #294).
     /// </summary>
     [Fact]
     public void ANewVisErrorInThatIsNotRequiredIsAWarning()
@@ -895,15 +920,21 @@ public sealed class AixmlCheckTests
             """, AixmlCheck.PanePolicy.NewVi), f => f.Code == AixmlCheck.ErrorInNotRequired);
 
     [Fact]
-    public void ANewVisFlagsAreREPAIRED_errorInToRequired_outputToRecommended()
+    public void AStatedErrorInFlagIsKEPT_aMissingOneBecomesRequired_anOutputRecommended()
     {
-        var fixedUp = AixmlCheck.Fix(FlagsPresentButWrong, AixmlCheck.PanePolicy.NewVi);
+        // Issue #294: the AIXML said `recommended` and the VI came out `required`.
+        var kept = AixmlCheck.Fix(FlagsPresentButWrong, AixmlCheck.PanePolicy.NewVi);
+        Assert.DoesNotContain(kept.Repairs, r => r.Code == AixmlCheck.ErrorInNotRequired);
+        Assert.Matches("_name=\"error in\" conIdx=\"11\" connection=\"optional\"", kept.Xml);
+        Assert.Contains(kept.Remaining, f => f.Code == AixmlCheck.ErrorInNotRequired
+                                             && f.Severity == AixmlCheck.Severity.Warning);
+
+        var fixedUp = AixmlCheck.Fix(FlagsPresentButWrong.Replace(" connection=\"optional\"", ""), AixmlCheck.PanePolicy.NewVi);
 
         Assert.Single(fixedUp.Repairs, r => r.Code == "outputTerminalIsRequired");
         Assert.Single(fixedUp.Repairs, r => r.Code == AixmlCheck.ErrorInNotRequired);
 
-        Assert.DoesNotContain("connection=\"optional\"", fixedUp.Xml, StringComparison.Ordinal);
-        Assert.Matches("_name=\"error in\" conIdx=\"11\" connection=\"required\"", fixedUp.Xml);
+        Assert.Matches("_name=\"error in\"[^>]* connection=\"required\"", fixedUp.Xml);
         Assert.Matches("_name=\"error out\" conIdx=\"15\" connection=\"recommended\"", fixedUp.Xml);
 
         // Repaired means gone from what is left, or the caller sees the same fault twice.
@@ -921,14 +952,15 @@ public sealed class AixmlCheckTests
 
     /// <summary>
     /// A new VI without `error in` must have its MOST IMPORTANT input required. Only the author
-    /// knows which, so it is an ERROR that names the inputs and is never repaired.
+    /// knows which, so it names the inputs and is never repaired - a WARNING since issue #294, an
+    /// error that refused the VI before.
     /// </summary>
     [Fact]
-    public void ANewViWithoutErrorInAndNoRequiredInputIsAnErrorNeverRepaired()
+    public void ANewViWithoutErrorInAndNoRequiredInputIsAWarningNeverRepaired()
     {
         var finding = Assert.Single(AixmlCheck.Check(NoErrorInNothingRequired, AixmlCheck.PanePolicy.NewVi),
                                     f => f.Code == AixmlCheck.NoRequiredInput);
-        Assert.Equal(AixmlCheck.Severity.Error, finding.Severity);
+        Assert.Equal(AixmlCheck.Severity.Warning, finding.Severity);
         Assert.Contains("\"Value\"", finding.Message, StringComparison.Ordinal);
 
         var fixedUp = AixmlCheck.Fix(NoErrorInNothingRequired, AixmlCheck.PanePolicy.NewVi);

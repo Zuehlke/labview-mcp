@@ -29,7 +29,8 @@ internal static class PaneDispatch
 {
     internal const int DynamicDispatchFlag = 0x8000;
 
-    internal sealed record PaneTypedef(string Terminal, string Typedef);
+    /// <param name="ArrayElement">The terminal is an ARRAY whose ELEMENT is the typedef.</param>
+    internal sealed record PaneTypedef(string Terminal, string Typedef, bool ArrayElement = false);
 
     internal sealed record Facts(bool? DynamicDispatch, IReadOnlyList<PaneTypedef> Typedefs);
 
@@ -63,15 +64,35 @@ internal static class PaneDispatch
 
             if (!int.TryParse((string?)slot.Attribute("TypeID"), out var id) || id < 0 || id >= types.Count)
                 continue;
-            var type = types[id];
-            if ((string?)type.Attribute("Type") != "TypeDef") continue;
-            var ctl = type.Elements("Label").Select(l => (string?)l.Attribute("Text"))
-                .LastOrDefault(t => t?.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase) == true);
-            if (ctl is null) continue;
-            var terminal = (string?)type.Elements("TypeDesc").FirstOrDefault()?.Attribute("Label") ?? "";
-            typedefs.Add(new PaneTypedef(terminal, ctl));
+            if (TypedefOf(types[id], types) is { } typedef) typedefs.Add(typedef);
         }
         return new Facts(dynamic, typedefs);
+    }
+
+    /// <summary>
+    /// The typedef a terminal's flat type names, or null. For an ARRAY it is its element's, and the
+    /// terminal's name is the array's own label: `Read Accounts.vi` of ATM run 42 (2026-12-25), an
+    /// array of `Account.ctl` that lvai_check_build_contract matched, was answered
+    /// `paneTypedefs: []` because only a slot that IS a TypeDef was looked at.
+    /// </summary>
+    internal static PaneTypedef? TypedefOf(XElement type, IReadOnlyList<XElement> flat)
+    {
+        if ((string?)type.Attribute("Type") == "Array")
+        {
+            var element = type.Elements("TypeDesc").FirstOrDefault();
+            if (int.TryParse((string?)element?.Attribute("TypeID"), out var id))
+                element = id >= 0 && id < flat.Count ? flat[id] : null;
+            return element is not null && (string?)element.Attribute("Type") == "TypeDef" &&
+                   TypedefOf(element, flat) is { } of
+                ? new PaneTypedef(FlatDefaults.FromPyLabview((string?)type.Attribute("Label")) ?? "", of.Typedef, true)
+                : null;
+        }
+        if ((string?)type.Attribute("Type") != "TypeDef") return null;
+        var ctl = type.Elements("Label").Select(l => (string?)l.Attribute("Text"))
+            .LastOrDefault(t => t?.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase) == true);
+        if (ctl is null) return null;
+        return new PaneTypedef(
+            FlatDefaults.FromPyLabview((string?)type.Elements("TypeDesc").FirstOrDefault()?.Attribute("Label")) ?? "", ctl);
     }
 
     private static int Flags(XElement slot) =>

@@ -44,7 +44,8 @@ internal static class BuildContract
     // so a caller is composed against the dispatch kind the builder's method will have
     private static readonly string[] Connections = ["required", "recommended", "optional", "dynamic"];
 
-    private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis", "messages"];
+    private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis", "messages", "testAgents"];
+    private static readonly string[] TestAgentKeys = ["builder", "tests", "writes"];
     private static readonly string[] MessageKeys = ["name", "data", "sentBy", "when", "handledBy", "effect"];
     private static readonly string[] ViKeys =
         ["path", "owner", "kind", "builder", "purpose", "panePattern", "inputs", "outputs", "calls"];
@@ -108,7 +109,24 @@ internal static class BuildContract
         IReadOnlyList<Vi> Vis)
     {
         public IReadOnlyList<Message> Messages { get; init; } = [];
+        public IReadOnlyList<TestAgent> TestAgents { get; init; } = [];
+
+        /// <summary>The named types, as the contract wrote them.</summary>
+        public IReadOnlyDictionary<string, string> Types { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>Every name `forBuilder` answers: the VIs' builders, then the test agents.</summary>
+        public string[] BuilderNames => [.. Vis.Select(v => v.Builder).OfType<string>()
+            .Concat(TestAgents.Select(t => t.Builder)).Distinct(StringComparer.OrdinalIgnoreCase)];
     }
+
+    /// <summary>
+    /// An agent that writes TESTS for VIs of the contract and builds none of them (contract key
+    /// `testAgents`, 2026-12-25). A test agent is spawned with the builders and told to ask for its
+    /// slice; with no VI of its own it was answered `noSuchBuilder` (ATM run 41, both test agents)
+    /// and read the whole contract instead.
+    /// </summary>
+    /// <param name="Writes">The test VIs it writes, by file name (contract key `writes`, optional).</param>
+    internal sealed record TestAgent(string Builder, IReadOnlyList<string> Tests, IReadOnlyList<string> Writes);
 
     /// <summary>
     /// One message - a command, event or request - that one VI of the contract SENDS and another
@@ -210,7 +228,43 @@ internal static class BuildContract
                             Int(top, "panePattern", "the contract"), vis)
         {
             Messages = ParseMessages(top),
+            TestAgents = ParseTestAgents(top),
+            Types = types,
         };
+    }
+
+    private static List<TestAgent> ParseTestAgents(JsonObject top)
+    {
+        if (top["testAgents"] is null) return [];
+        if (top["testAgents"] is not JsonArray array)
+            throw new ArgumentException("\"testAgents\" must be an array - one entry per agent that tests VIs of this contract.");
+        var list = new List<TestAgent>();
+        for (var i = 0; i < array.Count; i++)
+        {
+            var where = $"testAgents[{i}]";
+            if (array[i] is not JsonObject t) throw new ArgumentException($"{where} must be an object.");
+            RejectUnknown(t, TestAgentKeys, where);
+            var builder = Str(t, "builder", where);
+            if (string.IsNullOrWhiteSpace(builder)) throw new ArgumentException($"{where} has no \"builder\": the test agent's name.");
+            var writes = t["writes"] is null ? [] : VisNamed(t, "writes", where);
+            list.Add(new TestAgent(builder.Trim(), VisNamed(t, "tests", where), [.. writes.Select(TestViFile)]));
+        }
+        return list;
+    }
+
+    internal static string TestViFile(string name)
+    {
+        var file = name.Replace('/', '\\').Split('\\')[^1];
+        return file.EndsWith(".vi", StringComparison.OrdinalIgnoreCase) ? file : file + ".vi";
+    }
+
+    /// <summary>The contract VIs the test agent of this name tests; empty for any other name.</summary>
+    internal static List<Vi> SubjectsOf(Document doc, string builder)
+    {
+        var byQualified = QualifiedIndex(doc);
+        return [.. doc.TestAgents.Where(t => string.Equals(t.Builder, builder, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(t => t.Tests).Select(n => Resolve(doc, byQualified, n))
+            .Where(h => h is { Count: 1 }).Select(h => h![0]).DistinctBy(v => v.Index).OrderBy(v => v.Index)];
     }
 
     private static List<Message> ParseMessages(JsonObject top)
@@ -488,6 +542,34 @@ internal static class BuildContract
                             $"{role} '{name}' matches {string.Join(" and ", hit.Select(h => $"{h.QualifiedName} ({h.Path})"))}.",
                             "name it by its qualified name or its path"));
                 }
+
+        // ---- test agents: every VI they test one of the contract
+        foreach (var agent in doc.TestAgents)
+            foreach (var name in agent.Tests)
+                if (Resolve(doc, byQualified, name) is not { Count: 1 } hit)
+                    errors.Add(new Finding("error", "testedVi", null, agent.Builder,
+                        $"testAgents '{agent.Builder}' tests '{name}', which " +
+                        (Resolve(doc, byQualified, name) is null ? "is not a VI of this contract." : "matches several of its VIs."),
+                        "name the VI as a call names it"));
+
+        // ---- test VIs of one file name in two suites: LabVIEW holds one VI per name, so the second is
+        // refused while the first is loaded (ATM run 45: three agents wrote `Test Deposit.vi` and kin)
+        foreach (var twice in doc.TestAgents.SelectMany(t => t.Writes.Distinct(StringComparer.OrdinalIgnoreCase)
+                                     .Select(w => (Name: w, By: $"test agent '{t.Builder}'")))
+                     .Concat(doc.Vis.Where(v => v.Owner is null || v.OwnerCreatedLater)
+                                    .Select(v => (Name: v.FileName, By: $"the contract's {v.Path}")))
+                     .GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                     .Where(g => g.Count() > 1 && g.Any(x => x.By.StartsWith("test agent", StringComparison.Ordinal))))
+            errors.Add(new Finding("error", "testViNameTwice", null, twice.Key,
+                $"'{twice.Key}' is written by {string.Join(" and by ", twice.Select(x => x.By))}. LabVIEW holds one VI of a name.",
+                "put the suite into the name: \"Test Session Deposit.vi\""));
+        if (doc.TestAgents.Count > 1 && doc.TestAgents.Where(t => t.Writes.Count == 0).Select(t => t.Builder).ToList() is { Count: > 0 } unnamed)
+            warnings.Add(new Finding("warning", "testVisNotNamed", null, string.Join(", ", unnamed),
+                $"{doc.TestAgents.Count} test agents write side by side, and {string.Join(", ", unnamed)} does not say which test " +
+                "VIs it writes, so two of one name are not seen here.",
+                "list them as \"writes\", or have each agent put its suite's name into every test VI's name"));
+
+        CheckTypes(doc, errors);
 
         // ---- the pane of every VI this build creates
         foreach (var vi in doc.Vis)
@@ -781,18 +863,53 @@ internal static class BuildContract
     /// Every contract VI that <paramref name="builder"/>'s VIs reach through `calls`, through other
     /// VIs too, without the builder's own. A call that names no entry (a palette VI) or several is
     /// left out: `plan` reports it.
+    ///
+    /// DYNAMIC DISPATCH (2026-12-25): a call names ONE method, and what runs is an override of it, or the method
+    /// an override passes on to with Call Parent Class Method. `calls` names neither, so `ready` came while they
+    /// were still stubs. With <paramref name="classOf"/> - a member's class file and the classes above it, from
+    /// the files - both are reached too, and <paramref name="reachedAs"/> says why. A same-named member whose
+    /// class does not exist yet counts: nothing shows that it is no override.
     /// </summary>
-    internal static List<Vi> CalleesOf(Document doc, string builder)
+    internal static List<Vi> CalleesOf(Document doc, string builder, Func<Vi, (string? File, IReadOnlyList<string> Above)>? classOf = null,
+                                       IDictionary<int, string>? reachedAs = null)
     {
         var byQualified = QualifiedIndex(doc);
         bool Own(Vi v) => string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase);
         var found = new Dictionary<int, Vi>();
         var open = new Queue<Vi>(doc.Vis.Where(Own));
+        // a test agent waits for what it tests, and for all that reaches
+        foreach (var subject in SubjectsOf(doc, builder)) Called(subject);
         while (open.TryDequeue(out var caller))
+        {
             foreach (var call in caller.Calls)
-                if (Resolve(doc, byQualified, call) is { Count: 1 } hit && found.TryAdd(hit[0].Index, hit[0]))
-                    open.Enqueue(hit[0]);
+                if (Resolve(doc, byQualified, call) is { Count: 1 } hit) Called(hit[0]);
+            foreach (var parent in Namesakes(caller))
+                if (Is(classOf!(parent).File, classOf(caller).Above) && found.TryAdd(parent.Index, parent))
+                {
+                    reachedAs?.TryAdd(parent.Index, $"the method {caller.QualifiedName} overrides");
+                    open.Enqueue(parent);
+                }
+        }
         return [.. found.Values.Where(v => !Own(v)).OrderBy(v => v.Index)];
+
+        void Called(Vi vi)
+        {
+            if (found.TryAdd(vi.Index, vi)) open.Enqueue(vi);
+            foreach (var child in Namesakes(vi))
+            {
+                var its = classOf!(child);
+                if (its.File is not null && !Is(classOf(vi).File, its.Above)) continue;
+                if (!found.TryAdd(child.Index, child)) continue;
+                reachedAs?.TryAdd(child.Index, its.File is null
+                    ? $"may override {vi.QualifiedName}: its class file does not exist yet"
+                    : $"an override of {vi.QualifiedName}");
+                open.Enqueue(child);
+            }
+        }
+        IEnumerable<Vi> Namesakes(Vi vi) => classOf is null || !vi.IsClassMember ? [] : doc.Vis.Where(v =>
+            v.Index != vi.Index && v.IsClassMember && string.Equals(v.FileName, vi.FileName, StringComparison.OrdinalIgnoreCase));
+        static bool Is(string? file, IReadOnlyList<string> above) =>
+            file is not null && above.Contains(file, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>The entries whose path is <paramref name="path"/>, relative to the contract or absolute.</summary>
@@ -879,6 +996,25 @@ internal static class BuildContract
                 $"connection \"{t.Connection}\" is not one of {string.Join(", ", Connections)}."));
     }
 
+    /// <summary>
+    /// A type literal the composer cannot read: in the named types, then in the terminals. One finding per
+    /// mistake - a bad named type comes back expanded in every terminal that uses it. An existing VI's pane is
+    /// asked for its shape only: the reader may name a type this check does not know.
+    /// </summary>
+    private static void CheckTypes(Document doc, List<Finding> errors)
+    {
+        var said = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (name, type) in doc.Types)
+            if (TypeLiteral.Check(type) is { } bad && said.Add(bad.Message))
+                errors.Add(new Finding("error", "unreadableType", null, null, $"types \"{name}\": {bad.Message}.",
+                    bad.Fix is null ? null : $"write {bad.Fix}"));
+        foreach (var vi in doc.Vis)
+            foreach (var t in vi.Terminals.Where(t => t.Type.Length > 0))
+                if (TypeLiteral.Check(t.Type, knownWords: vi.Kind == KindNew) is { } bad && said.Add(bad.Message))
+                    errors.Add(new Finding("error", "unreadableType", vi.Path, t.Name, $"{bad.Message}.",
+                        bad.Fix is null ? null : $"write {bad.Fix}"));
+    }
+
     private static void CheckNewVi(Vi vi, int? pattern, List<Finding> errors, List<Finding> warnings)
     {
         // ---- error in / error out (CLAUDE.md, "EVERY VI WE CREATE CARRIES `error in` AND `error out`")
@@ -900,9 +1036,11 @@ internal static class BuildContract
                 errors.Add(new Finding("error", "errorClusterType", vi.Path, e.Name,
                     $"type \"{e.Type}\" is not the error cluster.", $"write {ErrorClusterType}"));
 
+        // a STATED flag stands, as on lvai_generate_vi (issue #294): said, not refused
         if (errorIn is not null && errorIn.Connection != "required")
-            errors.Add(new Finding("error", "errorInNotRequired", vi.Path, errorIn.Name,
-                "A VI generated new has `error in` as required (the user's rule of 2026-10-31).",
+            (errorIn.Connection is { Length: > 0 } ? warnings : errors).Add(new Finding(
+                errorIn.Connection is { Length: > 0 } ? "warning" : "error", "errorInNotRequired", vi.Path, errorIn.Name,
+                "The house default for a VI generated new is `error in` as required (2026-10-31).",
                 "connection: required"));
 
         // ---- a class object names its class: a member's own class terminals carry the owner's, any

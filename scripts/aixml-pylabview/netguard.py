@@ -149,6 +149,10 @@ def main(argv):
     sys.path[:] = [p for p in sys.path if ntpath.normcase(p) != ntpath.normcase(here)]
     sys.path.insert(0, directory)
     sys.argv = list(argv)
+    # the server reads these pipes as UTF-8; Python writes a pipe in the ANSI code page, and the
+    # server then showed `Heizl\u00fcfter` as `Heizl\u00b8fter` (2026-12-25)
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
     try:
         with open(script, "rb") as f:
             code = compile(f.read(), script, "exec")

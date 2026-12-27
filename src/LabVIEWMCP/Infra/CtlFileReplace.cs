@@ -115,7 +115,9 @@ internal static class CtlFileReplace
             }
 
             var backup = InPlaceEditTools.Backup(vi);
-            File.Copy(rebuilt, vi, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(vi, memory, () => File.Copy(rebuilt, vi, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return new(results, [.. toLabview, .. done.Select(r => (r, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded)))], null);
             foreach (var r in done)
                 results.Add(new JsonObject
                 {
@@ -139,6 +141,19 @@ internal static class CtlFileReplace
     }
 
     /// <summary>
+    /// The field colour a palette's CONTROL takes when it becomes an indicator, recognised by the
+    /// colours its .ctl does carry: LabVIEW draws it although the .ctl never names it (measured
+    /// 2026-12-25), and the composer's _palette_indicator writes it. Null for any other palette.
+    /// </summary>
+    internal static string? IndicatorColour(IEnumerable<string> ctlColours)
+    {
+        var own = ctlColours.ToHashSet();
+        return own.Contains("00FAFAFA") ? "00D2D2D2"                                    // Silver
+             : own.Contains("00A8ABAE") && own.Contains("00FFFFFF") ? "00E8EBED"        // Fuse
+             : null;
+    }
+
+    /// <summary>
     /// label -> the colours a replaced control is drawn in that its .ctl does not carry: what the
     /// control kept of its own look. Empty for a control built from its .ctl; LabVIEW's Replace left
     /// an NXG indicator classic grey (D2D2D2, FAFAFA - issue #259). Null when the files cannot be read.
@@ -158,7 +173,7 @@ internal static class CtlFileReplace
             foreach (var (label, ctl) in controls)
             {
                 if (drawn[label] is not JsonArray mine || ctlColours.GetValueOrDefault(ctl) is not { } own) continue;
-                answer[label] = [.. mine.Select(c => c!.GetValue<string>()).Where(c => !own.Contains(c))];
+                answer[label] = [.. mine.Select(c => c!.GetValue<string>()).Where(c => !own.Contains(c) && c != IndicatorColour(own))];
             }
             return answer;
         }

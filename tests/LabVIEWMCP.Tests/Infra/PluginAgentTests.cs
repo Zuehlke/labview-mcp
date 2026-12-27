@@ -81,6 +81,46 @@ public class PluginAgentTests
     }
 
     /// <summary>
+    /// A PLUGIN HAS THE EXE, scripts AND docs - no source tree. Until 2026-12-25 seven agents named examples under
+    /// `experiments`, and a builder of ATM run 43 searched that folder by shell for four minutes while four
+    /// agents waited. The one agent meant to find shapes elsewhere is told where, and that it ships.
+    /// </summary>
+    [Fact]
+    public void NoAgentNamesAFolderThatDoesNotShip()
+    {
+        var (source, _) = Folders();
+        foreach (var name in Names(source))
+        {
+            var text = File.ReadAllText(Path.Combine(source, name));
+            var bad = System.Text.RegularExpressions.Regex.Matches(text,
+                @"(?<![\w\\/.])(experiments|src|tests|tools)[\\/](?!call\b)[\w.-]+");
+            Assert.True(bad.Count == 0, $".claude/agents/{name} names {string.Join(", ", bad.Select(m => m.Value))} - " +
+                "a plugin install has only the exe with its scripts and docs folders");
+        }
+    }
+
+    [Fact]
+    public void EveryAgentIsToldWhereToLookAndMayLookThere()
+    {
+        var (source, _) = Folders();
+        var skeletons = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(source)!)!, "scripts", "aixml-skeletons");
+        foreach (var name in Names(source))
+        {
+            var text = File.ReadAllText(Path.Combine(source, name));
+            Assert.Contains("## Where to look things up - only what ships", text);
+            Assert.Contains("NEVER search for an example by shell", text);
+            var tools = text.Split('\n').First(l => l.StartsWith("tools:", StringComparison.Ordinal))
+                .Split([',', ' ', '\r'], StringSplitOptions.RemoveEmptyEntries);
+            foreach (var tool in new[] { "lvai_aixml_reference", "lvai_palette_index", "lvai_vi_terminals", "lvai_example_index", "lvai_generate_vi" })
+                Assert.True(tools.Contains(LocalPrefix + tool), $".claude/agents/{name} sends the agent to {tool} without granting it");
+            // a skeleton it names is one that ships
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                         text, @"aixml-skeletons/([\w-]+\.(?:xml|md))"))
+                Assert.True(File.Exists(Path.Combine(skeletons, m.Groups[1].Value)), $"{name} names {m.Value}, which is not there");
+        }
+    }
+
+    /// <summary>
     /// And the release has to stage BOTH flavours: agents/ at the zip root for the plugin loader,
     /// bin/claude/agents/ for scripts/Install-ClaudeAssets.ps1, which is what README section 7
     /// tells a non-plugin install to run. Until 2026-08-30 the zip carried only the first, so that

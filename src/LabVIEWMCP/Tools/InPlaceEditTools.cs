@@ -434,7 +434,9 @@ internal sealed class InPlaceEditTools
                                    new { filePath = file, rebuild = rebuild?.DeepClone() }), null, null);
 
             var backup = Backup(file, BackupFolder());
-            File.Copy(rebuilt, file, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(file, memory, () => File.Copy(rebuilt, file, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return (null, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded));
 
             JsonArray? changed = null;
             try { changed = JsonNode.Parse(set["stdout"]?.GetValue<string>() ?? "")?["changed"] as JsonArray; }
@@ -957,7 +959,9 @@ internal sealed class InPlaceEditTools
                     new { viPath = vi, fromBefore, fromAfter, toBefore, toAfter }), null, null);
 
             var backup = Backup(vi);
-            File.Copy(rebuilt, vi, overwrite: true);
+            if (await StaleInMemoryGuard.WriteUnlessHeldAsync(vi, memory, () => File.Copy(rebuilt, vi, overwrite: true),
+                                                              timeoutSeconds, ct) is { } loaded)
+                return (null, "viInMemory", StaleInMemoryGuard.LoadedMeanwhile(loaded));
             return (Json.Document(new JsonObject
             {
                 ["ok"] = true,

@@ -34,7 +34,6 @@ repeat the input, `event source:<a>,event source:<b>`, and give each its own fra
 `dynIndex` being its event's position in the registration (`docs/labview-vit-templates.md` §5a).
 A control reference may be a source too, and one frame may handle several events. The registration
 routed into the structure through a `<Tunnel>` is wired by the composer as well (below).
-`experiments/aixml-without-grpc/FINDINGS.md` §7a, "User events" (source tree only).
 
 ### The older three-call route, for a VI the composer did not write
 

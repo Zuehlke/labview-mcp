@@ -489,7 +489,7 @@ consistency matters. Widely spaced values leave room to insert elements later.
 | Element | Purpose | Attributes |
 |---|---|---|
 | `VI` | root | `_name`, `description` |
-| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; our extensions `visible`, `disabled`, `caption`, `captionVisible`, `format`, `look` (§9) and `ctl` |
+| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; our extensions `visible`, `disabled`, `caption`, `captionVisible`, `tipStrip`, `format`, `look` (§9) and `ctl` |
 | `Indicator` | front-panel output | same, but `inputs` instead of `outputs` |
 | `Constant` | diagram constant | `_name`, `type`, `value`, `outputs` |
 | `FixedConst` | fixed terminal (e.g. loop iteration) | `_name`, `outputs` |
@@ -508,6 +508,9 @@ Enumerated values observed:
 
 - `connection`: `required` · `recommended` · `optional` · `dynamic` — the fourth one is dynamic dispatch
   and appears only on a class terminal; see below
+- `Node._id` is something else: a UID. The right border node of an In Place Element pair names its
+  LEFT partner's `uid` with it, so whoever renumbers one renumbers the other (`lvai_check_aixml`'s
+  repair of low uids left it behind until 2026-12-24, issue #291).
 - `Tunnel._id`: `In1`…`InN`, `Out1`…`OutN` — numbering is per structure and matters only
   for pairing input to output side
 - `Tunnel.mode`: `index` (auto-indexing on a loop border); absent means plain tunnel
@@ -520,6 +523,8 @@ Enumerated values observed:
 - `Control.caption` / `Indicator.caption`: a SHOWN caption with this text, the label hidden;
   with `captionVisible="false"` a hidden caption with its own text, the label as it is - text
   escaped like `description`, never empty; see "Caption" in §9
+- `Control.tipStrip` / `Indicator.tipStrip`: the tip strip, the text shown when the mouse rests on
+  the control - escaped like `description`; see "Tip strip" in §9
 - `Control.format` / `Indicator.format`: a numeric's display format string (`%.2f`, `%x`,
   `%.2p`, `%.1f VA`) - text escaped like `description`, a `<` as `&lt;`; see
   "Display format" in §9
@@ -556,6 +561,10 @@ An easy trap when walking the tree: the two disable structures do **not** use
 `Diagram` carries `selector` (with the same leading/trailing spaces as a `CaseFrame`
 selector), an optional `label`, `uid` and `uid_parent`. Code that only recognises
 `CaseFrame` will silently skip everything inside a disable structure.
+
+Each symbol a condition tests gets its link records (V2CC, H2CC) with the value it has on the target
+at save, as LabVIEW writes them. Without them LabVIEW never evaluates the condition again on another
+target (issue #288, `docs/aixml-backends.md`).
 
 ## 5. Type grammar
 
@@ -595,7 +604,10 @@ it on the diagram. Sets compose the same way since the same day: a set control, 
 constant, a set in a cluster, set wires, `Insert Into Set` / `Element of Set?`, a subVI whose pane
 carries a set (before, every one of them was refused). VCTP holds both raw (0x74, 0x73); the
 composer writes the descriptor itself - docs/aixml-backends.md, "Maps and sets". Measured:
-t215-t222.
+t215-t222. **The collection input must be wired** (`map in`, `map`, `set in`, `set`, `collection`):
+it alone gives the node its type, and LabVIEW 2020 crashed opening a VI without it, so the composer
+refuses it by name (issue #289). A typedef that IS a map or a set, or a cluster holding one, takes
+`ctl=` and is bound in the file (issue #293).
 
 `ref{UDClassInst}` carries no payload in the type string — the class identity is not encoded,
 so two unrelated class references are indistinguishable by type alone. Frameworks that thread
@@ -1247,6 +1259,15 @@ trailing spaces as part of the string**. Three distinct forms occur:
 | `&quot;<Control>&quot;\3A Value Change` | static front-panel control event |
 | `&lt;<RegRef>.<Field>&gt;\3A User Event` | **dynamic** user event from a registration refnum |
 | `Panel Close?` | filter event — no control, no payload reference; with an `Event Filter Node` (`Discard?`). Composed by our composer; NI's converter (removed 2026-12-21) refused the frame (`One or more event cases have no events defined`, 2026-11-20). Skeleton: `scripts/aixml-skeletons/panel-close-event.xml` |
+
+**SEVERAL EVENTS IN ONE FRAME are separated by `; ` inside the one pair of outer spaces**:
+` &quot;Left&quot;\3A Value Change; &quot;Right&quot;\3A Value Change `. Put the terminal of EVERY control the
+selector names into that frame: a latched button that is not read there stays pressed. Skeleton:
+`scripts/aixml-skeletons/two-controls-one-frame.xml`.
+
+**An event registration refnum on a subVI's pane** is typed by what was registered:
+`ref{EventReg}{ref{UserEvent}{<data type>.<event name>}.user event}` - the user event's own type, then `.user event`.
+Skeleton: `scripts/aixml-skeletons/user-event-cleanup.xml`.
 
 The dynamic form is the one that is easy to miss: the angle brackets are XML-escaped, the
 name inside is `<registration terminal>.<cluster field>`, and the trailing text is literally
@@ -2436,6 +2457,20 @@ from an export. A single specimen of the node does not reveal the type consequen
 `Read from Text File` in read-lines mode also needs no refnum handling at all — hand it a path
 and it opens and closes the file itself.
 
+### The Formula Node
+
+```xml
+<Node _name="Formula Node" uid="4230" inputs="a:4200.value,b:4202.value"
+      text="float64 r;\0Ar = int((a + b) * 100) / 100;"/>
+```
+
+The variables ARE the terminals: an input is a wired name, an output is read as `4230.r`. Declare every output, or it
+is a double. LabVIEW knows these functions and no others (compiled 2026-12-25, LabVIEW 2026): `abs acos acosh asin
+asinh atan atan2 atanh ceil cos cosh cot csc exp expm1 floor getexp getman int intrz ln lnp1 log log2 max min mod pow
+rand rem sec sign sin sinc sinh sqrt tan tanh`. `int(x)` rounds to the nearest, a half to the even number (2.5 gives 2);
+`intrz(x)` cuts towards zero. `rint`, `round` and `fabs` do not exist: the VI is written and `Undefined variable`.
+Whole VI: skeleton `clean-key-and-round.xml`.
+
 ### Indexing a 2D array: the terminal you DISABLE is what selects a row or a column
 
 `Index Array` and `Replace Array Subset` take `dimensions="2"`, and their terminal names change
@@ -3031,7 +3066,11 @@ since 2026-12-18, Replace only for what that route refuses (docs/custom-controls
 LabVIEW 2026: `{LV.Control} Replace` keeps label, data type (an int32 stays I32 against the NXG
 numeric, a DBL), direction, pane slot, enum items, latch and default value, and the NXG colours
 arrive in the saved panel - EXCEPT for arrays, whose element comes from the `.ctl`
-(`array{int32}` became `array{double}`), so a named palette maps no arrays and clusters. The step checks
+(`array{int32}` became `array{double}`). So arrays and clusters of "fuse" and "silver" are BUILT by the
+composer since 2026-12-24 (issue #295): the palette's empty shell, filled with the palette's own
+controls, nested too; the attribute `paletteParts` the server writes beside `ctl=` names them and is
+nothing to author. A 2D array and a field the palette has no control for keep LabVIEW's look and are
+listed under `skipped`. The Replace step checks
 every replaced control's type before and after and refuses a change (`typeKept: false`).
 docs/custom-controls.md.
 
@@ -3089,10 +3128,15 @@ LabVIEW route) and kept all three holders and every link.
 Composed plain and left to LabVIEW's Replace, named as `typedefNotBound control|<label>|<why>`:
 - a `.ctl` that is no typedef (an NXG custom control);
 - a typedef owned by a library (its link names the library; not composed yet);
-- a typedef holding a typedef of its own;
-- an array (on a Control or Indicator `ctl=` names the element);
+- a typedef holding a typedef the composer cannot bind with it: one owned by a library, one that is
+  itself an array typedef, one inside a refnum's element, one whose file is missing or was changed
+  after the outer `.ctl` was saved;
+- a `.ctl` that is itself an ARRAY typedef;
 - a control with a style or class of its own;
 - a type that is not the terminal's.
+
+Until 2026-12-25 every nested typedef and every array was on that list; both are bound in the file now
+(`docs/typedef-constants.md` §3e).
 
 Not measured: a STRICT typedef. Its body is the composer's look, not the `.ctl`'s.
 
@@ -3105,7 +3149,9 @@ pane, `execState 0` ("You have connected two terminals of different types"), and
 `lvai_generate_vi` answered `ok: true` because `executable` was read before the replace. Now any
 replace that changes a terminal's type (`typeKept: false`) fails the call at `failedAtStep:
 controlLook` with the state read again (`execStateAfterControlLook`). An ARRAY CONSTANT with `ctl=`
-is refused before anything is written - no element route is built for constants.
+is bound by the composer too (2026-12-25; until then it was refused before anything was written). One
+the composer cannot bind has no other route: it stays a plain copy, named under
+`arrayConstantsNotBound` of the `controlLook` step.
 
 A control replaced this way comes back from the reader with LabVIEW's own heap uid (`uid="99"`
 for `Reading` in the fix test of 2026-11-30), not the AIXML's. Measured harmless: that export
@@ -3950,6 +3996,40 @@ hidden one, one beside `disabled="true"`, an indicator - is executable, VI Serve
 caption and visibility as written, LabVIEW's log has no insanity line for it, and the reader
 writes the attributes back. Fixtures: `tests\LabVIEWMCP.Tests\Fixtures\reader\caption`; reading
 helper `experiments\mech-action-measure\Read Captions.vi`. NI's schema has neither attribute.
+
+### Tip strip (measured 2026-12-24)
+
+```xml
+<Control _name="Enter" type="bool" tipStrip="Confirm your entry (E)" description="Sends the text." ... />
+```
+
+The tip strip is the SECOND string of the object that holds the control's description. As
+LabVIEW 2026 saved it after VI Server wrote `Tip Strip` and `Description`:
+
+| on the control | `<description class="cLStrObj">` |
+|---|---|
+| neither | one string, `[NULL]` |
+| description only | one string (a tip strip once written and emptied: two, the second `[NULL]`) |
+| tip strip only | two strings, the first `[NULL]` |
+| both | description, then tip strip |
+
+It sits before the record's `typeDesc`; for a TYPEDEF instance on the body inside the holder, for a
+cluster on the cluster's own record, and each field of a cluster has its own. `lvheap.set_help` and
+`read_help` are the one place that knows this; the composer, the reader and
+`scripts/pylv-set-control-help.py` use them. Text is Windows-1252; on a `Constant` the attribute is
+ignored (`frontPanelStateOnConstant`). A field of a cluster has no AIXML element, so neither its
+tip strip nor its description can be authored here.
+
+**A quote goes into the heap text RAW.** Until 2026-12-24 the composer wrote a quote in a control's
+description, in a listbox item and in two labels as `&#x22;`. pylabview decodes control characters
+only, so LabVIEW showed the seven characters - and our reader turned them back, so every round trip
+of our own looked right. Read through VI Server after the fix: `Ring "tip" 5 €`, a line break,
+`&` and `<x>` as written. The reader still takes an old file's `&#x22;` for a quote.
+
+An EXISTING VI takes both texts with `lvai_set_vi_descriptions` `controls`, fields included, in the
+file (`docs/lvclass-creation.md` §10c). Until 2026-12-24 the reader dropped a tip strip, so an
+export, edit and regeneration lost it. Fixture, saved by LabVIEW:
+`tests\LabVIEWMCP.Tests\Fixtures\reader\tip-strip`.
 
 ### Display format (measured 2026-12-01)
 

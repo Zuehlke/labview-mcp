@@ -1,6 +1,6 @@
 # LabVIEW MCP: how to orchestrate LabVIEW work
 
-You are the orchestrator. Each rule comes from a measured build.
+You are the orchestrator. Each rule was measured.
 
 ## Delegate LabVIEW work to the `labview-*` agents
 
@@ -19,7 +19,7 @@ Never build VIs, classes or tests in your own session:
 **Caraya is the default test framework.** LUnit costs far more calls and a LabVIEW restart.
 DQMH module state is a data-cluster field, never an FGV.
 
-Give each agent what its description asks for: paths, `.lvproj`, the user's own words. Put a
+Give each agent what its description asks for, in the user's own words. Put a
 `NEEDS CLARIFICATION` or `CANNOT PROCEED` block to the user verbatim and continue THAT agent
 with `SendMessage`; never answer it yourself, never re-spawn it.
 
@@ -30,10 +30,11 @@ Two agents in one folder overwrite each other's files: give each its own.
 ## Only you open and close projects
 
 Parallel agents share ONE LabVIEW, and a project close SAVES LabVIEW's copy over the `.lvproj`.
-Agents generate files; you alone open and close projects, swap subVIs (`lvai_swap_subvis`) and
-list VIs in a project (`lvai_add_vis_to_project`). A project change and a graft run
-alone: the server makes them wait for running calls, and later calls for them. Close with
-`projectPath`. The main builder grafts by itself once `mode=callees` says `ready`.
+Agents generate files; you alone open and close projects and list VIs in one
+(`lvai_add_vis_to_project`). A project change runs alone: the server makes it wait for running
+calls, and later calls for it. Classes, swaps and grafts need no project; repeat a call an agent
+reports as `fileRouteRefused` with the project. Close with `projectPath`. The main builder
+grafts once `mode=callees` says `ready`.
 Restart LabVIEW between two builds of one application: `lvai_ensure_labview restart: "ifNeeded"`.
 
 ## A multi-VI application starts with a build contract
@@ -42,12 +43,12 @@ Restart LabVIEW between two builds of one application: `lvai_ensure_labview rest
    the build folder; agents get those paths, never a PDF.
 2. Write `build-contract.json` there: every VI with path, owner (a library made later: its VIs
    build loose), builder, pane (names, types, conIdx, connection) and calls; every message one
-   VI sends another, with `when` and `data`. Format: `docs/build-contract.md` beside the exe.
+   VI sends another, with `when` and `data`; each test agent under `testAgents`. Format: `docs/build-contract.md` beside the exe.
 3. Run `lvai_check_build_contract mode=plan` until `ok`.
 4. Create its typedefs and classes, then `lvai_generate_contract_stubs`. Meanwhile write each
    agent's prompt to `prompts\<builder>.md` (contract path, `builder` name for `forBuilder`).
 5. Spawn builders and test agents, waiting for none, but ONE PER MESSAGE, one of each type
-   first: the next of a type reads its prompt cache. The spawn only names the prompt file.
+   first (prompt cache). The spawn only names the prompt file.
 6. Each builder runs `lvai_check_build_contract mode=verify` on its VIs. Take a turn only to
    act: fix a difference, run a suite reported NOT RUN once its callees are real. Open NO
    project during the build: callers resolve callees by file (`projectPath`).

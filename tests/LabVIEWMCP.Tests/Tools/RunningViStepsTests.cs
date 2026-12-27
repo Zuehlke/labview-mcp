@@ -74,6 +74,20 @@ public sealed class RunningViStepsTests
     public void An_expectation_compares_as_written(string actual, string expected, bool meets) =>
         Assert.Equal(meets, RunningViSteps.Meets(actual, expected));
 
+    /// <summary>
+    /// Runs 40, 42 and 44 of the ATM build tested the close box with WM_CLOSE, which closes the panel
+    /// past the `Panel Close?` event, and blamed the VI first. The step sends what the X sends.
+    /// </summary>
+    [Fact]
+    public void The_close_box_is_a_step_that_takes_nothing()
+    {
+        var steps = RunningViSteps.Parse("""[{"closeBox":{}},{"closeBox":null}]""");
+        Assert.All(steps, s => Assert.Equal("closeBox", s.Kind));
+        var e = Assert.Throws<ArgumentException>(() => RunningViSteps.Parse("""[{"closeBox":"Stop"}]"""));
+        Assert.Contains("closeBox takes nothing", e.Message);
+        Assert.Contains("closebox", RunningViTools.Actions);
+    }
+
     [Fact]
     public async Task Steps_without_a_scenario_are_refused_before_LabVIEW_is_asked()
     {
@@ -125,4 +139,13 @@ public sealed class RunningViStepsTests
         Assert.Null(RunningViSteps.ReplaceClusterElement("[0,1]", 2, "x"));
         Assert.Null(RunningViSteps.ReplaceClusterElement("not a cluster", 0, "x"));
     }
+
+    /// <summary>A VI that ran to its end within 300 ms was "not started" until 2026-12-26, and the reads were skipped.</summary>
+    [Theory]
+    [InlineData("""[{"start":{}},{"read":["x"]},{"stop":null}]""", null)]
+    [InlineData("""[{"start":{}},{"wait":100},{"press":"OK"}]""", "press")]
+    [InlineData("""[{"start":{}},{"read":["x"]},{"start":{}},{"press":"OK"}]""", null)]
+    [InlineData("""[{"start":{}},{"closeBox":null}]""", "closeBox")]
+    public void Only_a_step_that_drives_the_VI_needs_it_running(string json, string? kind) =>
+        Assert.Equal(kind, RunningViSteps.NeedsItRunning(RunningViSteps.Parse(json).Skip(1))?.Kind);
 }

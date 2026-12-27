@@ -20,6 +20,8 @@ namespace LabVIEWMcp.Infra;
 ///   ` "Name"\3A Value Change `   a static front-panel control event
 ///   ` &lt;Name&gt;\3A User Event `      a DYNAMIC user event, through the refnum
 ///   `Timeout`                    needs no registration and survives conversion intact
+///   ` Panel Close? `             an event of the VI or the application (2026-12-24): no source, so
+///                                nothing to register - see <see cref="Unsourced"/>
 ///
 /// Note the leading and trailing spaces are part of the string, and that <c>\3A</c> is AIXML's own
 /// escape for a colon - not an XML entity - so it is still a backslash after XML parsing.
@@ -32,8 +34,8 @@ internal static class EventFrames
 {
     /// <summary>One frame of an Event Structure, in document order.</summary>
     /// <param name="Index">Its <c>diagramIdx</c> - the position IS the index.</param>
-    /// <param name="Control">The front-panel control's label, or null for a Timeout frame
-    /// and for a user event.</param>
+    /// <param name="Control">The front-panel control's label, or null for a Timeout frame,
+    /// a user event and an event of the VI or the application.</param>
     /// <param name="UserEvent">The user event's name for a dynamic frame, else null. A frame
     /// carries a <paramref name="Control"/> or a <paramref name="UserEvent"/>, never both -
     /// they are the two registerable kinds and they are written differently.</param>
@@ -45,10 +47,29 @@ internal static class EventFrames
         /// kinds cannot drift apart at the call site.</summary>
         internal string[] SpecArguments =>
             UserEvent is not null ? ["--user-event", UserEvent] : [Control!];
+
+        /// <summary>An event of the VI itself or of the application, bound to no control.</summary>
+        internal bool OfVi => Unsourced.Contains(Trigger);
     }
 
     /// <summary>Every triggerable form this can register. Deliberately short.</summary>
     private static readonly string[] Registerable = ["Value Change"];
+
+    /// <summary>
+    /// The events a selector writes with NO source: the VI's own and the application's, by the
+    /// names in <c>parts/static-events.json</c> (a test holds the two together). They are bound to
+    /// no control, so the graft's swap of the pasted controls cannot drop them and there is nothing
+    /// to write back. Until 2026-12-24 such a frame was refused, and with it every graft of a main
+    /// VI that handles its close box. The facade events of an XControl are left out: they break a
+    /// plain VI.
+    /// </summary>
+    internal static readonly string[] Unsourced =
+    [
+        "Panel Close?", "Panel Close", "Key Down?", "Key Down", "Key Repeat", "Key Up",
+        "Menu Selection (User)", "Menu Selection (App)", "Menu Selection? (App)", "Panel Resize",
+        "VI Activation", "Application Activation", "Application Instance Close",
+        "Application Instance Close?", "Bookmark Info Change",
+    ];
 
     /// <summary>
     /// The three fields EVERY event carries, and therefore the only ones a converted frame can
@@ -142,6 +163,12 @@ internal static class EventFrames
                 continue;
             }
 
+            if (Unsourced.Contains(trimmed))
+            {
+                frames.Add(new Frame(index++, selector, null, trimmed));
+                continue;
+            }
+
             if (Static.Match(selector) is { Success: true } hit)
             {
                 var trigger = hit.Groups["trigger"].Value;
@@ -168,10 +195,9 @@ internal static class EventFrames
             }
 
             return new Reading([], $"""
-                Frame {index} has the selector '{selector}', which is none of the three measured
-                forms: `Timeout`, ` "Control"\3A Trigger `, or ` <Name>\3A User Event `.
-                A filter event (`Panel Close?`) is one of these, and it carries neither a control
-                reference to register nor a user event to name.
+                Frame {index} has the selector '{selector}', which is none of the measured
+                forms: `Timeout`, ` "Control"\3A Trigger `, ` <Name>\3A User Event `, or an event of
+                the VI or the application with no source ({string.Join(", ", Unsourced)}).
                 """, "unrecognisedSelector");
         }
 

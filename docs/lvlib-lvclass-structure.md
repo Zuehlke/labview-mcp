@@ -60,6 +60,11 @@ other item type, none with a property.
   list with it (not measured here).
 - Friends are NOT sorted: of the 8 lists holding several, 2 are in name order. The report says a
   new friend most likely goes last (not measured there or here).
+- `lvai_set_member_scope` `friends` / `removeFriends` write it (2026-12-26, `docs/lvclass-creation.md` §10l).
+- WRITTEN BY HAND it is accepted (2026-12-26, LabVIEW 2026): a list as the first `<Item>`, project closed, no
+  `NI.Lib.FriendGUID`, in a `.lvlib` and in a `.lvclass`. A caller in the friended library was executable, one outside it
+  broken with "cannot access the referenced item in community scope" (`cold-build-atm-pc-oo-45.md` §5). Without a
+  list, community locks out every caller outside the owner.
 - A friend is not a member: it confers the Community scope (`NI.LibItem.Scope` `4`, §2).
 
 ## 2. Access scope
@@ -109,17 +114,15 @@ writes the *effective* scope onto each class member.
   would win if a file held both is not measured.
 - **`.lvclass`: every member VI carries its own effective scope** in `NI.ClassItem.MethodScope`.
   No propagation needed — read it per item.
-- **READING `MethodScope` IS SAFE; WRITING IT IS NOT.** Measured 2026-10-17 on a two-field probe
-  class: changing `NI.ClassItem.MethodScope` from `1` to `2` in the file (project closed) changed
-  nothing LabVIEW enforced - through a LabVIEW restart, a VI outside the class still called the
-  "private" member and ran. Setting the scope through VI Server (`{LV.Project}` `Proj Item From
-  Ref` on the member's VI reference, then `{LV.LVClassLibrary}` `Set Source Scope` with `Scope` 2,
-  then `Save`) made LabVIEW write THREE things: `MethodScope` 2, a new `NI.LibItem.Scope` 2 on the
-  item, and a different `NI.ClassItem.State` - and only then was the outside caller broken
-  (*"This VI cannot access the referenced item in private scope"*). So a private class member is
-  made through LabVIEW, never by a file edit. The same probe measured that a PRIVATE
-  DYNAMIC-DISPATCH member is broken (*"Dynamic dispatch VIs cannot be in private scope"*, linker
-  text `error of type 2000000`) while a private static member stays executable.
+- **WRITING A SCOPE: `NI.LibItem.Scope` IS WHAT LabVIEW ENFORCES, `MethodScope` ALONE IS NOT**
+  (2026-12-24). `lvai_set_member_scope` writes both into the file, and a caller outside the class is then
+  broken (*"This VI cannot access the referenced item in private scope"*) as after LabVIEW's own
+  `Set Source Scope` and `Save`; `docs/lvclass-creation.md` §10l has the six variants. This entry said
+  until then that a private member is made through LabVIEW, never by a file edit: the measurement of
+  2026-10-17 had changed `MethodScope` from 1 to 2 and nothing else. LabVIEW's save writes THREE
+  things: `MethodScope`, `NI.LibItem.Scope` and a different `NI.ClassItem.State`; the third is not needed.
+  A PRIVATE DYNAMIC-DISPATCH member is broken (*"Dynamic dispatch VIs cannot be in private scope"*,
+  linker text `error of type 2000000`) while a private static member stays executable.
 
 ### Never read the folder name
 

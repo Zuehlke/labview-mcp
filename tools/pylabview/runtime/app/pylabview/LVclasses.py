@@ -131,11 +131,15 @@ class LVPath1(LVObject):
     def initWithXML(self, obj_elem):
         self.content = []
         self.ident = LV.getRsrcTypeFromPrettyStr(obj_elem.get("Ident"))
-        self.tpident = obj_elem.get("TpIdent").encode(encoding='ascii')
+        kind = {"0": "abs ", "1": "rel ", "2": "!pth", "3": "unc "}.get(obj_elem.get("TpVal"), obj_elem.get("TpIdent"))
+        self.tpident = kind.encode(encoding='ascii')
         for i, subelem in enumerate(obj_elem):
             if (subelem.tag == "String"):
                 if subelem.text is not None:
-                    self.content.append(subelem.text.encode(self.vi.textEncoding))
+                    if self.ident == b'PTH2' and subelem.get("Ansi") != "1":
+                        self.content.append(subelem.text.encode("utf-8"))
+                    else:
+                        self.content.append(LV.encodeNameText(subelem.text))
                 else:
                     self.content.append(b'')
             else:
@@ -145,10 +149,17 @@ class LVPath1(LVObject):
     def exportXML(self, obj_elem, fname_base):
         obj_elem.set("Ident", LV.getPrettyStrFromRsrcType(self.ident))
         obj_elem.set("TpIdent", self.tpident.decode(encoding='ascii'))
+        kind = {b'abs ': "0", b'rel ': "1", b'!pth': "2", b'unc ': "3"}.get(self.tpident)
+        if kind is not None:
+            obj_elem.set("TpVal", kind)
         for text_val in self.content:
             subelem = ET.SubElement(obj_elem, "String")
 
-            pretty_string = text_val.decode(self.vi.textEncoding)
+            try:
+                pretty_string = text_val.decode("utf-8") if self.ident == b'PTH2' else LV.decodeNameText(text_val)
+            except UnicodeDecodeError:
+                subelem.set("Ansi", "1")
+                pretty_string = LV.decodeNameText(text_val)
             subelem.text = pretty_string
         pass
 
@@ -215,7 +226,7 @@ class LVPath0(LVObject):
         for i, subelem in enumerate(obj_elem):
             if (subelem.tag == "String"):
                 if subelem.text is not None:
-                    self.content.append(subelem.text.encode(self.vi.textEncoding))
+                    self.content.append(LV.encodeNameText(subelem.text))
                 else:
                     self.content.append(b'')
             else:
@@ -230,7 +241,7 @@ class LVPath0(LVObject):
         for text_val in self.content:
             subelem = ET.SubElement(obj_elem, "String")
 
-            pretty_string = text_val.decode(self.vi.textEncoding)
+            pretty_string = LV.decodeNameText(text_val)
             subelem.text = pretty_string
         pass
 

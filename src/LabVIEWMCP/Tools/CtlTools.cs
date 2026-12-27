@@ -289,7 +289,7 @@ internal sealed class CtlTools
         }
 
         return new Wrapped(
-            (string?)descriptor.Attribute("Label"),
+            FlatDefaults.FromPyLabview((string?)descriptor.Attribute("Label")),
             (string?)descriptor.Attribute("Type"),
             Detail(descriptor),
             fields);
@@ -311,7 +311,7 @@ internal sealed class CtlTools
     {
         var field = new JsonObject
         {
-            ["label"] = (string?)resolved.Attribute("Label") ?? (string?)reference.Attribute("Label"),
+            ["label"] = FlatDefaults.FromPyLabview((string?)resolved.Attribute("Label") ?? (string?)reference.Attribute("Label")),
             ["type"] = (string?)resolved.Attribute("Type"),
         };
 
@@ -328,13 +328,13 @@ internal sealed class CtlTools
             if (resolved.Element("TypeDesc") is { } nested)
             {
                 inner = nested;
-                field["label"] ??= (string?)nested.Attribute("Label");
+                field["label"] ??= FlatDefaults.FromPyLabview((string?)nested.Attribute("Label"));
                 field["innerType"] = (string?)nested.Attribute("Type");
             }
         }
 
         var innerType = (string?)inner.Attribute("Type") ?? "";
-        var items = inner.Elements("EnumLabel").Select(e => (JsonNode?)e.Value).ToList();
+        var items = inner.Elements("EnumLabel").Select(e => (JsonNode?)FlatDefaults.FromPyLabview(e.Value)).ToList();
         // `UnitUInt8/16/32` are the ENUM types; `UnitFloat*` and `UnitComplex*` are numerics
         // carrying a physical unit, which is the same "Unit" prefix in pylabview's names and
         // not an enum at all (LVdatatype.py, 0x15-0x17 against 0x19-0x1E).

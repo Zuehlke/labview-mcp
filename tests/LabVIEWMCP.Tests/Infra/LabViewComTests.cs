@@ -83,6 +83,39 @@ public sealed class LabViewComTests
         }
     }
 
+    /// <summary>
+    /// "Is the VI loaded? no - then write it" is one step only while no other call can load it: an operation
+    /// started inside <see cref="LabViewCom.AloneAsync{T}"/> waits for its end, and the body's own run in it.
+    /// </summary>
+    [Fact]
+    public async Task Nothing_else_reaches_LabVIEW_while_a_body_runs_alone()
+    {
+        LabViewCom.FakeApplication.Value = new object();
+        try
+        {
+            var order = new List<string>();
+            var inBody = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var goOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var alone = LabViewCom.AloneAsync(async () =>
+            {
+                await LabViewCom.WithLabViewAsync(_ => { order.Add("own"); return 0; }, 10, default);
+                inBody.SetResult();
+                await goOn.Task;
+                order.Add("written");
+                return 0;
+            }, 10, default);
+            await inBody.Task;
+            var other = LabViewCom.WithLabViewAsync(_ => { order.Add("other"); return 0; }, 10, default);
+            await Task.Delay(200);
+            Assert.Equal(["own"], order);
+            goOn.SetResult();
+            await alone;
+            await other;
+            Assert.Equal(["own", "written", "other"], order);
+        }
+        finally { LabViewCom.FakeApplication.Value = null; }
+    }
+
     /// <summary>What a project close would wait for now, or null.</summary>
     private static async Task<string?> CloseRefusalAsync()
     {

@@ -1894,3 +1894,10 @@ load still ends LabVIEW, the edit tool answers `errorKind: labviewVanished`.
 a fresh LabVIEW over ActiveX (`experiments/diagram-edit-sweep/load.ps1` with a one-line list):
 this reproduced the panel case within 2 s.
 
+## LabVIEW ends with NO dump: one class name at two paths, and a class with no private data (2026-12-24)
+
+Both on a VI or class written by our own file route, LabVIEW 2026 32-bit, and both reproducible:
+
+- a VI that links a class of one qualified name at TWO paths: eBad, and LabVIEW ended on load four times out of four.
+  The composer refuses it now. The usual cause is a copy of a class folder beside the original;
+- a class without fields whose private data control was missing. `lvai_create_class` writes the empty control.

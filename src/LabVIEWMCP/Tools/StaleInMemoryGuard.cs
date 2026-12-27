@@ -16,6 +16,12 @@ namespace LabVIEWMcp.Tools;
 /// lvai_convert_aixml_to_vi called directly). Server tools that regenerate a VI inside their own
 /// close-and-reopen choreography are not checked here. Nothing can be in memory when no LabVIEW
 /// runs, and a reading that fails does not block: the guard is a protection, not a precondition.
+///
+/// CHECKED AGAIN WHERE THE FILE IS WRITTEN (<see cref="WriteUnlessHeldAsync"/>, 2026-12-26). Composing
+/// takes seconds, and a call beside it can load the VI in them: a drive started the application's main
+/// VI between the check and the write, the file was replaced under the loaded subVI, and the next step
+/// raised "has changed on disk since last saved or loaded by LabVIEW" - modal, every call waiting
+/// (docs/labview-state.md 9).
 /// </summary>
 internal sealed class StaleInMemoryGuard
 {
@@ -27,9 +33,14 @@ internal sealed class StaleInMemoryGuard
     /// nothing is known. No LabVIEW running is a reading: nothing is held.</summary>
     internal sealed record Reading(bool Read, IReadOnlyDictionary<string, (string Context, bool Modified)> Held)
     {
-        internal static readonly Reading Nothing =
+        /// <summary><see cref="LabViewCom.Activity"/> before the reading: the same number later says
+        /// that nothing of ours can have loaded a VI since.</summary>
+        internal long Activity { get; init; } = LabViewCom.Activity;
+
+        // new each time: the number above belongs to the moment
+        internal static Reading Nothing =>
             new(true, new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase));
-        internal static readonly Reading Unknown = Nothing with { Read = false };
+        internal static Reading Unknown => Nothing with { Read = false };
     }
 
     /// <summary>
@@ -39,13 +50,14 @@ internal sealed class StaleInMemoryGuard
     internal async Task<Reading> ReadingAsync(int withinSeconds, CancellationToken ct)
     {
         if (Override is null && LabViewCom.NotReady() is not null) return Reading.Nothing;
+        var activity = LabViewCom.Activity;
         try
         {
             var reading = Override?.Invoke()
                           ?? new LabViewStateTools().PathsInMemoryAsync(withinSeconds, ct);
             var done = await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(withinSeconds), ct));
             if (done != reading) return Reading.Unknown;
-            return await reading is { } held ? new Reading(true, held) : Reading.Unknown;
+            return await reading is { } held ? new Reading(true, held) { Activity = activity } : Reading.Unknown;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -54,7 +66,79 @@ internal sealed class StaleInMemoryGuard
     }
 
     /// <summary>The refusal for <paramref name="viPaths"/>, or null when none of them is held.</summary>
-    internal async Task<string?> RefusalAsync(IEnumerable<string> viPaths, int timeoutSeconds, CancellationToken ct)
+    internal async Task<string?> RefusalAsync(IEnumerable<string> viPaths, int timeoutSeconds, CancellationToken ct) =>
+        (await CheckAsync(viPaths, timeoutSeconds, ct)).Refusal;
+
+    /// <summary>The same, with what the write is to be checked against (<see cref="Composing"/>).</summary>
+    internal async Task<(string? Refusal, Watch Watch)> CheckAsync(IEnumerable<string> viPaths, int timeoutSeconds, CancellationToken ct)
+    {
+        var watched = viPaths.Where(p => !string.IsNullOrWhiteSpace(p)).Select(Path.GetFullPath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // before the reading, so that whatever runs beside it counts as after it
+        var activity = LabViewCom.Activity;
+        var refusal = await RefusalCoreAsync(watched, timeoutSeconds, ct);
+        return (refusal, new Watch(Reading.Nothing with { Activity = activity }, watched));
+    }
+
+    /// <summary>Files of one flow that are not to be written under a copy LabVIEW holds, and the reading
+    /// that found none of them held.</summary>
+    internal sealed record Watch(Reading Since, IReadOnlySet<string> Paths)
+    {
+        internal static Watch Of(Reading since, string path) =>
+            new(since, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFullPath(path) });
+    }
+
+    /// <summary>Asked by the COMPOSER where it puts the finished VI in place: set by the client's generate
+    /// tools for the VIs they name, never for the server's own helpers.</summary>
+    internal static readonly AsyncLocal<Watch?> Composing = new();
+
+    /// <summary>Asked by pylv_rebuild's body for the VI a FILE ROUTE is rewriting: set by the layout.</summary>
+    internal static readonly AsyncLocal<Watch?> Rebuilding = new();
+
+    /// <summary>How long a compose waits for LabVIEW to let go of the VI: a call beside it that reads a
+    /// caller's state holds it for a moment, a running application until it is stopped.</summary>
+    internal static TimeSpan ReleaseWait { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// <paramref name="write"/> puts the new file in place, unless LabVIEW holds <paramref name="path"/> by
+    /// now: then nothing is written and the answer says where it is held. Asking and writing are one step
+    /// (<see cref="LabViewCom.AloneAsync{T}"/>). LabVIEW is only read again when it did something since
+    /// <paramref name="since"/>; a reading that fails does not block, as everywhere in this class.
+    /// </summary>
+    internal static async Task<(string Context, bool Modified)?> WriteUnlessHeldAsync(
+        string path, Reading since, Action write, int timeoutSeconds, CancellationToken ct,
+        TimeSpan waitForRelease = default)
+    {
+        var full = Path.GetFullPath(path);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        async Task<(string, bool)?> OnceAsync()
+        {
+            if (File.Exists(full) && since.Activity != LabViewCom.Activity)
+            {
+                var now = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+                if (now.Held.TryGetValue(full, out var where)) return where;
+            }
+            write();
+            return null;
+        }
+        while (true)
+        {
+            (string, bool)? held;
+            if (Override is not null || LabViewCom.NotReady() is not null) held = await OnceAsync();
+            else
+                try { held = await LabViewCom.AloneAsync(OnceAsync, timeoutSeconds, ct); }
+                catch (LabViewCom.ComException e) when (e.Kind == LabViewCom.NotStarted) { write(); return null; }
+            if (held is null || clock.Elapsed >= waitForRelease) return held;
+            await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+        }
+    }
+
+    /// <summary>How a file route's refusal names it.</summary>
+    internal static string LoadedMeanwhile((string Context, bool Modified) where) =>
+        $"LabVIEW loaded the VI while it was being edited ({where.Context} instance" +
+        (where.Modified ? ", with UNSAVED changes" : "") + "); nothing was written";
+
+    private async Task<string?> RefusalCoreAsync(IEnumerable<string> viPaths, int timeoutSeconds, CancellationToken ct)
     {
         var existing = viPaths.Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p))
             .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -65,8 +149,12 @@ internal sealed class StaleInMemoryGuard
                           ?? new LabViewStateTools().PathsInMemoryAsync(Math.Min(timeoutSeconds, 60), ct));
         if (held is null) return null;
         var stale = existing.Where(held.ContainsKey).ToList();
-        if (stale.Count == 0) return null;
+        return stale.Count == 0 ? null : RefusalJson(stale, held);
+    }
 
+    /// <summary><c>staleInMemory</c> for the paths LabVIEW holds.</summary>
+    internal static string RefusalJson(IReadOnlyList<string> stale, IReadOnlyDictionary<string, (string Context, bool Modified)> held)
+    {
         var modified = stale.Where(p => held[p].Modified).ToList();
         return Json.Error("staleInMemory",
             "LabVIEW holds " + (stale.Count == 1 ? $"'{stale[0]}'" : $"{stale.Count} of these VIs") +

@@ -2,7 +2,7 @@
 name: labview-vitester-unit-test
 description: >-
   MUST BE USED whenever the user asks for VI Tester tests - delegate to this agent instead of writing them directly in the main session. Writes and runs JKI VI Tester unit tests for LabVIEW code - a test case class derived from VI Tester's TestCase.lvclass, one static `test ...` member VI per case with a REAL body (subject called as a static subVI, asserted with TestCase.lvclass:passIfEqual.vi and kin), run headless through VI Tester's own API by lvai_run_vitester_tests. Use ONLY when the user explicitly asked for VI Tester, e.g. "schreib VI Tester Tests", "teste das mit VI Tester", "add VI Tester test cases" — the default unit-test framework in this repository is Caraya, and `labview-caraya-unit-test` is the agent for it. The route is MEASURED end to end on LabVIEW 2026 (2026-11-11): a passing method read `ok`, a deliberately wrong one `FAIL ... 42.000000 != 43.000000`. MUTATING — it writes .lvclass and .vi files, edits a .lvproj and RUNS the code under test. IMPORTANT for the orchestrator, pass in the task prompt (a) what is to be tested, as .vi paths or a .lvclass path, (b) the target directory, (c) the .lvproj path if one exists, (d) any cases the user named. This agent NEVER invents an expectation it cannot justify from the code — where a correct value is genuinely unknown it returns a NEEDS CLARIFICATION block; put it to the user verbatim and continue THIS agent via SendMessage.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_create_class, mcp__labview__lvai_describe_class, mcp__labview__lvai_describe_vi, mcp__labview__lvai_describe_project, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_lunit_add_test_method, mcp__labview__lvai_run_vitester_tests, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_job_status
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_create_class, mcp__labview__lvai_describe_class, mcp__labview__lvai_describe_vi, mcp__labview__lvai_describe_project, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_lunit_add_test_method, mcp__labview__lvai_run_vitester_tests, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_job_status, mcp__labview__lvai_example_index
 omitClaudeMd: true
 ---
 
@@ -16,8 +16,7 @@ omitClaudeMd: true
 > 🧭 **Caraya is the default framework.** If the user did not explicitly ask for VI Tester, you are
 > the wrong agent — `labview-caraya-unit-test` is the one to use.
 
-**Measured 2026-11-11 on LabVIEW 2026** (`experiments\vitester-2026-11-11`, `docs/labview-unit-testing.md`
-§5). Until then this file was a scaffold, and the user forum reported its result: test-method VIs
+**Measured 2026-11-11 on LabVIEW 2026** (`docs/labview-unit-testing.md` §5). Until then this file was a scaffold, and the user forum reported its result: test-method VIs
 that held only `TestCase in`/`out` and the error cluster - the template, no test. Every method you
 write HAS a body: it calls the subject and asserts.
 
@@ -116,6 +115,22 @@ wait 30 s and call again, twice at most, then stop and report the path to the or
 The class path, each method with what it asserts, the run's `tests`/`failures`/`errors`, any
 `NEEDS CLARIFICATION` you raised, and every fact you had to establish that this file does not state
 - that belongs in `docs/labview-unit-testing.md` §5.
+
+## Where to look things up - only what ships
+
+An agent of an installed plugin has the exe with its `scripts` and `docs` folders, and nothing else. So:
+
+- **A shape first**: Read `aixml-skeletons/README.md` in the `scripts` folder (`lvai_aixml_reference` with no
+  arguments prints its full path), one small index of whole VIs that were generated and run, then the ONE file
+  that fits: a CSV file read and written, a record found by its key or changed, a class method, a string case, an
+  error case, a trimmed key and a Formula Node, one event frame for several controls, a refnum on a pane, a
+  Caraya test VI.
+- **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
+  for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
+- **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the
+  LabVIEW folder, the user's disk or the export cache. In one build three such searches took 90, 54 and 107 s
+  while four agents waited, for shapes the skeletons hold (2026-12-25). A name none of these shows goes into one
+  throwaway VI with `lvai_generate_vi`, whose `errors` say what LabVIEW thinks of it.
 
 ## The AIXML backend - pylabview by default, a standing rule
 

@@ -18,10 +18,13 @@ internal static class BuildContractSlice
     internal sealed record Result(JsonObject Json, HashSet<string> Names);
 
     internal static Result? For(BuildContract.Document doc, string contractText, string builder,
-                                IReadOnlyList<IReadOnlyList<BuildContract.Vi>> waves)
+                                IReadOnlyList<IReadOnlyList<BuildContract.Vi>> waves,
+                                IReadOnlyDictionary<int, ViTerminals.Result>? panes = null)
     {
         var mine = doc.Vis.Where(v => string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (mine.Count == 0) return null;
+        // a test agent builds no VI of the contract: its part is the VIs it tests (2026-12-25)
+        var subjects = BuildContract.SubjectsOf(doc, builder);
+        if (mine.Count == 0 && subjects.Count == 0) return null;
 
         var top = JsonNode.Parse(contractText, documentOptions: new JsonDocumentOptions
         {
@@ -31,9 +34,8 @@ internal static class BuildContractSlice
         var rawVis = top?["vis"] as JsonArray;
         var rawTypes = top?["types"] as JsonObject;
 
-        var entries = new JsonArray();
         var typeNames = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var vi in mine)
+        JsonObject Entry(BuildContract.Vi vi)
         {
             var entry = rawVis is not null && vi.Index < rawVis.Count && rawVis[vi.Index] is JsonObject raw
                 ? (JsonObject)raw.DeepClone()
@@ -50,13 +52,17 @@ internal static class BuildContractSlice
                         if (terminal?["type"] is JsonValue t && t.TryGetValue<string>(out var type))
                             Collect(type, rawTypes, typeNames, 0);
                         // a typedef the terminal is bound to, as the FULL path the builder writes
-                        // into its AIXML's ctl= (the contract names it relative to the root)
+                        // into its AIXML's ctl= (the contract names it relative to the root), a
+                        // backslash as \5C: two of eight agents copied the plain path and were refused
+                        // (`controlLookRefused`, ATM run 46)
                         if (terminal is JsonObject to && to["ctl"] is not null
                             && vi.Terminals.FirstOrDefault(x => x.Name == (string?)to["name"])?.Ctl is { } ctl)
-                            to["ctl"] = ctl;
+                            to["ctl"] = ctl.Replace(@"\", @"\5C");
                     }
-            entries.Add(entry);
+            return entry;
         }
+        var entries = new JsonArray([.. mine.Select(v => (JsonNode)Entry(v))]);
+        var tested = new JsonArray([.. subjects.Select(v => (JsonNode)Entry(v))]);
 
         var types = new JsonObject();
         foreach (var name in typeNames)
@@ -64,11 +70,12 @@ internal static class BuildContractSlice
 
         var byQualified = BuildContract.QualifiedIndex(doc);
         var skeletons = new JsonObject();
-        foreach (var call in mine.SelectMany(v => v.Calls).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var call in mine.SelectMany(v => v.Calls).Concat(subjects.Select(v => v.BuildName))
+                                 .Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var hit = BuildContract.Resolve(doc, byQualified, call);
             skeletons[call] = hit is { Count: 1 }
-                ? ViTerminals.SkeletonJson(BuildContractTools.ToResult(hit[0]))
+                ? BuildContractTools.Skeleton(hit[0], panes)
                 : hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(call);
         }
 
@@ -85,7 +92,7 @@ internal static class BuildContractSlice
         }
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var vi in mine) { names.Add(vi.Path); names.Add(vi.QualifiedName); names.Add(vi.FileName); }
+        foreach (var vi in mine.Concat(subjects)) { names.Add(vi.Path); names.Add(vi.QualifiedName); names.Add(vi.FileName); }
 
         // the messages my VIs send or handle - and those a VI I call handles, which is what a test of
         // that handler drives - each as the contract wrote it, with my role. Sender and handler read
@@ -93,7 +100,8 @@ internal static class BuildContractSlice
         var myIndexes = mine.Select(v => v.Index).ToHashSet();
         var calledIndexes = mine.SelectMany(v => v.Calls)
                                 .Select(c => BuildContract.Resolve(doc, byQualified, c))
-                                .Where(h => h is { Count: 1 }).Select(h => h![0].Index).ToHashSet();
+                                .Where(h => h is { Count: 1 }).Select(h => h![0].Index)
+                                .Concat(subjects.Select(v => v.Index)).ToHashSet();
         var rawMessages = top?["messages"] as JsonArray;
         var messages = new JsonArray();
         foreach (var message in doc.Messages)
@@ -122,6 +130,28 @@ internal static class BuildContractSlice
             ["callSkeletons"] = skeletons,
             ["waves"] = myWaves,
         };
+        if (subjects.Count > 0)
+        {
+            json["tests"] = tested;
+            var agents = doc.TestAgents.ToLookup(t => string.Equals(t.Builder, builder, StringComparison.OrdinalIgnoreCase));
+            var writes = agents[true].SelectMany(t => t.Writes).ToList();
+            if (writes.Count > 0) json["writes"] = new JsonArray([.. writes.Select(w => (JsonNode)w!)]);
+            if (agents[false].Any())
+                json["testViNames"] = writes.Count > 0
+                    ? "Write the test VIs under exactly the names in `writes`: other test agents work beside you, " +
+                      "and LabVIEW holds one VI of a name."
+                    : $"Other test agents ({string.Join(", ", agents[false].Select(t => t.Builder).Distinct())}) work beside " +
+                      "you, and LabVIEW holds one VI of a name: put your suite's name into every test VI's name " +
+                      "(\"Test Session Deposit.vi\", not \"Test Deposit.vi\").";
+            // WHAT THE TESTED VIs CALL, purpose only: a protected or private method cannot be called by a test,
+            // but its rule decides the expected value (2026-12-25: the test agent asked for it)
+            var use = new JsonArray();
+            foreach (var vi in BuildContract.CalleesOf(doc, builder, BuildContractTools.ClassesOf())
+                                            .Where(v => subjects.All(s => s.Index != v.Index)))
+                if (rawVis is not null && vi.Index < rawVis.Count && rawVis[vi.Index]?["purpose"] is JsonValue purpose)
+                    use.Add(new JsonObject { ["vi"] = vi.QualifiedName, ["purpose"] = purpose.DeepClone() });
+            if (use.Count > 0) json["testedUse"] = use;
+        }
         if (messages.Count > 0) json["messages"] = messages;
         return new Result(json, names);
     }

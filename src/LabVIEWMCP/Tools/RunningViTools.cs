@@ -36,7 +36,7 @@ internal sealed class RunningViTools
     /// </summary>
     internal const string FocusHelperFileName = "lvai_focus_control.xml";
 
-    internal static readonly string[] Actions = ["start", "read", "set", "press", "signal", "stop", "steps"];
+    internal static readonly string[] Actions = ["start", "read", "set", "press", "signal", "closebox", "stop", "steps"];
 
     [McpServerTool(Name = "lvai_running_vi", Destructive = true, OpenWorld = true,
                    Title = "Start a VI, drive it while it runs, stop it")]
@@ -45,7 +45,8 @@ internal sealed class RunningViTools
         service). MUTATING: the VI's side effects happen. One action per call - or a whole
         scenario with `steps` (prefer it: each call is a model turn):
         start - set valuesJson's controls, open the front panel (it keeps the VI in memory), run
-        WITHOUT waiting, return. A broken VI is not run; one already running is left as it is.
+        WITHOUT waiting, return. A broken VI is not run; one already running is left as it is; one that
+        ended within 300 ms answers `endedAlready` and can still be read.
         read - the execution state and values (an enum as its item name); `controls` names them, one per line, else every
         control and indicator of the panel (read from the file).
         set - valuesJson's controls with SetControlValue: NO Value Change event fires.
@@ -53,16 +54,19 @@ internal sealed class RunningViTools
         event fires. A LATCHED boolean, which VI Server cannot write (error 1193), is pressed as a
         person presses it: it gets the key focus and a space bar is posted to the panel window
         (`pressedByKey`) - the VI is not changed. That needs the panel OPEN (start opens it) and
-        brings it to the front; a button that is disabled does not react, as for a person. Only
+        brings it to the front; when Windows does not let it there (a locked session, a dialog) no key is
+        sent and the press FAILS. A button that is disabled does not react, as for a person. Only
         a TOP-LEVEL latched boolean: one inside a cluster is driven by signalling the whole cluster.
         signal - signalsJson, a JSON array of {"control":..,"value":..} in order, each written with
         Value (Signaling) (a boolean TRUE/1, a numeric its number, a ring an item name (its VALUE is written) or a whole number, an enum an item name or its number, a tab control a page label - other text is refused, a string its text, a cluster or
         array WHOLE as a bracket literal [false,true,false] or LabVIEW XML), signalGapMs between.
+        closeBox - click the X of the running VI's panel, as a person does: a `Panel Close?` frame runs.
+        `panelStayedOpen` says whether the window is still there. Never post WM_CLOSE yourself: it skips the event.
         stop - press `stopControl` if given, wait up to waitMs for the VI to end, then ABORT it if
         it still runs (abort: false to leave it) - Abort runs no cleanup - and close its panel.
         steps - stepsJson, a JSON array run in order in ONE call, each step one of
         {"start":{..values..}|{}}, {"set":{"control":"value"}}, {"press":"Start"|["A","B"]},
-        {"signal":[{"control":..,"value":..}]}, {"wait":ms}, {"read":["Status"],"expect":{"Status":"Running"}}
+        {"signal":[{"control":..,"value":..}]}, {"closeBox":{}}, {"wait":ms}, {"read":["Status"],"expect":{"Status":"Running"}}
         (expect alone reads what it checks; a value is equality, numbers as numbers, text
         case-insensitive, or prefixed >= <= > < != ~contains), {"stop":"stop"|{}|{"stopControl":..,"waitMs":..,"abort":..}}.
         A failing step ends the run; a later stop step still runs when the VI is running.
@@ -77,7 +81,7 @@ internal sealed class RunningViTools
         """)]
     public static async Task<string> RunningViAsync(
         [Description("Absolute path of the VI")] string viPath,
-        [Description("start, read, set, press, signal, stop or steps")] string action,
+        [Description("start, read, set, press, signal, closeBox, stop or steps")] string action,
         [Description("start and set: {\"control\":\"value\",...}, values as text, converted to each control's type")]
         string? valuesJson = null,
         [Description("signal: a JSON array of {\"control\":..,\"value\":..}, fired in order")] string? signalsJson = null,
@@ -89,7 +93,7 @@ internal sealed class RunningViTools
         [Description("stop: abort the VI if it has not ended after waitMs (default true)")] bool abort = true,
         [Description("start: open the front panel (default true); stop: close it once the VI ended (default true)")]
         bool panel = true,
-        [Description("press and signal: wait after each write, in ms (default 200)")] int signalGapMs = 200,
+        [Description("press, signal and closeBox: wait after each one, in ms (default 200)")] int signalGapMs = 200,
         [Description("Local budget in seconds")] int timeoutSeconds = 60,
         [Description("steps: the scenario, a JSON array of steps (see the description)")] string? stepsJson = null,
         CancellationToken ct = default) =>
@@ -97,7 +101,8 @@ internal sealed class RunningViTools
         {
             var act = action?.Trim().ToLowerInvariant() ?? "";
             if (!Actions.Contains(act))
-                return Json.Error("badArguments", $"action '{action}' is not one of {string.Join(", ", Actions)}.");
+                return Json.Error("badArguments", $"action '{action}' is not one of start, read, set, press, signal, " +
+                                                  "closeBox, stop, steps.");
             var full = Path.GetFullPath(viPath);
             if (!LlbPath.Exists(full))
                 return Json.Error("viNotFound", $"No file at '{full}'.", new { viPath = full });
@@ -115,6 +120,7 @@ internal sealed class RunningViTools
                         .Select(c => KeyValuePair.Create(c, "TRUE"))], signalGapMs, timeoutSeconds, ct),
                     "signal" => await SignalAsync(full, act, RunTools.ParseSignals(signalsJson),
                                                   signalGapMs, timeoutSeconds, ct),
+                    "closebox" => await CloseBoxAsync(full, signalGapMs, timeoutSeconds, ct),
                     "steps" => await StepsAsync(full, RunningViSteps.Parse(stepsJson), stepsJson!, panel,
                                                 signalGapMs, timeoutSeconds, ct),
                     _ => await StopAsync(full, stopControl, waitMs, abort, panel, signalGapMs, timeoutSeconds, ct),
@@ -138,8 +144,10 @@ internal sealed class RunningViTools
         var inputs = await TypedInputsAsync(vi, valuesJson, timeoutSeconds, ct);
         var start = await LabViewCom.StartAsync(vi, inputs, openPanel, timeoutSeconds, ct);
         var running = start.StateAfter is 2 or 3;
-        return Answer(vi, "start", start.StateAfter, running && start.SetProblems.Count == 0, new JsonObject
+        var ended = EndedAtOnce(start);
+        return Answer(vi, "start", start.StateAfter, (running || ended) && start.SetProblems.Count == 0, new JsonObject
         {
+            [EndedAlready] = ended ? true : null,
             ["alreadyRunning"] = start.AlreadyRunning,
             ["panelOpen"] = start.PanelOpen,
             ["setProblems"] = Strings(start.SetProblems),
@@ -147,10 +155,19 @@ internal sealed class RunningViTools
                 : start.SetProblems.Count > 0 ? "An input did not take, so the VI was not started."
                 : start.AlreadyRunning ? "The VI was already running; it was left as it is and its inputs were not set."
                 : running ? "Running. Drive it with read, set, press or signal; end it with stop."
-                : "The VI was run and is no longer running - it ended within 300 ms (a VI that runs to its end " +
-                  "is lvai_run_vi_and_read_values' job).",
+                : "THE VI RAN AND HAS ALREADY ENDED, within 300 ms: read answers what it ended with, and nothing can " +
+                  "be pressed any more. If it should have kept running, its loop stopped at once.",
         });
     }
+
+    internal const string EndedAlready = "endedAlready";
+
+    /// <summary>
+    /// The VI was run and was idle again at the look after 300 ms: started, not failed. Until 2026-12-26 that
+    /// was `ok: false`, and a scenario of start and read stopped at its first step.
+    /// </summary>
+    internal static bool EndedAtOnce(LabViewCom.StartResult start) =>
+        !start.AlreadyRunning && start.SetProblems.Count == 0 && start.StateBefore == 1 && start.StateAfter == 1;
 
     private static async Task<string> ReadAsync(string vi, string? controls, int timeoutSeconds, CancellationToken ct)
     {
@@ -321,7 +338,7 @@ internal sealed class RunningViTools
             if (code == 1193 && IsTrue(value))
             {
                 var (keyCode, inFront, problemHere) = await PressByKeyAsync(vi, name, gapMs, timeoutSeconds, ct);
-                panelInFront ??= inFront;
+                panelInFront = (panelInFront ?? true) && inFront;
                 if (keyCode == 0 && problemHere is null)
                 {
                     code = 0;
@@ -394,7 +411,7 @@ internal sealed class RunningViTools
     /// (measured 2026-11-21, PanelKeys). Then a space bar is
     /// posted to the panel window, and the gap is waited so the VI handles it. Answers the
     /// helper's error code, whether the panel was in front, and what went wrong outside the
-    /// helper (no panel window to post to), if anything.
+    /// helper (no panel window to post to, or it did not come to the front), if anything.
     /// </summary>
     private static async Task<(int? Code, bool InFront, string? Problem)> PressByKeyAsync(
         string vi, string name, int gapMs, int timeoutSeconds, CancellationToken ct)
@@ -413,10 +430,10 @@ internal sealed class RunningViTools
                               "that is open through the project");
         if (!inFront)
         {
-            inFront = window is { } mine ? PanelKeys.BringToFront([mine])
-                                         : PanelKeys.BringToFront(vi, mainInstanceOnly: true);
+            _ = window is { } mine ? PanelKeys.BringToFront([mine])
+                                   : PanelKeys.BringToFront(vi, mainInstanceOnly: true);
             (code, _) = await FocusAsync();
-            if (code != 0) return (code, inFront, null);
+            if (code != 0) return (code, false, null);
         }
         async Task<(int? Code, nint? Window)> FocusAsync()
         {
@@ -427,12 +444,80 @@ internal sealed class RunningViTools
             }, ["error xml", "os window"], timeoutSeconds, ct);
             return (ErrorCode(outputs.GetValueOrDefault("error xml")), PanelKeys.Known(outputs.GetValueOrDefault("os window")));
         }
-        if ((window is { } panel ? PanelKeys.Press([panel]) : PanelKeys.PressSpace(vi, mainInstanceOnly: true)) == 0)
-            return (0, inFront, $"'{name}' has the key focus, but the VI's front panel window was not found " +
-                                "to post the key to - start the VI with its panel open (panel: true). A panel titled " +
-                                "'... on <project>.lvproj' is the project's own copy of the VI, not the running one");
+        IReadOnlyList<nint> targets = window is { } panel ? [panel]
+            : OperatingSystem.IsWindows() ? PanelKeys.PanelWindows(Path.GetFileName(vi), mainInstanceOnly: true) : [];
+        if (targets.Count == 0)
+            return (0, false, $"'{name}' has the key focus, but the VI's front panel window was not found " +
+                              "to post the key to - start the VI with its panel open (panel: true). A panel titled " +
+                              "'... on <project>.lvproj' is the project's own copy of the VI, not the running one");
+        // asked again at the press itself: the helper ran in between
+        if (!PanelKeys.PressInFront(targets))
+            return (0, false, NotInFrontProblem(name, PanelKeys.FrontProcessName()));
         await Task.Delay(Math.Clamp(gapMs, 0, 60_000), ct);
-        return (0, inFront, null);
+        return (0, true, null);
+    }
+
+    /// <summary>Why a press sent no key: the panel is not the window in front, and what is.</summary>
+    internal static string NotInFrontProblem(string name, string? frontProcess) =>
+        $"the VI's front panel did not come to the front, so NO KEY was sent to '{name}'" +
+        (frontProcess is null ? "" : $" (in front is a window of {frontProcess})") +
+        (frontProcess is null or "LockApp" or "LogonUI"
+            ? " - the Windows session is probably LOCKED: unlock it and press again"
+            : " - a dialog or another program holds the front: clear it and press again");
+
+    /// <summary>
+    /// Click the close box of the running VI's panel. The window comes from VI Server (the focus helper
+    /// answers it; its empty control name focuses nothing), because a VI open in its project as well has
+    /// two windows of one title. Without that handle a single matching window is taken, never two.
+    /// </summary>
+    private static async Task<string> CloseBoxAsync(string vi, int gapMs, int timeoutSeconds, CancellationToken ct)
+    {
+        var (before, _) = await LabViewCom.ReadRunningAsync(vi, [], timeoutSeconds, ct);
+        if (before is not (2 or 3))
+            return Answer(vi, "closeBox", before, false, new JsonObject
+            {
+                ["note"] = "The VI is not running, so no event structure would see the close box; nothing was sent.",
+            });
+        var (helper, problem) = await ComposedHelpers.EnsureAsync(FocusHelperFileName, timeoutSeconds, ct);
+        if (helper is null)
+            return Json.Error("helperNotComposed", $"The {FocusHelperFileName} helper could not be composed: {problem}",
+                              new { viPath = vi });
+        var outputs = await LabViewCom.RunHelperAsync(helper, new Dictionary<string, string>
+        {
+            ["VI Path"] = vi,
+            ["Control Name"] = "",
+        }, ["os window"], timeoutSeconds, ct);
+        var window = PanelKeys.Known(outputs.GetValueOrDefault("os window"));
+        if (window is null && OperatingSystem.IsWindows()
+            && PanelKeys.PanelWindows(Path.GetFileName(vi), mainInstanceOnly: true) is [var only])
+            window = only;
+        if (window is not { } panel || !PanelKeys.ClickCloseBox(panel))
+            return Answer(vi, "closeBox", before, false, new JsonObject
+            {
+                ["note"] = "The running VI's front panel window was not found, so nothing was sent - start the VI " +
+                           "with its panel open (panel: true).",
+            });
+        await Task.Delay(Math.Clamp(gapMs, 0, 60_000), ct);
+        var (open, enabled) = PanelKeys.WindowState(panel);
+        if (open && !enabled)
+            // a modal dialog holds LabVIEW: a further scripted call would only wait for it
+            return Answer(vi, "closeBox", before, false, new JsonObject
+            {
+                ["panelStayedOpen"] = true,
+                ["modalDialog"] = true,
+                ["note"] = "The close box was clicked and a MODAL DIALOG is open over the panel - the VI's own, or " +
+                           "LabVIEW asking to save changes. It stops every scripted call until it is answered. " +
+                           "`execState` is the one before the click.",
+            });
+        var (state, _) = await LabViewCom.ReadRunningAsync(vi, [], timeoutSeconds, ct);
+        var runs = state is 2 or 3;
+        return Answer(vi, "closeBox", state, true, new JsonObject
+        {
+            ["panelStayedOpen"] = open,
+            ["note"] = (open ? "The panel is still open: the VI discarded the close (`Panel Close?` with Discard? TRUE)"
+                             : "The panel closed: no frame discarded it") +
+                       (runs ? ", and the VI still runs." : ", and the VI has ended."),
+        });
     }
 
     private static async Task<string> StopAsync(string vi, string? stopControl, int waitMs, bool abort, bool closePanel,
@@ -456,8 +541,12 @@ internal sealed class RunningViTools
             ["panelClosed"] = stop.PanelClosed,
             ["note"] = (!wasRunning ? "The VI was not running."
                 : stop.Aborted ? "The VI did not end within waitMs and was ABORTED: no cleanup it may hold ran."
-                : ended ? (pressed is null ? "The VI ended on its own." : $"The VI ended after '{stopControl}' was pressed.")
+                : ended ? (pressed is null ? "The VI ended on its own."
+                           : pressed["ok"]?.GetValue<bool>() == true ? $"The VI ended after '{stopControl}' was pressed."
+                           : $"The VI ended, but the press of '{stopControl}' FAILED - see `pressedStop`.")
                 : "The VI still runs (abort was false).") +
+                (stop.Aborted && pressed is not null && pressed["ok"]?.GetValue<bool>() != true
+                    ? $" The press of '{stopControl}' FAILED - see `pressedStop`." : "") +
                 (stop.PanelClosed ? " Its panel was closed, which lets an idle VI leave memory: a later read shows " +
                                     "the values saved in the file, not the ones it ended with." : ""),
         });
@@ -504,6 +593,13 @@ internal sealed class RunningViTools
             var result = await Run(step);
             state = result["execState"]?.GetValue<int>() ?? state;
             var ok = result["ok"]?.GetValue<bool>() ?? false;
+            if (ok && result[EndedAlready] is not null && RunningViSteps.NeedsItRunning(steps.Skip(i + 1)) is { } driven)
+            {
+                ok = false;
+                result["ok"] = false;
+                result["note"] = $"The VI ran and had already ended within 300 ms, so step {driven.Index} ({driven.Kind}) " +
+                                 "has nothing to drive: its loop stopped at once, or it is no VI that keeps running.";
+            }
             if (step.Kind == "read" && step.Expect is { Count: > 0 } expect)
             {
                 var values = result["values"] as JsonObject;
@@ -614,6 +710,8 @@ internal sealed class RunningViTools
                                                gapMs, timeoutSeconds, ct); break;
                 case "signal":
                     answer = await SignalAsync(vi, "signal", RunTools.ParseSignals(step.SignalsJson), gapMs, timeoutSeconds, ct); break;
+                case "closeBox":
+                    answer = await CloseBoxAsync(vi, gapMs, timeoutSeconds, ct); break;
                 case "read":
                     // `Cluster.Element`: read the cluster, pick the field (measured 2026-11-17: a
                     // CLD Boiler's status text and Time Count live in one indicator cluster)
@@ -650,7 +748,7 @@ internal sealed class RunningViTools
         var slim = new JsonObject { ["step"] = step.Index, ["action"] = step.Kind, ["ok"] = ok };
         // what a scenario reads back; the per-action note only when the step failed
         foreach (var key in new[] { "execState", "values", "problems", "setProblems", "signalled", "failed",
-                                    "errorCode", "aborted", "pressedStop", "pressedByKey", "panelInFront",
+                                    EndedAlready, "errorCode", "aborted", "pressedStop", "pressedByKey", "panelInFront", "panelStayedOpen", "modalDialog",
                                     "errorKind", "error" })
             if (full[key] is { } v) slim[key] = v.DeepClone();
         if (!ok && full["note"] is { } note) slim["note"] = note.DeepClone();

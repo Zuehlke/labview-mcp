@@ -19,7 +19,8 @@ public sealed class AixmlSkeletonTests
         "cluster-array-loop", "text-table-read", "text-table-write",
         "find-by-key", "control-group-disable", "string-command-queue",
         "record-update", "path-beside-vi", "log-append", "error-case",
-        "graph-plot-names", "panel-close-event", "event-timeout",
+        "graph-plot-names", "panel-close-event", "event-timeout", "clean-key-and-round",
+        "two-controls-one-frame", "user-event-cleanup", "caraya-test",
     ];
 
     public static TheoryData<string> AddedSkeletons => new(Added);
@@ -146,6 +147,30 @@ public sealed class AixmlSkeletonTests
         Assert.Contains(expanded.Elements("Control"), c => c.Attribute("outputs")!.Value == "value:" + net);
     }
 
+    /// <summary>
+    /// ATM run 44 (2026-12-25): the main builder searched the repository for a frame with two events. Both
+    /// controls' terminals sit in the frame - a latch that is not read there stays pressed.
+    /// </summary>
+    [Fact]
+    public void One_frame_handles_two_controls_and_reads_both_terminals()
+    {
+        var frame = XDocument.Parse(Text("two-controls-one-frame")).Root!.Descendants("CaseFrame")
+            .Single(f => f.Attribute("selector")!.Value.Contains(';'));
+        Assert.Equal(@" ""Add 1""\3A Value Change; ""Add 10""\3A Value Change ", frame.Attribute("selector")!.Value);
+        Assert.Equal(["Add 1", "Add 10"], frame.Elements("Control").Select(c => c.Attribute("_name")!.Value));
+    }
+
+    /// <summary>The test skeleton calls its subject statically - a skeleton that ships beside it.</summary>
+    [Fact]
+    public void The_Caraya_skeleton_calls_a_shipped_skeleton_statically()
+    {
+        var calls = XDocument.Parse(Text("caraya-test")).Root!.Descendants("Call").Select(c => c.Attribute("target")!.Value).ToList();
+        Assert.Equal(2, calls.Count(c => c == "error-case.vi"));
+        Assert.Contains(@"Caraya.lvlib\3ATest.lvclass\3ADefine Test.vi", calls);
+        Assert.Equal(2, calls.Count(c => c.EndsWith("Assert Equal Value_Variant.vi", StringComparison.Ordinal)));
+        Assert.True(File.Exists(Path.Combine(Folder, "error-case.xml")));
+    }
+
     public static TheoryData<string> ClassMethodSkeletons => new(["class-method-state-step", "class-method-set-fields"]);
 
     /// <summary>
@@ -222,5 +247,17 @@ public sealed class AixmlSkeletonTests
 
         Assert.All(Directory.GetFiles(Folder, "*.xml").Select(Path.GetFileName),
                    file => Assert.Contains($"`{file}`", index));
+    }
+
+    /// <summary>What a skeleton writes to disk ends its lines as Windows text files do: a builder copied
+    /// a bare LF into an accounts file and its tests failed (ATM run 40, 2026-12-25).</summary>
+    [Theory]
+    [InlineData("text-table-write")]
+    [InlineData("log-append")]
+    public void A_text_file_is_written_with_CR_LF(string name)
+    {
+        var document = System.Xml.Linq.XDocument.Load(Path.Combine(RepoTree.Root, "scripts", "aixml-skeletons", name + ".xml"));
+        var end = document.Descendants("Constant").Single(c => (string?)c.Attribute("_name") == "line end");
+        Assert.Equal("\r\n", (string?)end.Attribute("value"));
     }
 }

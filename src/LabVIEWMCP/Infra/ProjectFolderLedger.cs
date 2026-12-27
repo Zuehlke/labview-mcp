@@ -121,6 +121,7 @@ internal static class ProjectFolderLedger
             was is null ? null : Fresh(was).Where(e => !Same(e.Project, full)).ToList());
         TakenOver.TryRemove(full, out _);
         if (!Recorded.TryRemove(full, out var folders) || !File.Exists(full)) return removed;
+        using var turn = OwnerTurn.Hold(full);
         var (text, style) = LvTextFile.Read(full);
         XElement? root;
         try { root = XDocument.Parse(text).Root; }

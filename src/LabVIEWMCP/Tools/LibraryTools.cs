@@ -68,7 +68,8 @@ internal sealed class LibraryTools
         before the call and lost to LabVIEW's save (ok false: add them again).
         `scope` "private" makes the items library-private (only the library's own VIs may call
         them) through NI's {LV.Library} Set Source Scope; `verify.scopeWrong` names any whose saved
-        NI.LibItem.Scope disagrees. One scope per call - add the API and the internals in two.
+        NI.LibItem.Scope disagrees. One scope per call - add the API FIRST, the internals second: a
+        private item that a VI outside the library calls is refused (`hasCallers`, nothing written).
         ORDER for an actor: class, methods, library, messages - an actor added after its message
         classes exist leaves every Do.vi eBad while this answers ok; only lvai_exec_state sees it.
         """)]
@@ -227,6 +228,15 @@ internal sealed class LibraryTools
                             ["itemsAlreadyThere"] =
                                 new JsonArray([.. existing.Names.Select(n => (JsonNode)n)]),
                         });
+
+            if (scopeCode == 2 && (projectPath is { Length: > 0 } && File.Exists(projectPath)
+                    ? Path.GetFullPath(projectPath) : MemberScopeTools.NearestProject(library)) is { } searched
+                && CallersLosingAccess(searched, library, [.. items.Select(i => i.Path)]) is { Count: > 0 } losing)
+                return Json.Error("hasCallers",
+                    "VIs outside the library call an item that would become private - `callers` names them per item. " +
+                    "LabVIEW would load them broken. Nothing was written. Add those items public, or add the callers " +
+                    "that belong into the library first (or in the same call).",
+                    new JsonObject { ["libraryPath"] = library, ["callers"] = losing });
 
             // A DRY RUN, from the files: which VIs would be opened and saved. Issue #163's add was
             // about to save a vendor driver's copy; this shows that before LabVIEW is touched.
@@ -713,6 +723,29 @@ internal sealed class LibraryTools
               "Check the members with lvai_exec_state."
             : "The written files did not read back as asked (problems); every file was put back.";
         return (Json.Document(answer), null, null);
+    }
+
+    /// <summary>
+    /// Per item, the VIs that would lose access to it as a PRIVATE member of <paramref name="library"/>: those
+    /// that link to it (to a class item's members too) and are neither in the library nor joining it in this
+    /// call. lvai_set_member_scope refused such a call; this tool answered `ok` and left three test VIs broken,
+    /// "cannot access the referenced item in private scope" (2026-12-25, docs/cold-build-oo-station.md).
+    /// </summary>
+    internal static JsonObject CallersLosingAccess(string projectPath, string library, IReadOnlyList<string> itemPaths)
+    {
+        var items = itemPaths.Select(Path.GetFullPath).ToList();
+        var inside = MemberScopeTools.Contents(library).Concat(items).Concat(items
+            .Where(i => i.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase)).SelectMany(ClassMembers))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var found = new JsonObject();
+        foreach (var item in items)
+        {
+            var scan = OutsideCallers(projectPath, [item]);
+            var losing = scan.InProject.Concat(scan.NotInProject).Concat(scan.Protected)
+                .Where(c => !inside.Contains(Path.GetFullPath(c))).ToList();
+            if (losing.Count > 0) found[Path.GetFileName(item)] = new JsonArray([.. losing.Select(c => (JsonNode)c)]);
+        }
+        return found;
     }
 
     private static readonly string[] ItemFileExtensions = [".vi", ".ctl"];

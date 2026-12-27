@@ -88,6 +88,25 @@ internal static class StaleLoads
         lock (Gate) { Noted.Clear(); _read = default; }
     }
 
+    /// <summary>
+    /// A VI whose OWN bytes stay while something it links to changed so that LabVIEW must check it anew:
+    /// its write time is moved on, or LabVIEW serves the copy it checked before (measured 2026-12-24: the
+    /// caller of a method made public stayed eBad until its time moved; the class's own time did
+    /// nothing). False when the file could not be touched.
+    /// </summary>
+    public static bool Refresh(string path)
+    {
+        try
+        {
+            var was = File.GetLastWriteTimeUtc(path);
+            var now = DateTime.UtcNow;
+            File.SetLastWriteTimeUtc(path, (now - was).Duration() > Window ? now : was + Window + TimeSpan.FromSeconds(1));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        lock (Gate) { Settle(path); }
+        return true;
+    }
+
     private static void Settle(string full)
     {
         if (!Noted.TryGetValue(full, out var states) || State(full) is not { } now || states.Contains(now)) return;

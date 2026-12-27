@@ -41,6 +41,20 @@ internal static class AnsiText
     internal static Encoding Windows1252 => Cp1252;
 
     /// <summary>
+    /// Why LabVIEW cannot hold <paramref name="name"/>, or null: a class, a VI, a field is stored in
+    /// Windows-1252, so `Größe` is fine and `Ωmega` is not on any route - LabVIEW's own turns the
+    /// character into another one (2026-12-24). <paramref name="what"/> starts the sentence.
+    /// </summary>
+    internal static string? NameProblem(string what, string name)
+    {
+        var lost = name.EnumerateRunes().Where(r => FlatPath.NameBytes(r.ToString()) is null).Distinct().ToList();
+        return lost.Count == 0 ? null
+            : $"nameNotCp1252: {what} '{name}' holds {string.Join(", ", lost.Select(r => $"'{r}' (U+{r.Value:X4})"))}. " +
+              "LabVIEW stores a name in Windows-1252, which has no such character: letters such as ä, ß, é or ø " +
+              "are fine, Greek and Cyrillic ones and ł are not. Nothing was written.";
+    }
+
+    /// <summary>
     /// Plain-ASCII spellings for the characters that turn up in hand-written descriptions. Not a
     /// transliteration table: a character with no entry is still refused, with no suggestion.
     /// </summary>
@@ -264,7 +278,7 @@ internal static class ViFile
         {
             int length = block[at];
             if (at + 1 + length > block.Length) break;
-            names.Add(Encoding.Latin1.GetString(block, at + 1, length));
+            names.Add(AnsiText.Windows1252.GetString(block, at + 1, length));
             at += 1 + length;
         }
         return names;
@@ -279,8 +293,7 @@ internal static class ViFile
     internal static bool Links(string viPath, string fileName)
     {
         var file = File.ReadAllBytes(viPath);
-        var needle = Encoding.Latin1.GetBytes(fileName);
-        if (needle.Length is 0 or > 255) return false;
+        if (FlatPath.NameBytes(fileName) is not { Length: > 0 and <= 255 } needle) return false;
         foreach (var type in new[] { "LIvi", "LIfp", "LIbd" })
             foreach (var block in RsrcMap.Blocks(file, type))
                 for (var from = 0; from < block.Length;)
@@ -295,7 +308,33 @@ internal static class ViFile
     }
 
     /// <summary>
-    /// The files the link records POINT AT: every PTH0 path in LIvi, LIfp and LIbd, resolved as
+    /// Whether the file calls <paramref name="member"/> OF <paramref name="owner"/>: the two names of
+    /// a link's qualified name in a row. A DYNAMIC DISPATCH call (`DyOM`) carries the path of the
+    /// CLASS and the method's name only, so <see cref="LinkedPaths"/> never names the method's file
+    /// (measured 2026-12-26: a caller of an accessor linked `Own\Own.lvclass` alone).
+    /// </summary>
+    internal static bool LinksMember(string viPath, string owner, string member)
+    {
+        if (FlatPath.NameBytes(owner) is not { Length: > 0 and <= 255 } first
+            || FlatPath.NameBytes(member) is not { Length: > 0 and <= 255 } second) return false;
+        var file = File.ReadAllBytes(viPath);
+        byte[] needle = [(byte)first.Length, .. first];
+        foreach (var type in new[] { "LIvi", "LIfp", "LIbd" })
+            foreach (var block in RsrcMap.Blocks(file, type))
+                for (var from = 0; from < block.Length;)
+                {
+                    var hit = block.AsSpan(from).IndexOf(needle);
+                    if (hit < 0) break;
+                    from += hit + needle.Length;
+                    // between the two names stand the separator's two bytes (`0e 01`)
+                    if (from + 3 + second.Length <= block.Length && block[from + 2] == second.Length
+                        && block.AsSpan(from + 3, second.Length).SequenceEqual(second)) return true;
+                }
+        return false;
+    }
+
+    /// <summary>
+    /// The files the link records POINT AT: every path (<see cref="FlatPath"/>) in LIvi, LIfp and LIbd, resolved as
     /// LabVIEW writes them - a relative path (type 1) against the VI FILE treated as a directory,
     /// so its leading empty component is the VI's own folder; an absolute one (type 0) with the
     /// drive written without its colon; one on a network share (type 3) with
@@ -312,39 +351,17 @@ internal static class ViFile
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var type in new[] { "LIvi", "LIfp", "LIbd" })
             foreach (var block in RsrcMap.Blocks(file, type))
-                for (var at = 0; at < block.Length;)
-                {
-                    var hit = block.AsSpan(at).IndexOf("PTH0"u8);
-                    if (hit < 0) break;
-                    at += hit;
+                for (var at = FlatPath.IndexIn(block); at >= 0; at = FlatPath.IndexIn(block, at + 4))
                     if (LinkPath(block, at, viPath) is { } p) paths.Add(p);
-                    at += 4;
-                }
         return paths;
     }
 
-    /// <summary>One PTH0 record at <paramref name="at"/>, resolved; null for a symbolic, empty or
+    /// <summary>One path record at <paramref name="at"/>, resolved; null for a symbolic, empty or
     /// inconsistent one (four bytes that only look like the tag).</summary>
     internal static string? LinkPath(byte[] b, int at, string viPath)
     {
-        if (at + 12 > b.Length) return null;
-        var length = BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(at + 4));
-        var end = (long)at + 8 + length;
-        if (length < 4 || end > b.Length) return null;
-        var type = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(at + 8));
-        var count = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(at + 10));
-        if (count is 0 or > 128 || type is not (0 or 1 or 3)) return null;
-        var parts = new List<string>(count);
-        var c = at + 12;
-        for (var i = 0; i < count; i++)
-        {
-            if (c >= end) return null;
-            int len = b[c];
-            if (c + 1 + len > end) return null;
-            parts.Add(Encoding.Latin1.GetString(b, c + 1, len));
-            c += 1 + len;
-        }
-        if (c != end) return null;
+        if (FlatPath.Parse(b, at) is not { Kind: 0 or 1 or 3, Parts.Count: > 0 and <= 128 } path) return null;
+        var (type, parts) = (path.Kind, path.Parts);
         try
         {
             if (type == 1)

@@ -244,6 +244,14 @@ Two limits worth knowing before writing cases:
 - **every assertion is `Assert Equal Value_Variant`, and float equality is exact.** Caraya's
   `Assert Almost Equal_Float.vi` is not wired up. The three cases used throughout this document
   (100, 0, -40) are exact in IEEE754 after `C * 1.8 + 32`, checked before they were chosen.
+- **CARAYA CALLS TWO EQUAL EMPTY ARRAYS DIFFERENT WHEN THEIR TYPES DIFFER** (measured 2026-12-26; seen in ATM runs 46 and
+  47). `Assert Equal Value_Variant` drops a typedef at the TOP level only and compares with `Equal?`. Where the types still
+  differ - an array of `Account.ctl` against an array of the same plain cluster - it goes to `Equal Value Comparison.vi`,
+  which loops over the elements; with ZERO elements the loop's result tunnel gives FALSE. An array filled with clusters
+  that hold an empty array inside fails the same way. Equal types pass empty, and filled arrays pass whatever their
+  typedefs. **Instead**: compare on the typed wires, `<Node _name="Equal?" aggregate="true" .../>`, and assert that boolean
+  against TRUE (true in every case above), or bind the expected constant to the same typedef (`ctl=`). The defect is
+  Caraya's, not ours.
 - **read the JUnit report, not `error out`.** The VI's error cluster carries the first failed
   assertion only — §4.
 

@@ -446,8 +446,9 @@ internal sealed class RunTools
         try { run = await LabViewCom.RunAsync(full, inputs, names, runForMs, timeoutSeconds, ct, readBack, namedSetHelper); }
         catch (LabViewCom.ComException e) when (OutOfScope(e.Message))
         {
-            return Json.Error("privateLibraryMember", PrivateMemberNote + " LabVIEW: " + e.Message,
-                new { viPath = full, via = "ActiveX" });
+            var scope = RestrictedScope(full);
+            return Json.Error("privateLibraryMember", OutOfScopeNote(scope) + " LabVIEW: " + e.Message,
+                new { viPath = full, scope = scope?.Word, owner = scope?.Owner, via = "ActiveX" });
         }
         catch (LabViewCom.ComException e) when (Busy(e.Message))
         {
@@ -782,11 +783,34 @@ internal sealed class RunTools
         "caller has ended. lvai_exec_state tells: 3 is reserved, and 0 is a BROKEN VI, which LabVIEW " +
         "refuses with the same code.";
 
-    internal const string PrivateMemberNote =
-        "The VI is a PRIVATE member of its library, and LabVIEW opens no reference to a private VI " +
-        "from outside the library - ActiveX included - so it cannot be run or read from here. Run a " +
-        "PUBLIC member of the library that calls it, or test it from a VI that is itself a member " +
-        "of the library. Nothing ran.";
+    /// <summary>
+    /// What keeps a member from outside callers, from the owners' files: the innermost owner that lists it
+    /// (or a class around it) as anything but public. A protected method was called PRIVATE until 2026-12-25.
+    /// </summary>
+    internal static (string Word, string Owner)? RestrictedScope(string viPath)
+    {
+        try
+        {
+            var item = Path.GetFileName(viPath);
+            foreach (var owner in ViFile.Owners(viPath).Reverse())
+            {
+                if (ClassMemberListing.FindClass(viPath, owner) is { } file
+                    && OwnerXmlEdit.Scopes(LvTextFile.ReadText(file)).TryGetValue(item, out var scope)
+                    && scope is 2 or 3 or 4)
+                    return (scope switch { 2 => "private", 3 => "protected", _ => "community" }, owner);
+                item = owner;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or InvalidDataException) { }
+        return null;
+    }
+
+    internal static string OutOfScopeNote((string Word, string Owner)? scope) =>
+        (scope is { } s ? $"The VI is out of reach from here: {s.Owner} lists it (or its class) as {s.Word.ToUpperInvariant()}"
+                        : "The VI is no PUBLIC member of its library or class") +
+        ", and LabVIEW opens no reference to such a VI from outside - ActiveX included - so it cannot be run or read " +
+        "from here. Run a PUBLIC member that calls it, or test it from a VI that has access" +
+        (scope?.Word == "protected" ? " - a member of the class or of a child class" : " - itself a member") + ". Nothing ran.";
 
     /// <summary>The composed helper that sets a named session (IVI, VISA, a DAQmx task) on a held VI.</summary>
     internal const string NamedSetHelperFileName = "lvai_set_named_refnum.xml";
