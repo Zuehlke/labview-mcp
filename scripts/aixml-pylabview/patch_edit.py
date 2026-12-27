@@ -708,7 +708,13 @@ class Patch(heap_edit.DiagramEdit):
         return p.get("class") if p is not None else None
 
     def put(self, diag, obj, at=0):
-        """obj into diag: a node into nodeList, a term into the self-reference node, and in front of the z order."""
+        """obj into diag: a node into nodeList, a term into the self-reference node, and in front of the z order -
+        behind the arrows of comments: LabVIEW wants every `attachment` first, and a comment read before its arrow ended it
+        (2026-12-27)."""
+        z = diag.find("zPlaneList")
+        if obj.get("class") != "attachment":
+            while at < len(z) and (z[at].get("class") or self.defs.get(z[at].get("uid"), {}).get("class")) == "attachment":
+                at += 1
         if obj.get("class") in ("attachment", "label"):
             diag.find("zPlaneList").insert(at, obj)
         elif obj.get("class") in ("term", "fPTerm"):
@@ -787,6 +793,8 @@ class Patch(heap_edit.DiagramEdit):
                     self._unlink_local(x)
         gone = set(heap_edit.all_uids(obj))
         here = self.box(obj)
+        if el.tag == "FreeLabel" and obj in list(self.parent[obj]):
+            self.label_at[u] = list(self.parent[obj]).index(obj)
         self.old_ids = getattr(self, "old_ids", {})
         self.old_ids[u] = (obj.get("uid"), [x.get("uid") for x in obj.iter() if x.get("uid") and x.get("class")])
         self._remove_object(obj.get("uid"))
@@ -1030,11 +1038,11 @@ class Patch(heap_edit.DiagramEdit):
             self.sig_at = {}      # read before anything goes: a dropped object takes its bare references with it
             for s in self.signals():
                 self.sig_at.setdefault(self.sig_terms(s)[0], s)
-            self.orphans_before = self.orphans()
+            self.orphans_before, self.label_at = self.orphans(), {}
             places = {u: self.drop(u) for u in self.lost + self.replaced}
             self.reindex()
             for u in sorted(self.tops, key=lambda u: self.now.el[u].tag in BORDER):
-                self.put(self.diag_for(u), self.made[u])
+                self.put(self.diag_for(u), self.made[u], self.label_at.get(u, 0))
             self.put_edges()
             self.reindex()
             for owner, att, lab in self.beside:

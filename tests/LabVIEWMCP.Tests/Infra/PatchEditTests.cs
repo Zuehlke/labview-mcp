@@ -298,6 +298,14 @@ public sealed class PatchEditTests
         var arrows = heap!.Descendants().Where(e => e.Attribute("class")?.Value == "attachment").Select(e => e.Attribute("uid")!.Value).Order();
         var owned = heap.Descendants("attachment").Select(e => e.Attribute("uid")!.Value).Order();
         Assert.Equal(owned, arrows);
+        // and every arrow stands before the first other object of its z order: a comment read before its arrow ended LabVIEW too
+        var kind = heap.Descendants().Where(e => e.Attribute("class") is not null && e.Attribute("uid") is not null)
+            .GroupBy(e => e.Attribute("uid")!.Value).ToDictionary(g => g.Key, g => g.First().Attribute("class")!.Value);
+        foreach (var z in heap.Descendants("zPlaneList"))
+        {
+            var isArrow = z.Elements().Select(e => kind.GetValueOrDefault(e.Attribute("uid")?.Value ?? "") == "attachment").ToList();
+            Assert.DoesNotContain(true, isArrow.SkipWhile(a => a));
+        }
         Assert.Equal(change ? 3 : 0, r.After!.Descendants("FreeLabel").Count(c => c.Attribute("comment")!.Value.StartsWith("Changed")));
     }
 }
