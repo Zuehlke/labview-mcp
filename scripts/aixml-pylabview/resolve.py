@@ -836,10 +836,12 @@ class Resolver:
                 # a CHANNEL wire's endpoint, named by its TEMPLATE as NI's export names it
                 # (`Stream.lvlib:Read.vi`). LabVIEW generates a typed instance library per wire
                 # (ChannelInstances\Stream-i32.lvlib); the template's own VI called in its place
-                # composed 29 channel examples broken (2026-11-06). Refused until the composer
-                # makes the instance.
+                # composed 29 channel examples broken (2026-11-06). LabVIEW made 8 of 8 missing
+                # instances on loading the original, and the example then composed (2026-12-28).
                 return {"error": "%s is a CHANNEL template (%s): a channel wire's call needs the typed "
-                                 "instance LabVIEW generates for it, which the composer does not make"
+                                 "instance LabVIEW generates for it, which is not on this machine. LabVIEW makes it by "
+                                 "itself when a VI that uses it is LOADED: open the original once (lvai_exec_state "
+                                 "with its path does), export it again, and compose"
                                  % (owners[-1], candidates[0])}
             for owner in candidates:
                 path = self.member(owner, vi_name,

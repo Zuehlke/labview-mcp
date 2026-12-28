@@ -31,6 +31,7 @@ import aixml2vi  # noqa: E402
 import linkcache  # noqa: E402
 import lvheap  # noqa: E402
 import panel_objects  # noqa: E402
+import resolve  # noqa: E402
 
 TYPE_TO_AIXML = {v[0]: k for k, v in aixml2vi.SCALARS.items()}
 TYPE_TO_AIXML["MeasureData.TimeStamp"] = "timestamp"
@@ -1123,6 +1124,54 @@ def array_element_owners(*heaps):
     return out
 
 
+def set_ctl_inside(exported, links, bundle):
+    """`ctlInside=` on every exported element that holds typedef instances inside a PLAIN cluster, array or refnum
+    (issue #322): about 70 of NI's examples lost them on an edit. Answers the uids named so. What lies in another
+    typedef comes with that one's .ctl."""
+    named = set()
+
+    def holders(rec, tree, place, out):
+        kids = [c for c in tree if c.tag == "TypeDesc"]
+        if tree.get("Type") == "Cluster":
+            z = rec.find("paneHierarchy/zPlaneList")
+            by_uid = {c.get("uid"): c for c in (z if z is not None else [])}
+            recs = [by_uid.get(e.get("uid")) for e in (rec.find("ddoList") if rec.find("ddoList") is not None else [])]
+        else:
+            recs = [rec.find("ddo")] if tree.get("Type") in ("Array", "Refnum") else []
+        if len(recs) != len(kids):
+            return
+        for i, (r, t) in enumerate(zip(recs, kids)):
+            if r is None:
+                continue
+            step = place + [aixml2vi.inside_step(tree, i)]
+            if r.get("class") == "typeDef":
+                if t.get("Type") == "TypeDef":
+                    out.append((r, step))
+            elif t.get("Type") in ("Cluster", "Array", "Refnum"):
+                holders(r, t, step, out)
+
+    for heap in (bundle.fp, bundle.bd):
+        for rec in (heap.iter() if heap is not None else ()):
+            el = exported.get(rec.get("uid"))
+            if el is None or rec.get("class") == "typeDef" or rec.find("typeDesc") is None \
+                    or rec.get("class") not in ("stdClust", "indArr", "stdRefNum"):
+                continue
+            tid = lvheap.TYPEID_RE.fullmatch((rec.findtext("typeDesc") or "").strip())
+            tree = bundle.heap_type_tree(int(tid.group(1))) if tid else None
+            if tree is None or not aixml2vi.holds_typedef(tree):
+                continue
+            found = []
+            holders(rec, tree, [], found)
+            if [s for _, s in found] == [["[]"]]:
+                continue                # an array OF a typedef is ctl='s
+            good = [(r, s) for r, s in found if os.path.isfile(links.get(r.get("uid"), ""))]
+            if good:
+                el.set("ctlInside", "|".join("%s=%s" % (".".join(s), links[r.get("uid")].replace("\\", "\\5C").replace("=", "\\3D"))
+                                             for r, s in good))
+                named.update(e.get("uid") for r, _ in good for e in r.iter() if e.get("class") == "typeDef")
+    return named
+
+
 def set_typedef_ctls(root, bundle, vi_file):
     """`ctl=` on every exported Control, Indicator and labelled Constant that is a typedef
     instance in the file, so export -> edit -> lvai_generate_vi binds it again (controlLook)
@@ -1140,7 +1189,10 @@ def set_typedef_ctls(root, bundle, vi_file):
     tags = ("Control", "Indicator", "Constant")
     exported = {e.get("uid"): e for e in root.iter() if e.tag in tags}
     lost, unbound = [], []
+    carried = set_ctl_inside(exported, links, bundle)
     for uid, path in links.items():
+        if uid in carried:
+            continue
         el = exported.get(uid)
         if el is None:
             unbound.append(uid)
@@ -1150,8 +1202,6 @@ def set_typedef_ctls(root, bundle, vi_file):
         what = "%s %s is an instance of %s" % (el.tag, "'%s'" % el.get("_name") if el.get("_name") else "uid " + uid, path)
         if not os.path.isfile(path):
             lost.append(what + (", which is inside an .llb container file" if resolve.exists(path) else ", which is not there"))
-        elif not path.lower().endswith(".ctl"):
-            lost.append(what + ", which is not named .ctl")
         elif not el.get("_name") and el.tag != "Constant":
             # a CONSTANT needs no label of its own: the composer binds it by element (2026-12-25; until then
             # 299 constants of NI's examples were named only as lost, for sharing one)
@@ -2273,8 +2323,16 @@ class Reader:
         root = b.bd.find("root")
         self.walk(root, "root", self.out)
         is_control_file = name.lower().endswith((".ctl", ".ctt"))
+        # a GLOBAL VI has no terminals at all: its variables, in the ddoList order its callers bind by
+        self.is_global = (self.b.main.find("LVSR/Section/Instrument") is not None
+                          and self.b.main.find("LVSR/Section/Instrument").get("Type") == "Global" and not self.fp_placed)
+        if self.is_global:
+            order = [e.get("uid") for e in self.b.fp.find("root/ddoList")]
+            for uid, el in sorted(self.fp_by_uid.items(), key=lambda x: order.index(x[0]) if x[0] in order else len(order)):
+                el.set("uid_parent", "root")
+                self.out.append(el)
         for uid, el in self.fp_by_uid.items():
-            if uid not in self.fp_placed:
+            if uid not in self.fp_placed and not self.is_global:
                 if is_control_file:
                     # a .ctl whose control has NO terminal on its diagram - the usual case for one
                     # LabVIEW saved: NI's export writes no element for it (18 of 46 compared,
@@ -5333,6 +5391,16 @@ class Reader:
         name = {"01": "Start Asynchronous Call", "02": "Wait On Asynchronous Call"}.get(style, "Call By Reference")
         el = self._node_el(node, parent_uid, name, type=aixml_type(pane) or "")
         slots = [c for c in pane if c.tag == "TypeDesc"] if pane is not None else []
+        inside = []
+        for i, slot in enumerate(slots):
+            if aixml2vi.is_channel(slot):           # the pane's type= spells it as a bare queue
+                inst = [l.get("Text") for l in slot.findall("Label")]
+                path = resolve.Resolver().linked_file("0", ["<extravilib>", "ChannelInstances",
+                                                            os.path.splitext(inst[0])[0], inst[-1]], [])
+                if path and os.path.isfile(path):
+                    inside.append("%s=%s" % (aixml2vi.inside_step(pane, i), path.replace("\\", "\\5C").replace("=", "\\3D")))
+        if inside:
+            el.set("ctlInside", "|".join(inside))
         for t in node.find("termList"):
             d = t.find("dco")
             if d.get("class") == "hGrowCItem":
@@ -5398,6 +5466,12 @@ class Reader:
         return el
 
     # ---- wiring --------------------------------------------------------------------------------
+    def _joins_channel(self, sig):
+        """Whether a wire is a channel's: a terminal on it carries an instance's `)Channel.ctl`."""
+        uids = {t.get("uid") for t in sig.find("termList")}
+        return any(aixml2vi.is_channel(self.tid_tree(t)) for t in self.b.bd.iter("SL__arrayElement")
+                   if t.get("class") == "term" and t.get("uid") in uids and t.find("dco") is not None)
+
     def wire(self, diag):
         sl = diag.find("signalList")
         for sig in (sl if sl is not None else []):
@@ -5437,6 +5511,12 @@ class Reader:
                 self._sourceless = getattr(self, "_sourceless", [])
                 self._sourceless.append((sig, ends))
                 continue
+            if len(srcs) > 1 and self._joins_channel(sig):
+                # a CHANNEL several writers join: one net, named by each of them (issue #319)
+                for el, term, _ in srcs[1:]:
+                    self._joined = getattr(self, "_joined", [])
+                    self._joined.append((el, term, srcs[0]))
+                srcs = srcs[:1]
             if len(srcs) != 1:
                 self.notes.append("signal %s has %d sources" % (sig.get("uid"), len(srcs)))
                 continue
@@ -5467,6 +5547,9 @@ class Reader:
                     k += 1
                 self.used_nets.add(net)
                 self._add(src_el, "outputs", src_term, net)
+                for el, term, first in getattr(self, "_joined", []):
+                    if first is srcs[0]:
+                        self._add(el, "outputs", term, net)
             for tu in sig.find("termList"):
                 self.term_net[tu.get("uid")] = net
                 if tu.get("uid") in self.dyn_frame_terms:
@@ -5750,6 +5833,8 @@ def main(argv):
         # a POLYMORPHIC VI is no more than its instances in order, and AIXML does not say that it IS one:
         # composed again it was an ordinary VI with loose calls (2026-12-25; aixml2vi.write_polymorphic)
         text += "\n" + polymorph_trailer(reader.b, reader.selector_names)
+    if reader.is_global:
+        text += "\n<?lvmcp global?>"
     if exe is not None:
         keep = [(k, exe.get(k)) for k in EXEC_KEPT if exe.get(k) is not None]
         if ins is not None and ins.get("InStBit4") is not None:

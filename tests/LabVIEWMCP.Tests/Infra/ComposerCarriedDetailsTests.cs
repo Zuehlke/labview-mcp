@@ -1,0 +1,159 @@
+using System.Xml.Linq;
+using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
+using LabVIEWMcp.Tools;
+using Xunit;
+
+namespace LabVIEWMcp.Tests.Infra;
+
+/// <summary>
+/// What NI's AIXML has no word for and ours carries since 2026-12-28, the format being ours to extend: typedefs inside a
+/// plain cluster (<c>ctlInside=</c>, issue #322), a channel several writers join and a cluster of event registrations
+/// (issue #319), a global VI (<c>&lt;?lvmcp global?&gt;</c>, issue #320). Each was loaded by LabVIEW 2026 on NI's examples.
+/// SKIPS without the bundled interpreter.
+/// </summary>
+public sealed class ComposerCarriedDetailsTests
+{
+    private sealed record Built(int Exit, string Output, XDocument? Main, XDocument? Panel, XDocument? Diagram, string Read);
+
+    private static async Task<Built?> ComposeAsync(string elements, string trailer = "")
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return null;
+        using var tree = new TempTree("lvmcp-composer-");
+        var xml = tree.PathOf("probe.xml");
+        await File.WriteAllTextAsync(xml, $"<VI _name=\"Probe.vi\" description=\"Probe.\">\n{elements}\n</VI>\n{trailer}");
+        var (vi, back, bundle) = (tree.PathOf("Probe.vi"), tree.PathOf("back.xml"), tree.PathOf("bundle"));
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "aixml2vi.py"),
+            [xml, vi, "--keep", bundle], 300, default);
+        if (run.ExitCode != 0) return new(run.ExitCode, run.StdOut + run.StdErr, null, null, null, "");
+        var read = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"), [vi, back], 300, default);
+        Assert.True(read.ExitCode == 0, read.StdErr);
+        XDocument Part(string name) => XDocument.Load(Path.Combine(bundle, name));
+        return new(0, run.StdOut, Part("Probe.xml"), Part("Probe_FPHb.xml"), Part("Probe_BDHb.xml"), await File.ReadAllTextAsync(back));
+    }
+
+    private static string Mode => Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "nested-typedef", "Mode.ctl");
+
+    [Fact]
+    public async Task Typedefs_inside_plain_clusters_arrays_and_refnums_are_bound_and_read_back()
+    {
+        const string type = "uint16{Off,Run,Pause}";
+        var ctl = Mode.Replace(@"\", @"\5C");
+        var job = "cluster{double.Gain," + type + ".Mode}";
+        var nested = "array{cluster{cluster{" + type + ".Mode}.Inner}}";
+        var queue = "ref{Queue}{cluster{" + type + ".Mode,double.x}.element}";
+        if (await ComposeAsync($$"""
+            <Control _name="Job" type="{{job}}" uid="4201" uid_parent="root" value="[1,0]" outputs="value:" ctlInside="Mode={{ctl}}"/>
+            <Control _name="Jobs" type="{{nested}}" uid="4202" uid_parent="root" value="[]" outputs="value:" ctlInside="[].Inner.Mode={{ctl}}"/>
+            <Control _name="Queue" type="{{queue}}" uid="4203" uid_parent="root" value="" outputs="value:" ctlInside="{}.Mode={{ctl}}"/>
+            <Constant _name="Fixed" type="{{job}}" uid="4204" uid_parent="root" value="[1,0]" outputs="value:" ctlInside="Mode={{ctl}}"/>
+            """) is not { } vi) return;
+        Assert.True(vi.Exit == 0, vi.Output);
+        Assert.Equal(4, XDocument.Parse(vi.Read[..(vi.Read.IndexOf("</VI>", StringComparison.Ordinal) + 5)]).Descendants()
+            .Count(e => ((string?)e.Attribute("ctlInside"))?.EndsWith("Mode=" + ctl, StringComparison.OrdinalIgnoreCase) == true));
+        Assert.DoesNotContain("typedef not carried", vi.Read);
+        Assert.Equal(3, vi.Panel!.Descendants().Count(e => (string?)e.Attribute("class") == "typeDef"));
+        Assert.Equal(1, vi.Diagram!.Descendants().Count(e => (string?)e.Attribute("class") == "typeDef"));
+    }
+
+    [Theory]
+    [InlineData("Nowhere=C:\\5Cx.ctl", "there is no 'Nowhere' in it")]
+    [InlineData("Gain", "each entry is")]
+    public async Task A_place_the_type_does_not_have_is_refused_by_name(string inside, string says)
+    {
+        if (await ComposeAsync($$"""
+            <Control _name="Job" type="cluster{double.Gain,double.Offset}" uid="4201" uid_parent="root" value="[1,0]" outputs="value:" ctlInside="{{inside}}"/>
+            """) is not { } vi) return;
+        Assert.NotEqual(0, vi.Exit);
+        Assert.Contains(says, vi.Output);
+    }
+
+    [Fact]
+    public async Task A_global_has_its_variables_as_pane_type_no_terminals_and_keeps_their_order()
+    {
+        if (await ComposeAsync("""
+            <Control _name="Count" type="int32" uid="4201" uid_parent="root" value="7" outputs="value:"/>
+            <Indicator _name="Mode" type="uint16{Off,On}" uid="4202" uid_parent="root" value="1" inputs="value:"/>
+            <Control _name="Name" type="string" uid="4203" uid_parent="root" value="a" outputs="value:"/>
+            """, "<?lvmcp global?>") is not { } vi) return;
+        Assert.True(vi.Exit == 0, vi.Output);
+        Assert.Contains("<?lvmcp global?>", vi.Read);
+        Assert.Equal(["Count", "Mode", "Name"], XDocument.Parse(vi.Read[..(vi.Read.IndexOf("</VI>", StringComparison.Ordinal) + 5)])
+            .Root!.Elements().Select(e => (string?)e.Attribute("_name")));
+        Assert.DoesNotContain("terminal was not found", vi.Read);
+        Assert.Equal("Global", (string?)vi.Main!.Descendants("Instrument").Single().Attribute("Type"));
+        // LabVIEW ended itself on loading one whose controls counted a terminal the diagram does not have
+        Assert.Empty(vi.Panel!.Descendants().Where(e => (string?)e.Attribute("class") == "fPDCO").Elements("termListLength"));
+        Assert.Empty(vi.Main.Descendants("BDPW"));
+        Assert.Equal("0", (string?)vi.Diagram!.Descendants("zPlaneList").First().Attribute("elements"));
+    }
+
+    [Fact]
+    public async Task A_global_with_code_is_refused()
+    {
+        if (await ComposeAsync("<Constant _name=\"c\" type=\"int32\" uid=\"4201\" uid_parent=\"root\" value=\"7\" outputs=\"value:\"/>",
+                "<?lvmcp global?>") is not { } vi) return;
+        Assert.NotEqual(0, vi.Exit);
+        Assert.Contains("no diagram", vi.Output);
+    }
+
+    [Fact]
+    public async Task One_net_name_on_two_outputs_is_a_channel_or_refused()
+    {
+        if (await ComposeAsync("""
+            <Constant _name="a" type="int32" uid="4201" uid_parent="root" value="1" outputs="value:4201.v"/>
+            <Constant _name="b" type="int32" uid="4202" uid_parent="root" value="2" outputs="value:4201.v"/>
+            <Indicator _name="i" type="int32" uid="4203" uid_parent="root" value="0" inputs="value:4201.v"/>
+            """) is not { } vi) return;
+        Assert.NotEqual(0, vi.Exit);
+        Assert.Contains("has two sources", vi.Output);
+    }
+
+    [Fact]
+    public async Task A_disable_structure_is_as_tall_as_its_tunnels_need()
+    {
+        var tunnels = string.Join("\n", Enumerable.Range(1, 6).Select(i =>
+            $"""<Tunnel _id="In{i}" uid="{4400 + i}" uid_parent="4300" inputs="value:4201.v"/>"""));
+        var inner = string.Join("\n", Enumerable.Range(1, 6).Select(i =>
+            $"""<Tunnel _id="In{i}" uid="{4500 + i}" uid_parent="4301" outputs="value:"/>"""));
+        if (await ComposeAsync($"""
+            <Constant _name="a" type="int32" uid="4201" uid_parent="root" value="1" outputs="value:4201.v"/>
+            <Node _name="Diagram Disable Structure" uid="4300" uid_parent="root">
+            <Diagram selector=" Enabled " uid="4301" uid_parent="4300">
+            {inner}
+            </Diagram>
+            {tunnels}
+            </Node>
+            """) is not { } vi) return;
+        Assert.True(vi.Exit == 0, vi.Output);
+        var node = vi.Diagram!.Descendants().Single(e => (string?)e.Attribute("class") == "commentNode");
+        int[] Box(string? s) => s!.Trim('(', ')').Split(',').Select(int.Parse).ToArray();
+        var box = Box((string?)node.Element("bounds"));
+        // LabVIEW's log named every tunnel below the border: Insane Code Disable Tunnel {graphics}
+        Assert.All(node.Elements("termList").Descendants("termBounds"), t => Assert.True(Box((string?)t)[2] <= box[2] - box[0], $"{t} in {node.Element("bounds")}"));
+    }
+
+    /// <summary>NI's examples of channels, their instances being on this machine once LabVIEW has loaded the originals.</summary>
+    [Theory]
+    [InlineData(@"Channels\Basics\Channel Basics Lesson 7.vi", "channel:487.channel", 2)]          // two writers, one wire
+    [InlineData(@"Channels\Basics\Channel Basics Lesson 5.vi", "ctlInside=", 1)]                    // a channel on Call By Reference
+    [InlineData(@"Channels\Event Messenger\Event Messenger Channel Lesson 2.vi", "dynreg", 1)]     // a cluster of registrations
+    public async Task A_channel_example_comes_back_as_it_was_read(string example, string holds, int times)
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup || ShippingExamples.Find(example) is not { } original) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        string Script(string s) => Path.Combine(setup.ComposerDirectory, s);
+        var (a, b, vi) = (tree.PathOf("a.xml"), tree.PathOf("b.xml"), tree.PathOf(Path.GetFileName(original)));
+        var run = await PyLabview.RunAsync(setup.Bundle, Script("vi2aixml.py"), [original, a], 300, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        Assert.True((await File.ReadAllTextAsync(a)).Split(holds).Length - 1 >= times, $"{holds} is not in the export");
+        run = await PyLabview.RunAsync(setup.Bundle, Script("aixml2vi.py"), ["--search", Path.GetDirectoryName(original)!, a, vi], 300, default);
+        if ((run.StdOut + run.StdErr).Contains("not on this machine")) return;       // LabVIEW never loaded this example here
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        run = await PyLabview.RunAsync(setup.Bundle, Script("vi2aixml.py"), [vi, b], 300, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        List<string> Wires(string f) => XDocument.Load(f).Descendants().Where(e => e.Name.LocalName is "Call" or "Node")
+            .Select(e => $"{e.Name.LocalName} {e.Attribute("target")?.Value} {e.Attribute("inputs")?.Value.Count(c => c == '.')} {e.Attribute("ctlInside")?.Value}").Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(Wires(a), Wires(b));
+    }
+}

@@ -30,18 +30,18 @@ public sealed class TypedefNotCarriedTests
     }
 
     [Fact]
-    public async Task Both_export_tools_name_a_typedef_inside_a_plain_control()
+    public async Task Both_export_tools_name_a_typedef_inside_a_set()
     {
         if (AixmlComposer.Locate(out _) is not { } setup ||
-            ShippingExamples.Find(@"Design Patterns\Actor Framework\Utilities\Build Order.vi") is not { } vi) return;
+            ShippingExamples.Find(@"Design Patterns\Registration Map\Move Window Into Unused Position.vi") is not { } vi) return;
         using var tree = new TempTree("lvmcp-notcarried-");
         var one = JsonNode.Parse(await AixmlTools.ReadViCoreAsync(vi, tree.PathOf("one.xml"), returnContent: false,
             maxContentChars: 1000, timeoutSeconds: 180, refresh: false, roots: []))!;
-        Assert.Contains("Drink Type.ctl", one["typedefNotCarried"]!.ToJsonString());
+        Assert.Contains("LVRectTypeDef.ctl", one["typedefNotCarried"]!.ToJsonString());
         Assert.Contains("lvai_bind_pane_typedef", (string?)one["typedefNote"]);
 
         var many = JsonNode.Parse(await new AixmlTools().ConvertVisToAixmlCoreAsync(vi, tree.PathOf("many"),
             returnContent: false, maxContentChars: 1000, timeoutSeconds: 180, refresh: false, roots: []))!;
-        Assert.Matches("typedefNotCarried[^]]*Drink Type.ctl", many.ToJsonString());
+        Assert.Matches("typedefNotCarried[^]]*LVRectTypeDef.ctl", many.ToJsonString());
     }
 }
