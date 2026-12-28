@@ -5673,6 +5673,28 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
 - **An error cluster with no description says `description=""`** (2026-12-25), and the composer then takes off the text its palette
   part brings (NI's Trivial One Page Web Server.vi). Without the attribute the palette's text stays, as before.
 
+## What the open findings #319 to #323 turned out to be (2026-12-28)
+
+Measured on LabVIEW 2026 (32-bit): NI's file and ours were loaded one after the other and the lines
+`Insane ... {graphics}` in LabVIEW's log compared. NI's files gave none.
+
+| Symptom | Cause | Rule read off NI's files |
+|---|---|---|
+| `Insane Type Definition` for a bound array on the panel (Unflatten From JSON, Matrix to a Power, Numeric Functions) | the label moves out into the typedef's holder and the array's parts move up with it, but the ELEMENT, which is no part, stayed 15 px lower; the holder also kept the donor's spare width | the element lies on the grid of the cell (part 28); the holder ends with the frame or the label |
+| `Insane Array Constant` in a waveform constant (Resampling a Waveform) | the waveform's inner cluster kept its donor's place | first field at the negated place of the cluster on the diagram; docBounds a margin outside it; `origin` at a fixed offset from it |
+| `Insane Array Constant` in a cluster constant shown as an icon (Coffee Shop's Generate Table Data, DQMH's Update Application Settings) | the fields were laid out for a label beside the cluster and lay 57 to 95 px left of the pane; an array's box kept 14 px of its donor's; the cluster inside a refnum left out the refnum's own place | fields never start left of docBounds; the box ends with frame (9) or index display (30); 61 of 61 clusters in refnums count the refnum's place |
+
+- **The ring reference of #323 is no fault.** `Init Select Module Ring.vi` and `Update Select Module Ring.vi`
+  say `Int32` in the reference and `UInt16` in the ring object inside in Delacor's OWN files too (all four
+  copies this installation has). The issue said LabVIEW's files agree with themselves.
+- **#321:** a case tunnel (and Build Array) fed with references to DIFFERENT controls took the first frame's
+  class; it is `LV.Control` now, as at NI's `Control References.vi`. An intensity CHART (style `graph21719`)
+  is kept.
+- **#320, composed now:** `cluster{}`; a Build Array nobody wired; a Python Node without a return type
+  (`Void`); the class `LV.SceneClipPlane`. **#319:** the `ref{DataLog}{...}` constant.
+- **Still refused:** a set inside an array, channels, a digital waveform's node, a MATLAB case tunnel no
+  typed wire reaches, `LV.SceneGraphDisplay.Redraw`.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

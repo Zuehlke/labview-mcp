@@ -593,6 +593,10 @@
    "nodeName": "Scl",
    "oMId": "001D"
   },
+  "LV.SceneClipPlane": {
+   "nodeName": "SceneClipPlane",
+   "oMId": "0014"
+  },
   "LV.SceneGraphDisplay": {
    "nodeName": "SceneGraphDisp (strict)",
    "oMId": "0005"
@@ -61618,6 +61622,16 @@
     "label": "Visible",
     "source": "All_Properties.vi",
     "type": "<TypeDesc Type=\"Boolean\" Format=\"inline\" />"
+   }
+  },
+  "LV.SceneClipPlane": {
+   "Plane": {
+    "access": "w",
+    "code": 468979712,
+    "declaredBy": "LV.SceneClipPlane",
+    "label": "",
+    "source": "<labview>\\examples\\Graphics and Sound\\3D Picture Control\\Clip Plane of Scene.vi",
+    "type": "<TypeDesc Type=\"TypeDef\" Flag1=\"0x0\" Format=\"inline\"><TypeDesc Type=\"Cluster\" Nested=\"True\" Format=\"inline\" Label=\"Plane\"><TypeDesc Type=\"NumFloat32\" Prop1=\"0\" Format=\"inline\" Label=\"A\" /><TypeDesc Type=\"NumFloat32\" Prop1=\"0\" Format=\"inline\" Label=\"B\" /><TypeDesc Type=\"NumFloat32\" Prop1=\"0\" Format=\"inline\" Label=\"C\" /><TypeDesc Type=\"NumFloat32\" Prop1=\"0\" Format=\"inline\" Label=\"D\" /></TypeDesc><Label Text=\"LVPlaneTypeDef.ctl\" />\n        </TypeDesc>"
    }
   },
   "LV.SceneGraphDisplay": {

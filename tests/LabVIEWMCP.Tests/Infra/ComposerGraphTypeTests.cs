@@ -33,6 +33,7 @@ public sealed class ComposerGraphTypeTests
     [InlineData("graph21703", "array{int16}", "[]")]
     [InlineData("graph21716", "cluster{array{int32},array{double}}", "[[],[]]")]
     [InlineData("graph21720", "array.2{single}", "[]")]
+    [InlineData("graph21719", "array.2{double}", "[]")]
     public async Task A_graph_of_a_type_without_a_part_stays_a_graph(string style, string type, string value)
     {
         if (AixmlComposer.Locate(out _) is null) return;

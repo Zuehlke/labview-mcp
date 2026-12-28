@@ -1817,7 +1817,7 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
     m = re.match(r"([A-Za-z0-9_]+)(?:\.(\d+))?\{(.*)\}$", aixml_type, re.S)
     if m and m.group(1) == "cluster":
         el = ET.Element("TypeDesc", {"Type": "Cluster", "Format": "inline"})
-        for item in split_type(m.group(3)):
+        for item in split_type(m.group(3)) if m.group(3) else ():      # cluster{}: one nobody has filled
             t, lab = split_field(item)
             el.append(type_tree(t, lab, _top=False))
     elif m and m.group(1) == "array":
@@ -1974,6 +1974,32 @@ def static_event(event, ctl=None):
     return r
 
 
+def join_control_refs(trees):
+    """The type of a wire fed by references to controls of DIFFERENT classes: their nearest common class, not strict.
+    LabVIEW 2026 stores a Boolean's and a String's, joined at a case's output, as a plain LV.Control (NI's Control
+    References.vi); until 2026-12-28 the wire kept the first one's class (issue #321). None when these are no control
+    references, or all of one type."""
+    if len(trees) < 2 or any(t.get("Type") != "Refnum" or t.get("RefType") != "LVObjCtl" for t in trees):
+        return None
+    if len({lvheap.type_key(lvheap.strip_label(copy.deepcopy(t))) + ET.tostring(lvheap.strip_label(copy.deepcopy(t)), encoding="unicode")
+            for t in trees}) == 1:
+        return None
+    refnum_type("LV.Control")      # fills _REF_CLASSES
+    name = {row[0].upper(): cls for cls, row in _REF_CLASSES.items() if cls.startswith("LV.")}
+    control_events()
+    parents, lines = _CONTROL_EVENTS.get("parents", {}), []
+    for t in trees:
+        c = name.get((t.get("CtlFlags") or "").upper())
+        if c is None:
+            return None
+        line = [c]
+        while line[-1] in parents and parents[line[-1]] not in line:
+            line.append(parents[line[-1]])
+        lines.append(line)
+    shared = next((c for c in lines[0] if all(c in l for l in lines[1:])), None)
+    return refnum_type(shared, plain_class=True) if shared in _REF_CLASSES else None
+
+
 def control_event_row(cls, event):
     """The measured row for `event` registered on a reference of class `cls`: its own, or one read
     on ANOTHER class when the code's family (its CField2) is declared by `cls` or an ancestor of
@@ -2128,6 +2154,7 @@ TAB_REF = {"tabControl": ("0x0037", False)}
 GRAPH_STYLE_CLASS = {"graph21703": "0x0018",    # Waveform Graph
                      "graph21717": "0x0017",    # Waveform Chart
                      "graph21716": "0x0053",    # XY Graph
+                     "graph21719": "0x0019",    # Intensity Chart
                      "graph21720": "0x001A"}    # Intensity Graph
 
 
@@ -4888,6 +4915,7 @@ class Composer:
         "stdGraph21717": {"scalar": "NumFloat64", "cluster": "NumFloat64", "array": "Array.NumFloat64",
                           "array2": "Array2.NumFloat64", "clusters": "Array.Cluster",
                           "dynamic": "Array.MeasureData.Float64Waveform"},
+        "stdGraph21719": {"array2": "Array2.NumFloat64"},
         "stdGraph21720": {"array2": "Array2.NumFloat64"},
     }
 
@@ -5289,6 +5317,12 @@ class Composer:
             for c in ddo.iter("SL__arrayElement"):
                 if c.get("class") == "stdClust" and c.find("paneHierarchy/origin") is not None:
                     c.set(self.CLUSTER_ORIGIN, "1")
+        elif prefix == "const" and ddo.get("class") == "stdMeasureData":
+            # a waveform constant by itself shows that cluster as an icon: its content moves as one
+            for c in ddo.iter("SL__arrayElement"):
+                if c.get("class") == "stdClust" and int(c.findtext("objFlags") or 0) & 0x10000000 \
+                        and c.find("paneHierarchy/origin") is not None:
+                    c.set(self.CLUSTER_ORIGIN, "icon")
         if prefix == "fpdco":
             # an LED indicator flipped to a control was measured working (a plain boolean control
             # has its own part since 2026-10-13, NI's push button); a field of a cluster follows
@@ -5677,6 +5711,12 @@ class Composer:
         t, l, b, r = lvheap.parse_bounds(ddo.findtext("bounds"))[:4]
         parts = ddo.find("partsList")
         labels = [p for p in parts if p.findtext("partID") in ("16", str(CAPTION_PART_ID))]
+        if fp and ddo.get("class") == "indArr":
+            # the holder ends with the frame or the label, whichever reaches further: 15 px of the donor's
+            # box beyond both were `Insane Type Definition {graphics}` (#323, 2026-12-28)
+            reach = [lvheap.parse_bounds(p.findtext("bounds"))[3] for p in parts
+                     if p.find("bounds") is not None and p.findtext("partID") in ("9", "16", str(CAPTION_PART_ID))]
+            r = min(r, l + max(reach, default=r - l))
         annex = next((p for p in parts if p.get("class") == "annex"), None)
         label = next((p for p in labels if p.findtext("partID") == "16"), None)
         lh = lvheap.parse_bounds(label.findtext("bounds"))[2] if fp and label is not None else 0
@@ -5744,6 +5784,10 @@ class Composer:
             for p in list(parts) + [ddo.find("paneHierarchy")]:
                 if p is not None and p.find("bounds") is not None:
                     _shift_bounds(p.find("bounds"), -lh, 0)
+            if ddo.find("ddo") is not None:
+                # and so is an array's ELEMENT, which is no part: left where the label had been, it lay
+                # 15 px off its cell - `Insane Type Definition {graphics}` at every load (#323, 2026-12-28)
+                move_obj(ddo.find("ddo"), -lh, 0)
         lt, ll = (-15, 0) if fp else ((lvheap.parse_bounds(label.findtext("bounds"))[:2]) if label is not None
                                       else (-15, 0))
         blank = self._blank_label("1507662" if fp else "1507658", "9", lt, ll)
@@ -6994,6 +7038,15 @@ class Composer:
                 idx = next((p for p in parts if p.findtext("partID") == "8002"), None)
                 il = lvheap.parse_bounds(idx.findtext("bounds"))[1] if idx is not None else 2
                 obj.set(ANCHOR_K, "%d,%d" % (il + 23, 11))
+            ends = [lvheap.parse_bounds(p.findtext("bounds"))[2:] for p in parts
+                    if p.get("class") == "cosm" and p.findtext("partID") in ("9", "30")]
+            if cls == "indArr" and ends:
+                # THE BOX ENDS WITH THE FRAME (9) or, in a 2D array, the taller index display (30), as in
+                # LabVIEW's files: the donor's leftover kept a 57 px array of a cluster constant 71 px
+                # wide - `Insane Array Constant {graphics}` (#323, 2026-12-28)
+                t, l = lvheap.parse_bounds(obj.findtext("bounds"))[:2]
+                fb, fr = (max(v) for v in zip(*ends))
+                obj.find("bounds").text = lvheap.fmt_bounds((t, l, t + fb, l + fr))
         self._hide_label(obj)
 
     @staticmethod
@@ -9479,7 +9532,8 @@ class Composer:
                 f.text = str(int(f.text or 0) | 0x80000)
         else:   # Build Array
             agg, tpl = terms[0], terms[1]
-            types = [wired_type(n, "an input") for _, n in ins]
+            # an input nobody wired is a number to LabVIEW
+            types = [wired_type(n, "an input") if n else type_tree("double") for _, n in ins]
             concat = el.get("concat") == "true" or any(t == "array" for t, _ in ins)
             if concat:
                 # CONCATENATING: every `array` input is an array of the output's own type, its DCO
@@ -12596,6 +12650,9 @@ class Composer:
         ins, outs = keyed(pairs(el.get("inputs"))), keyed(pairs(el.get("outputs")))
         din = dict(ins)
         rt = self.net_type.get(din.get("return type") or "")
+        if rt is None and not din.get("return type"):
+            # nothing asked for: the function's return value is not read (NI's PythonNode_AppendToIntegerArray.vi)
+            rt = ET.Element("TypeDesc", {"Type": "Void", "Format": "inline"})
         if rt is None:
             raise Unsupported("%s %s: wire a constant of the return type into `return type`"
                               % (unescape(el.get("_name") or ""), el.get("uid")))
@@ -14355,7 +14412,8 @@ class Composer:
         return array_type(out, levels[0][0]) if levels[0][0] else out
 
     def join_types(self, trees):
-        return self.join_classes(trees) or numeric_join(trees)
+        joined = next((t for t in (self.join_classes(trees), join_control_refs(trees)) if t is not None), None)
+        return numeric_join(trees) if joined is None else joined
 
     @staticmethod
     def _class_items(tree):
@@ -14965,7 +15023,9 @@ class Composer:
         if tree is None:
             raise Unsupported("case tunnel %s: no typed wire reaches it" % outer_el.get("_id"))
         if d == "out":
-            tree = self.join_classes([self.net_type[n] for n in nets if n in self.net_type]) or tree
+            given = [self.net_type[n] for n in nets if n in self.net_type]
+            # `is not None`: a type without children is false
+            tree = next((t for t in (self.join_classes(given), join_control_refs(given)) if t is not None), tree)
         lvheap.set_typeids(wrap, [self.heap_tid(tree) for _ in lvheap.typeid_elements(wrap)])
         # cond="true" on an OUTPUT tunnel is the selTun's 0x300000 bits: LabVIEW exports NI's case
         # tunnel (objFlags 0x300801) with it and an AIXML-generated one without cond (0x801)
@@ -19718,7 +19778,12 @@ class Composer:
                         doc = e.find("paneHierarchy/docBounds")
                         if doc is None:
                             break
-                        dt, dl = lvheap.parse_bounds(doc.text)[:2]
+                        # counted from the FIRST FIELD, where docBounds has a margin around the fields: a
+                        # waveform constant's cluster has 21 x 19 px, and its Y array was `Insane Array
+                        # Constant {graphics}` (#323; exact on NI's own, 2026-12-28)
+                        fs = [lvheap.parse_bounds(f.findtext("bounds")) for f in e.findall("paneHierarchy/zPlaneList/*")
+                              if f.findtext("bounds")] or [lvheap.parse_bounds(doc.text)]
+                        dt, dl = min(f[0] for f in fs), min(f[1] for f in fs)
                         pt, pl = lvheap.parse_bounds(e.findtext("paneHierarchy/bounds") or "(0, 0, 0, 0)")[:2]
                         frame = (t - dt + pt, l - dl + pl)
                         break
@@ -19818,7 +19883,7 @@ class Composer:
         in a loop included (2026-10-12)."""
         marked = [e for e in heap.iter() if e.get(self.CLUSTER_ORIGIN) is not None]
         for clus in marked:
-            clus.attrib.pop(self.CLUSTER_ORIGIN)
+            icon = clus.attrib.pop(self.CLUSTER_ORIGIN) == "icon"
             pane = clus.find("paneHierarchy")
             if heap is self.fp or pane is None or pane.find("origin") is None:
                 continue
@@ -19839,6 +19904,12 @@ class Composer:
                     wt, wl = lvheap.parse_bounds(e.findtext("bounds"))[:2]
                     t, l = t + wt, l + wl
                     continue
+                if e.get("class") == "stdRefNum" and e.find("bounds") is not None:
+                    # the data cluster inside a REFNUM sits at the refnum's place (61 of 61 in NI's and
+                    # Delacor's files whose view is not scrolled, 2026-12-28)
+                    rt, rl = lvheap.parse_bounds(e.findtext("bounds"))[:2]
+                    t, l = t + rt, l + rl
+                    continue
                 if e.get("class") == "stdClust":
                     pp = e.find("paneHierarchy")
                     pdt, pdl = lvheap.parse_bounds(pp.findtext("docBounds"))[:2]
@@ -19858,8 +19929,31 @@ class Composer:
                 continue
             doc = pane.find("docBounds")
             dt, dl = lvheap.parse_bounds(doc.text)[:2]
+            if icon:
+                # NI's waveform constant: the FIRST FIELD at the negated place, docBounds a margin outside
+                # it, and the origin at the same offset from it wherever the constant lies (#323, 2026-12-28)
+                fs = [lvheap.parse_bounds(f.findtext("bounds")) for f in pane.find("zPlaneList") if f.findtext("bounds")]
+                dt, dl = min(f[0] for f in fs), min(f[1] for f in fs)
+                dy, dx = -frame[0] - dt, -frame[1] - dl
+                _shift_bounds(doc, dy, dx)
+                for f in pane.find("zPlaneList"):
+                    _shift_bounds(f.find("bounds"), dy, dx)
+                for tag in ("origin", "minPaneSize"):
+                    if pane.find(tag) is not None:
+                        h, v = _pair_values(pane.find(tag))
+                        pane.find(tag).text = "(%d, %d)" % (h + dx, v + dy)
+                continue
             dy, dx = -frame[0] - dt, -frame[1] - dl
             _shift_bounds(doc, dy, dx)
+            if int(clus.findtext("objFlags") or 0) & 0x10000000:
+                # SHOWN AS AN ICON its pane starts at (3, 3), with no label beside it: laid out for one, the
+                # fields lay the label's width left of the pane, an array among them `Insane Array Constant
+                # {graphics}`. NI's never start left of docBounds (#323, 2026-12-28)
+                left = [lvheap.parse_bounds(f.findtext("bounds"))[1] for f in pane.find("zPlaneList")
+                        if f.findtext("bounds")]
+                for f in pane.find("zPlaneList") if left and min(left) < dl else ():
+                    _shift_bounds(f.find("bounds"), 0, dl - min(left))
+                    internal_shift(f, 0, min(left) - dl)
             for f in pane.find("zPlaneList"):
                 _shift_bounds(f.find("bounds"), dy, dx)
                 # a field's own savedSize is in the same frame - the waveform cluster's Y array
