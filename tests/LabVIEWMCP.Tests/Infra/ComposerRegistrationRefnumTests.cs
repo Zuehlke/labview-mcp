@@ -9,7 +9,7 @@ namespace LabVIEWMcp.Tests.Infra;
 /// <summary>Compose a registration refnum of clusters of user events. Found on NI's shipping examples, 2026-12-24. SKIPS without the bundled interpreter.</summary>
 public sealed class ComposerRegistrationRefnumTests
 {
-    private static async Task<(XDocument Heap, XDocument Main, string Read)?> ComposeAsync(string elements, string trailer = "")
+    private static async Task<(XDocument Panel, string Read)?> ComposeAsync(string elements, string trailer = "")
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return null;
         using var tree = new TempTree("lvmcp-composer-");
@@ -21,8 +21,7 @@ public sealed class ComposerRegistrationRefnumTests
         Assert.True(run.ExitCode == 0, run.StdErr);
         run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"), [vi, back], 300, default);
         Assert.True(run.ExitCode == 0, run.StdErr);
-        return (XDocument.Load(Path.Combine(bundle, "Probe_BDHb.xml")), XDocument.Load(Path.Combine(bundle, "Probe.xml")),
-            await File.ReadAllTextAsync(back));
+        return (XDocument.Load(Path.Combine(bundle, "Probe_FPHb.xml")), await File.ReadAllTextAsync(back));
     }
 
     [Fact]
@@ -34,5 +33,7 @@ public sealed class ComposerRegistrationRefnumTests
             <Indicator _name="reg out" type="{{type}}" uid="4202" uid_parent="root" value="" inputs="value:4201.v"/>
             """) is not { } vi) return;
         Assert.Contains($"_name=\"reg out\" type=\"{type}\"", vi.Read);
+        // the indicator's part brought its donor's event data along: "Insane Cluster {value}" on load
+        Assert.DoesNotContain("measurement", vi.Panel.ToString());
     }
 }

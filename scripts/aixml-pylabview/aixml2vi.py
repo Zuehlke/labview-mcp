@@ -5304,6 +5304,13 @@ class Composer:
                 if tc is not None:
                     tc.text = tree.get("Ident")
         ddo = self._ddo_of(holder)
+        if tkey == "Refnum.EventReg" and ddo.find("ddo") is not None:
+            # the INDICATOR's part held its donor's own event data (a cluster `measurement`), which the control's part
+            # does not: re-typed it was no cluster any more - "Insane Cluster {value}" on load (2026-12-28)
+            typed = list(zip(lvheap.typeid_elements(holder), donor_types))
+            ddo.remove(ddo.find("ddo"))
+            left = {id(e) for e in lvheap.typeid_elements(holder)}
+            donor_types = [d for e, d in typed if id(e) in left]
         adapt_numeric(ddo, t)
         if is_enum(tree):
             self._set_enum(ddo, tree)
