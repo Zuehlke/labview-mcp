@@ -129,4 +129,29 @@ public sealed class RunExpectationsTests : IDisposable
             (JsonObject)JsonNode.Parse("""{"Accounts":[{"Number":"12345","Name":"John"},{"Number":"2","Name":"Jane"}]}""")!);
         Assert.Equal(failsAt, failures.FirstOrDefault()?.Path);
     }
+
+    /// <summary>An expectation on a CONTROL answered "(not on the panel)" for one that is there (issue #330).</summary>
+    [Fact]
+    public void A_control_an_expectation_names_is_read_too()
+    {
+        Assert.True(RunTools.Expected("X", ["Gap", "X"]));
+        Assert.True(RunTools.Expected("Settings", ["Settings.Gain"]));
+        Assert.False(RunTools.Expected("Y", ["Gap", "X"]));
+        Assert.False(RunTools.Expected("Y", null));
+    }
+
+    [Fact]
+    public async Task A_control_is_compared_and_an_unnamed_one_stays_out_of_the_answer()
+    {
+        IReadOnlyList<string> read = [];
+        _lv.OnRun = (_, _, names) =>
+        {
+            read = names;
+            return new LabViewCom.RunResult(1, true, true, false, 1, [], names.Select(n => new LabViewCom.Reading(n, "2", null, 2.0)).ToList());
+        };
+        var vi = _dir.Write("Gap.vi", "x");
+        var answer = Res.Obj(await new RunTools().RunViAndReadValuesToolAsync(vi, """{"X":2,"Y":1}""", expectJson: """{"X":2,"Gap":2}"""));
+        Assert.Equal(["X", "Gap"], read);
+        Assert.Equal(2, answer["expectations"]!["passed"]!.GetValue<int>());
+    }
 }

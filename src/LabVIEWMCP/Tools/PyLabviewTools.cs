@@ -37,7 +37,8 @@ internal sealed class PyLabviewTools
         `serverVersion`, the running LabVIEWs and whether ActiveX may attach (`labview`),
         `labviewHealth` (DWarn events in NI's crash log of the LabVIEW ActiveX reaches - read it
         AFTER a failure, never as a gate; `lastCrash`: the newest Windows crash dump of LabVIEW,
-        exception, faulting module and a known signature - NI's log holds no such crash).
+        exception, faulting module and a known signature - NI's log holds no such crash; `lastAbort`:
+        the newest end LabVIEW chose itself, from its own reports - no Windows dump exists of one).
         `readerPrewarm`: the background read of the examples into the export cache;
         `exportCache`: how many of those examples the cache covers NOW (`state` warm, partial, cold,
         or unknown while the example index is still being built).

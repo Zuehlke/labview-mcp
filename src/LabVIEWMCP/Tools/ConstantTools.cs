@@ -36,7 +36,7 @@ internal sealed class ConstantTools
     [McpServerTool(Name = "lvai_set_constant", Destructive = true, OpenWorld = true,
                    Title = "Set one labelled block diagram constant of a VI")]
     [Description("""
-        Edit: sets ONE block diagram constant, found by its exact LABEL, and saves the VI in place -
+        Edit: sets ONE block diagram constant, found by its exact LABEL (or constantUid), and saves the VI in place -
         no regeneration. The cheap NEGATIVE CONTROL for a generated test (its constants are labelled
         `written 1`, `expected 2`): set an expectation wrong, run, confirm one failure, set it back.
         The value is text converted to the constant's type: a number (integer, float, enum - an enum
@@ -50,7 +50,7 @@ internal sealed class ConstantTools
         """)]
     public async Task<string> SetConstantAsync(
         [Description(@"Absolute path to the .vi - it is saved in place")] string viPath,
-        [Description("The constant's block diagram label, exactly - e.g. 'expected 2'")]
+        [Description("The constant's block diagram label, exactly - e.g. 'expected 2'. Empty with constantUid")]
         string constantLabel,
         [Description("The new value as text - '2', '0.5', 'TRUE', 'CH9', or an enum item name. A string may contain line breaks")]
         string value,
@@ -60,7 +60,9 @@ internal sealed class ConstantTools
             "file" (default): written into the VI file with no LabVIEW, the pinned save version kept.
             "labview": VI Server's Value write, which saves the VI in the running version.
             """)]
-        string? route = null) =>
+        string? route = null,
+        [Description("A constant WITHOUT a label: its `uid` in the VI's current AIXML export, instead of constantLabel (file route)")]
+        string? constantUid = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (route is { Length: > 0 } && route != FileRoute && route != LabViewRoute)
@@ -68,8 +70,11 @@ internal sealed class ConstantTools
             var vi = Path.GetFullPath(viPath);
             if (!File.Exists(vi))
                 return Json.Error("fileNotFound", $"No VI at '{vi}'.", new { viPath });
-            if (string.IsNullOrEmpty(constantLabel))
-                return Json.Error("badArguments", "constantLabel is empty.");
+            if (string.IsNullOrEmpty(constantLabel) == string.IsNullOrEmpty(constantUid))
+                return Json.Error("badArguments", "Name the constant by constantLabel, or by constantUid (its `uid` in the VI's AIXML export) - one of the two.");
+            var byUid = !string.IsNullOrEmpty(constantUid);
+            if (byUid && route == LabViewRoute)
+                return Json.Error("badArguments", "constantUid is for the file route; VI Server finds a constant by its label only.");
             // A LINE BREAK IS FINE SINCE 2026-09-25: lvai_run_vi_and_read_values encodes it for the
             // wire and its typed helper decodes it, so the multi-line message expectations the
             // fourth ATM cold build could not break for a negative control are reachable now.
@@ -78,7 +83,7 @@ internal sealed class ConstantTools
             var before = await ExportAsync(vi, timeoutSeconds, ct);
             if (before is null)
                 return Json.Error("exportFailed", $"'{Path.GetFileName(vi)}' could not be exported.");
-            var (target, refusal) = Find(before, constantLabel);
+            var (target, refusal) = byUid ? FindByUid(before, constantUid!) : Find(before, constantLabel);
             if (refusal is not null) return refusal;
             var type = (string?)target!.Attribute("type") ?? "";
             var (kind, text, why) = Convert(type, value);
@@ -96,7 +101,7 @@ internal sealed class ConstantTools
             if (fileRoute)
             {
                 var literal = FileLiteral(type, kind, value, text, out rounded);
-                if (await WriteIntoFileAsync(vi, constantLabel, type, literal, scripts, timeoutSeconds, ct)
+                if (await WriteIntoFileAsync(vi, byUid ? "uid:" + constantUid!.Trim() : "label:" + constantLabel, type, literal, scripts, timeoutSeconds, ct)
                     is { } failure) return failure;
                 code = 0;
                 if (rounded is not null) text = rounded;
@@ -121,7 +126,7 @@ internal sealed class ConstantTools
             // ---- 3. the verdict, from the file
             var after = await ExportAsync(vi, timeoutSeconds, ct);
             var afterValue = after is null ? null
-                : (string?)Constants(after).FirstOrDefault(e => Label(e) == constantLabel)?.Attribute("value");
+                : (string?)Constants(after).FirstOrDefault(e => byUid ? (string?)e.Attribute("uid") == constantUid!.Trim() : Label(e) == constantLabel)?.Attribute("value");
             var verified = afterValue is not null && kind switch
             {
                 "Compound" => LvXmlLiteral.Same(type, value, Unescape(afterValue)),
@@ -137,6 +142,7 @@ internal sealed class ConstantTools
                 ["ok"] = verified && code is 0,
                 ["viPath"] = vi,
                 ["constantLabel"] = constantLabel,
+                ["constantUid"] = byUid ? constantUid!.Trim() : null,
                 ["type"] = type,
                 ["kind"] = kind,
                 ["before"] = (string?)target.Attribute("value"),
@@ -191,7 +197,7 @@ internal sealed class ConstantTools
     /// on seven kinds: the bytes equal VI Server's write, and LabVIEW runs and draws the result.
     /// A VI LabVIEW holds in memory is refused - its next save would write the old value back.
     /// </summary>
-    private async Task<string?> WriteIntoFileAsync(string vi, string label, string type, string literal,
+    private async Task<string?> WriteIntoFileAsync(string vi, string which, string type, string literal,
                                                    string scripts, int timeoutSeconds, CancellationToken ct)
     {
         if (PyLabview.Locate() is not { } bundle)
@@ -215,7 +221,7 @@ internal sealed class ConstantTools
             var valueFile = Path.Combine(work, "value.txt");
             await File.WriteAllTextAsync(valueFile, literal, new System.Text.UTF8Encoding(false), ct);
             var set = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-set-constant.py",
-                [mainXml, label, type, valueFile], "setConstant", timeoutSeconds, ct);
+                [mainXml, which, type, valueFile], "setConstant", timeoutSeconds, ct);
             if (set["exitCode"]?.GetValue<int>() != 0)
                 return Json.Error("writeFailed", "The constant could not be set in the bundle; nothing was written.",
                                   new { viPath = vi, step = set.DeepClone() });
@@ -253,6 +259,16 @@ internal sealed class ConstantTools
         vi.Descendants("Constant");
 
     private static string? Label(XElement constant) => (string?)constant.Attribute("_name");
+
+    /// <summary>The constant with this uid, or the refusal naming the unlabelled ones there are.</summary>
+    internal static (XElement? Constant, string? Refusal) FindByUid(XElement vi, string uid) =>
+        Constants(vi).FirstOrDefault(e => (string?)e.Attribute("uid") == uid.Trim()) is { } hit
+            ? (hit, null)
+            : (null, Json.Error("constantNotFound", $"No block diagram constant has uid '{uid}' in the VI's export.", new
+            {
+                constantUid = uid,
+                constants = Constants(vi).Take(60).Select(e => new { uid = (string?)e.Attribute("uid"), label = Label(e), type = (string?)e.Attribute("type"), value = (string?)e.Attribute("value") }),
+            }));
 
     /// <summary>The one constant carrying the label, or the refusal naming the labels there are.</summary>
     internal static (XElement? Constant, string? Refusal) Find(XElement vi, string label)

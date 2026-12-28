@@ -103,15 +103,15 @@ public sealed class EditViToolTests : IDisposable
     [Fact]
     public async Task What_cannot_be_written_in_is_regenerated_with_the_reason_and_a_backup()
     {
-        if (await EditedAsync(vi => Named(vi, "spare").Remove()) is not { } xml) return;
+        if (await EditedAsync(vi => Named(vi, "spare").SetAttributeValue("type", "int32")) is not { } xml) return;
         var before = await File.ReadAllBytesAsync(Vi);
 
         var answer = Res.Obj(await new DiagramEditTools().EditViAsync(Vi, xml));
 
         Assert.Equal("regenerated", answer["route"]!.GetValue<string>());
-        Assert.Equal("panelRemoved", answer["notPatched"]!["kind"]!.GetValue<string>());
+        Assert.Equal("elementChanged", answer["notPatched"]!["kind"]!.GetValue<string>());
         Assert.Equal(before, await File.ReadAllBytesAsync(answer["backupPath"]!.GetValue<string>()));
-        Assert.DoesNotContain((await ExportAsync()).Root!.Elements("Indicator"), e => e.Attribute("_name")!.Value == "spare");
+        Assert.Equal("int32", Named((await ExportAsync()).Root!, "spare").Attribute("type")!.Value);
     }
 
     [Theory]
@@ -119,13 +119,13 @@ public sealed class EditViToolTests : IDisposable
     [InlineData(true, true)]
     public async Task Nothing_is_regenerated_unasked_or_in_a_dry_run(bool regenerate, bool dryRun)
     {
-        if (await EditedAsync(vi => Named(vi, "spare").Remove()) is not { } xml) return;
+        if (await EditedAsync(vi => Named(vi, "spare").SetAttributeValue("type", "int32")) is not { } xml) return;
         var before = await File.ReadAllBytesAsync(Vi);
 
         var answer = Res.Obj(await new DiagramEditTools().EditViAsync(Vi, xml, regenerate, dryRun: dryRun));
 
         Assert.False(answer["ok"]!.GetValue<bool>());
-        Assert.Equal("panelRemoved", answer["notPatched"]!["kind"]!.GetValue<string>());
+        Assert.Equal("elementChanged", answer["notPatched"]!["kind"]!.GetValue<string>());
         Assert.Equal(before, await File.ReadAllBytesAsync(Vi));
     }
 

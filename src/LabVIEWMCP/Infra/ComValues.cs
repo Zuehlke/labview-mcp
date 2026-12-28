@@ -134,8 +134,9 @@ internal static class ComValues
         if (ArrayShape(type) is { Rank: > 1 } grid)
             return GridFromText(text, grid.Rank, grid.Element, out problem);
 
-        if (Braces(type) is { Head: "array" } array)
-            return ArrayFromText(text, array.Body.Trim(), out problem);
+        // the element WITHOUT its label: `array{double.Numeric}` refused [2,2.5,1] until 2026-12-28 (issue #330)
+        if (ArrayShape(type) is { Rank: 1 } array)
+            return ArrayFromText(text, array.Element, out problem);
 
         if (Braces(type) is { Head: "cluster" } cluster)
             return ClusterFromText(text, cluster.Body, out problem);

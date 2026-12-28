@@ -66,7 +66,7 @@ internal static class RunExpectations
             if (wanted is null) continue;
             if (!Lookup(values, name, out var actual))
             {
-                failures.Add(new Failure(name, Text(wanted), "(not on the panel)"));
+                failures.Add(new Failure(name, Text(wanted), "(no control or indicator of that name was read)"));
                 continue;
             }
             Compare(wanted, actual, name, failures);

@@ -186,10 +186,10 @@ public sealed class PatchEditTests
     [Fact]
     public async Task What_it_cannot_carry_is_refused_by_name_and_nothing_is_written()
     {
-        var r = await PatchAsync(vi => vi.Elements("Indicator").Single().Remove());
+        var r = await PatchAsync(vi => vi.Elements("Indicator").Single().SetAttributeValue("type", "int32"));
         if (r is null) return;
         Assert.Equal(2, r.Exit);
-        Assert.Contains("CANNOT PATCH (panelRemoved)", r.Error);
+        Assert.Contains("CANNOT PATCH (elementChanged)", r.Error);
         Assert.False(r.Written);
     }
 

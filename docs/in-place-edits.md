@@ -1098,11 +1098,12 @@ Found and OPEN:
 - A changed comment loses bold runs. Panel texts (`paneltext`) cannot be changed.
 - `typeUnknown` for a wire from `Index Array`'s subarray output (Financial Forecasting.vi, uid 441).
 - `labviewVanished` leaves the file in place. The answer names no new uids: export afresh before the next edit.
-- Other tools: `lvai_set_constant` reaches no constant without a label (a `uid` would do). `lvai_run_vi_and_read_values` refuses
-  a JSON array for an array whose element has a name (`double.Numeric`), and `expectJson` on a control reads "(not on the panel)".
-  `lvai_render_diagrams` writes the panel's picture (`...p.png`) without naming it. `lvai_replace_controls` narrows a label again.
-- LabVIEW's own crash reports lie in `Documents\LabVIEW Data\LVInternalReports\LabVIEW\<version>`; `labviewHealth.lastCrash` does not
-  read them and was empty after these.
+- `lvai_replace_controls` was said to narrow a widened label again; not reproduced.
+
+Other tools, fixed 2026-12-28 (issues #329, #330): `lvai_set_constant` takes `constantUid` for a constant without a label;
+`lvai_run_vi_and_read_values` takes a JSON array for `array{double.Numeric}` and compares a CONTROL `expectJson` names;
+`lvai_render_diagrams` names the panel's picture (`panel`); the inline `audit` leaves out faults a file the call names had
+before it; `labviewHealth.lastAbort` reads LabVIEW's own reports (`docs/labview-crash-signatures.md`).
 
 **2026-12-28, LabVIEW 2026 32-bit** (merged with the fixes for issues #302 to #328):
 

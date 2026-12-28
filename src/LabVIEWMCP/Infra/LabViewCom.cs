@@ -70,6 +70,11 @@ internal static class LabViewCom
     /// </summary>
     internal static readonly AsyncLocal<object?> FakeApplication = new();
 
+    /// <summary>TEST HOOK: what <see cref="Gone"/> answers while <see cref="FakeApplication"/> stands in for LabVIEW.</summary>
+    internal static readonly AsyncLocal<Func<string?>?> FakeGone = new();
+
+    private static string? Gone() => FakeApplication.Value is null ? NotReady() : FakeGone.Value?.Invoke();
+
     /// <summary>Why COM must not be used now, or null when a running LabVIEW can be attached.</summary>
     public static string? NotReady()
     {
@@ -305,6 +310,10 @@ internal static class LabViewCom
                                                       int timeoutSeconds, CancellationToken ct,
                                                       System.Runtime.CompilerServices.StrongBox<Task?> running)
     {
+        // ASKED AGAIN NOW THAT THE CALL HAS ITS TURN: the LabVIEW it saw before it queued may have ended meanwhile, and
+        // activating COM would start one. Reported 2026-12 (issue #329): 17 answers in 6.5 minutes after an abort said a
+        // second LabVIEW had been started and ended, and other calls took it for one "still starting".
+        if (Gone() is { } gone) throw new ComException("labviewNotRunning", gone);
         var work = Task.Factory.StartNew(() =>
         {
             // ActiveX is a Windows facility - the guard sits here, in the lambda, because that is
@@ -378,7 +387,7 @@ internal static class LabViewCom
             var held = new List<object>();
             try
             {
-                if (!OperatingSystem.IsWindows()) { opened.TrySetResult(false); return; }
+                if (!OperatingSystem.IsWindows() || NotReady() is not null) { opened.TrySetResult(false); return; }
                 NoteActivity();
                 app = Attach();
                 foreach (var path in viPaths)

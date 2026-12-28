@@ -75,6 +75,8 @@ internal sealed class StatusTools
         // WHAT WINDOWS RECORDED, beside what NI's log says: a crash in Windows code never reaches
         // NI's log, and its last DWarn then passes for the crash (WerCrashDumps, 2026-12-11).
         health["lastCrash"] = WerCrashDumps.LastCrash();
+        // An abort of LabVIEW's own leaves no Windows dump, only its internal report (issue #329).
+        health["lastAbort"] = InternalReports.LastAbort();
         return health;
     }
 

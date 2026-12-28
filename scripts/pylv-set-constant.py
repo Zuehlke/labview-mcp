@@ -1,7 +1,7 @@
 """Set ONE labelled block diagram constant in an EXTRACTED bundle (pylabview readRSRC -x), in
 place, as LabVIEW's VI Server `Value` write stores it - with no LabVIEW.
 
-    python -I pylv-set-constant.py <main.xml> <label> <aixml type> <value file>
+    python -I pylv-set-constant.py <main.xml> <label:the label | uid:its uid> <aixml type> <value file>
 
 The value file holds the new value as the AIXML literal (UTF-8, so no shell touches it): a number,
 true/false, a string, an enum INDEX, or `[...]` for an array or cluster - the literal the composer
@@ -16,8 +16,8 @@ from its data (a composed enum with no shown-item index is drawn with its value)
 writes the value and refits the box the way the composer sizes a new constant
 (`--refit` off: value only).
 
-Prints `constant set` and the old and new ConstValue; exit 2 when the label names no constant or
-more than one.
+Prints `constant set` and the old and new ConstValue; exit 2 when the label or uid names no
+constant or more than one.
 """
 import os
 import sys
@@ -45,9 +45,15 @@ def main(argv):
     base = os.path.splitext(os.path.basename(main_xml))[0]
     heap = os.path.join(bundle, base + "_BDHb.xml")
     tree = ET.parse(heap)
-    hits = [(dco, ddo) for dco, ddo in constants(tree.getroot()) if aixml2vi.vi_label(ddo) == label]
+    kind, _, name = label.partition(":")
+    if kind == "uid":        # the export's uid of a constant is its ddo's
+        hits = [(dco, ddo) for dco, ddo in constants(tree.getroot()) if ddo.get("uid") == name]
+        label = aixml2vi.vi_label(hits[0][1]) if hits else ""
+    else:
+        label = name
+        hits = [(dco, ddo) for dco, ddo in constants(tree.getroot()) if aixml2vi.vi_label(ddo) == label]
     if len(hits) != 1:
-        print("CANNOT SET: %d constants are labelled %r" % (len(hits), label), file=sys.stderr)
+        print("CANNOT SET: %d constants have the %s %r" % (len(hits), kind, name), file=sys.stderr)
         return 2
     dco, ddo = hits[0]
     t = aixml2vi.type_tree(aixml_type, label=label or None, constant=True)

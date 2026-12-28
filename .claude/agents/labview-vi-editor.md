@@ -756,8 +756,8 @@ project callees). It compares your document with the VI by uid and writes the di
 - `route: "patched"`, `ok: true`: the edit is in the file and verified against your document. `execState: null` means
   LabVIEW did not answer: the VI is then NOT checked.
   Skip Phases 6, 7b and 8 (nothing was lost: icon, layout and comments are there) and go to Phase 7. ALWAYS look at
-  it with `lvai_render_diagrams`, also at the PANEL (`<name>p.png` in its output folder, not named in the answer): a new control
-  goes below all others, maybe outside the window, and its label may be cut. The answer does not say so.
+  it with `lvai_render_diagrams`, also at the PANEL (`panel` in its answer): a new control
+  takes free room in view; where there was none, `warnings` says it lies outside the window.
   Where the new objects stand badly, say so - a layout of
   the WHOLE diagram (`lvai_layout_diagram`) also moves what the developer placed, so run it only when asked.
 - `ok: false` with `route: "patched"`: the edit is in the file and the VI is not executable. Read `errors`,

@@ -431,4 +431,36 @@ public class ToolArgumentsTests
         return doc.RootElement.EnumerateObject()
             .ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.Ordinal);
     }
+
+    /// <summary>Two tools spell the output folder two ways, and agents take the other one's name (issue #330).</summary>
+    [Theory]
+    [InlineData("outDirectory", "outputDirectory")]
+    [InlineData("outputDirectory", "outDirectory")]
+    [InlineData("outputDirectory", "out_dir")]
+    public void The_other_spelling_of_the_output_folder_is_taken(string declared, string sent)
+    {
+        Assert.Equal(declared, ToolArguments.Renames(["viPath", declared], ["viPath", sent])[sent]);
+        Assert.Empty(ToolArguments.Renames(["viPath", declared], [sent, declared]));
+        Assert.Empty(ToolArguments.Renames(["viPath"], [sent]));
+    }
+
+    [Theory]
+    [InlineData("""["C:\\a.vi","C:\\b.vi"]""")]
+    [InlineData(""" "[\"C:\\\\a.vi\",\"C:\\\\b.vi\"]" """)]
+    public void A_json_array_is_taken_where_a_list_is_one_entry_per_line(string value)
+    {
+        var schema = Schema("""{"properties":{"viPaths":{"type":"string","description":"VIs, ONE PER LINE"},"values":{"type":"string","description":"A JSON array"}}}""");
+        var sent = new Dictionary<string, JsonElement> { ["viPaths"] = Schema(value), ["values"] = Schema("[\"1\"]") };
+        var taken = ToolArguments.LineLists(schema, sent)!;
+        Assert.Equal("C:\\a.vi\nC:\\b.vi", taken["viPaths"].GetString());
+        Assert.Equal(JsonValueKind.Array, taken["values"].ValueKind);
+    }
+
+    [Fact]
+    public void Lines_and_lists_of_something_else_stay_as_they_are()
+    {
+        var schema = Schema("""{"properties":{"viPaths":{"type":"string","description":"one path per line"}}}""");
+        foreach (var value in new[] { "\"C:/a.vi\"", "[1,2]", "\"[not json\"" })
+            Assert.Null(ToolArguments.LineLists(schema, new Dictionary<string, JsonElement> { ["viPaths"] = Schema(value) }));
+    }
 }

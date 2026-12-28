@@ -127,4 +127,14 @@ public sealed class RenderToolsTests
         File.WriteAllBytes(path, [0x89, 0x50, 0x4E, 0x47]);
         return path;
     }
+
+    [Fact]
+    public void The_front_panels_picture_is_named_when_this_render_wrote_it()
+    {
+        var directory = FreshDirectory();
+        var file = Touch(directory, "ClampArrayp.png");
+        Assert.Equal(file, RenderTools.PanelImage(directory, "ClampArray", DateTime.UtcNow));
+        Assert.Null(RenderTools.PanelImage(directory, "ClampArray", DateTime.UtcNow.AddMinutes(5)));
+        Assert.Null(RenderTools.PanelImage(directory, "Other", DateTime.UtcNow));
+    }
 }

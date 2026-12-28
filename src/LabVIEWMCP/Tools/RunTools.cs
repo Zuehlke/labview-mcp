@@ -112,7 +112,7 @@ internal sealed class RunTools
             {
                 var before = wall.ElapsedMilliseconds;
                 var one = await RunViAndReadValuesAsync(viPath, sets[i].ToJsonString(), timeoutSeconds, runForMs,
-                    signalsJson, signalGapMs, ct, nativeValues: true, includeXml: includeXml);
+                    signalsJson, signalGapMs, ct, nativeValues: true, includeXml: includeXml, alsoRead: expectations?[i]?.Select(e => e.Key).ToList());
                 runs.Add(RunBatch.CompactRun(i, sets[i], JsonNode.Parse(one) as JsonObject));
                 // An overrun costs the whole answer while LabVIEW keeps running, so the next run
                 // starts only if it fits - estimated by the one just measured.
@@ -158,7 +158,7 @@ internal sealed class RunTools
         // drive their helper VIs through RunViAndReadValuesAsync and read `error out` and their
         // counts out of `xml`, so the slimming happens here, at the MCP boundary, and nowhere else.
         var answer = await RunViAndReadValuesAsync(viPath, inputsJson, timeoutSeconds, runForMs,
-            signalsJson, signalGapMs, ct, nativeValues: true, includeXml: includeXml);
+            signalsJson, signalGapMs, ct, nativeValues: true, includeXml: includeXml, alsoRead: single?[0]?.Select(e => e.Key).ToList());
         if (JsonNode.Parse(answer) is not JsonObject node) return answer;
         var dropped = (node["values"] as JsonObject)?.Count(kv => kv.Value is JsonObject e && e["xml"] is null) ?? 0;
         if (!includeXml && dropped > 0)
@@ -193,13 +193,14 @@ internal sealed class RunTools
         int signalGapMs = 500,
         CancellationToken ct = default,
         bool nativeValues = false,
-        bool includeXml = true)
+        bool includeXml = true,
+        IReadOnlyCollection<string>? alsoRead = null)
     {
         try { Rpc.InputMap(inputsJson, nameof(inputsJson)); }
         catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message, new { viPath, nothingRan = true }); }
         return AixmlTools.WithBackend(await Rpc.GuardAsync(() =>
             RunOverComAsync(viPath, inputsJson, runForMs, signalsJson, signalGapMs, timeoutSeconds, ct,
-                            nativeValues, includeXml)), AixmlBackend.Current);
+                            nativeValues, includeXml, alsoRead)), AixmlBackend.Current);
     }
 
     /// <summary>
@@ -353,6 +354,10 @@ internal sealed class RunTools
         };
     }
 
+    /// <summary>Whether an expectation names <paramref name="panelName"/>, whole or as `Cluster.Element`.</summary>
+    internal static bool Expected(string panelName, IReadOnlyCollection<string>? names) =>
+        names is not null && names.Any(n => n == panelName || n.StartsWith(panelName + ".", StringComparison.Ordinal));
+
     /// <summary>
     /// lvai_run_vi_and_read_values: the panel's names and types come from
     /// the FILE (pylabview's reader - ActiveX cannot list controls), the run goes over ActiveX
@@ -364,7 +369,8 @@ internal sealed class RunTools
     internal static async Task<string> RunOverComAsync(string viPath, string? inputsJson, int runForMs,
                                                       string? signalsJson, int signalGapMs,
                                                       int timeoutSeconds, CancellationToken ct,
-                                                      bool nativeValues = false, bool includeXml = true)
+                                                      bool nativeValues = false, bool includeXml = true,
+                                                      IReadOnlyCollection<string>? alsoRead = null)
     {
         var full = Path.GetFullPath(viPath);
         // a member of an .llb CONTAINER file too: ActiveX opens it by the path through the .llb,
@@ -432,7 +438,8 @@ internal sealed class RunTools
         // INDICATORS ONLY, as NI's helper reads them: Ctrl Val.Get All with its default answered
         // the indicators and none of the controls, measured 2026-10-10 on the same VIs. The answer
         // has to look the same whichever backend ran, or a parser written for one breaks on the other.
-        var names = panel.Where(i => i.Indicator).Select(i => i.Name).Distinct().ToList();
+        // A CONTROL AN EXPECTATION NAMES is read as well: "(not on the panel)" for one that is there misled (issue #330).
+        var names = panel.Where(i => i.Indicator || Expected(i.Name, alsoRead)).Select(i => i.Name).Distinct().ToList();
         // A WAVEFORM does not cross LabVIEW's ActiveX server (an opaque COM object, measured
         // 2026-10-27), so a panel carrying one gets the composed read-back helper, which flattens
         // the values in LabVIEW. Composed once and cached; a refusal leaves the old answer, flagged.

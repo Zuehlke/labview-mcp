@@ -1861,6 +1861,12 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Wait on Notification` | `notifier`, `ignore previous (F)`, `timeout in ms (-1)`, `error in (no error)` | `notifier out`, `notification`, `timed out?`, `error out` |
 | `Merge Signals` | `input signal`, `input signal` (10/11) | `combined signal` |
 | `Add with Error Terminals` | `x`, `y`, `error in (no error)` | `x+y`, `error out` |
+| `Subtract with Error Terminals` | `x`, `y`, `error in (no error)` | `x-y`, `error out` |
+| `Multiply with Error Terminals` | `x`, `y`, `error in (no error)` | `x*y`, `error out` |
+| `Collection Size` (of a set or map) | `collection` | `size` |
+| from dynamic data: `<Call target="DDT to Waveform.vi">` | `Dynamic Data Type`, `Channel` | `Waveform` |
+| from dynamic data: `<Call target="DDT to 1D Dbl Automatic.vi">` | `Dynamic Data Type` | `Array` |
+| to dynamic data: `<Call target="Scalar Dbl to DDT Now.vi">` | `Double` | `Dynamic Data Type` |
 | `TCP Write` | `connection ID`, `data in`, `timeout ms (25000)`, `error in (no error)` | `connection ID out`, `bytes written`, `error out` |
 | `To Long Integer` | `number` | `32bit integer` |
 | `Seconds To Date/Time` | `time stamp (now)`, `to UTC (F)` | `date time rec` |
