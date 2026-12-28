@@ -1345,6 +1345,28 @@ def _offsets(rec):
     return [o for x in _offset_lists(rec) for o in x.findall("Offset")]
 
 
+def font_map(here_raw, there_raw, used):
+    """{fontid of the other file: fontid here}. A fontid counts from the first NAMED font, past the
+    section's Prop3 leading ones; a font this file lacks is added."""
+    a, b = here_raw.find("FTAB/Section"), there_raw.find("FTAB/Section")
+    if a is None or b is None:
+        return {}
+    key = lambda f: (f.findtext("Name"), f.get("Prop2"), f.get("Prop3"), f.get("Prop4"))
+    la, lb = int(a.get("Prop3") or 0), int(b.get("Prop3") or 0)
+    here, out = [f for f in a if f.tag == "Font"][la:], {}
+    for i, f in enumerate([f for f in b if f.tag == "Font"][lb:]):
+        if str(i) not in used:
+            continue
+        at = next((k for k, g in enumerate(here) if key(g) == key(f)), None)
+        if at is None:
+            new = copy_el(f)
+            a.append(new)
+            here.append(new)
+            at = len(here) - 1
+        out[str(i)] = str(at)
+    return out
+
+
 def all_uids(el):
     return [int(e.get("uid")) for e in el.iter() if (e.get("uid") or "").isdigit()]
 

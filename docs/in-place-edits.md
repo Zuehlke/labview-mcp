@@ -1018,8 +1018,8 @@ at all. `scripts/aixml-pylabview/patch_edit.py` keeps the original and writes on
 5. `sound` compares the result with the edited document before anything is written: every changed wire has the document's
    ends, no terminal is on two wires, no reference names an object that is gone.
 
-What it cannot carry it refuses by name (exit 2, `CANNOT PATCH (<kind>)`) and writes nothing: a control taken off the panel
-(`panelRemoved`), a tunnel or frame taken away or added to another structure than a loop or case (`borderChanged`), another
+What it cannot carry it refuses by name (exit 2, `CANNOT PATCH (<kind>)`) and writes nothing: a control taken off the panel that
+something still names - a pane slot, a local variable, a reference, a linked node, an event frame, a typedef link - (`panelRemoved`), a tunnel or frame taken away or added to another structure than a loop or case (`borderChanged`), another
 attribute of a structure or control (`elementChanged`), a split panel (`panelLayout`), generated and locked code
 (`lockedCode`), a line after `</VI>` added or changed (`trailerChanged`; one left out changes nothing and is a warning), a
 typedef `ctl=` it cannot bind (`typedefNotBound`), an attribute of `<VI>` other than the description (`viAttribute`).
@@ -1094,27 +1094,32 @@ Found by it and FIXED (each with a test that fails without the fix):
 
 Found and OPEN:
 
-- A new control or indicator goes below all others, often outside the visible window, also where a tab control fills the panel, and the
-  answer is `ok: true` without a warning. A `place` entry for a new uid is refused (`trailerChanged`). The visible area can be
-  read: the pane's `bounds` give the size, its `origin` is (x, y) of the scroll position with the sign turned (181 of 187
-  objects of NI's scrolled panels lie inside).
-- Labels of new objects are cut ("Peak" as "Pe", "Largest Average" as "Largest"): the box is too narrow, and `fontid` is the
-  composed file's, not looked up in this VI's font table (one label came out large and bold).
-- New nodes are seated by their FIRST source only and can stand far from the others, over wires or above the diagram; a grown
-  structure can leave a foreign wire behind another one. New controls have the classic look on a Silver panel.
+- New controls have the classic look on a Silver panel. A grown structure can leave a foreign wire behind another one.
 - A changed comment loses bold runs. Panel texts (`paneltext`) cannot be changed.
 - `typeUnknown` for a wire from `Index Array`'s subarray output (Financial Forecasting.vi, uid 441).
-- `ok: true` with `execState: null` when LabVIEW does not answer; `labviewVanished` blames the edited VI also when LabVIEW was
-  gone before, and leaves the file in place. While LabVIEW is gone, parallel ActiveX calls start one that the server ends again.
-- `badArguments` for `aiXmlFilePath` does not say that the file does not exist (19 of 23 agents ran into it). The answer names
-  no new uids. `audit` says "Fix it now" of faults the VI had before.
+- `labviewVanished` leaves the file in place. The answer names no new uids: export afresh before the next edit.
 - Other tools: `lvai_set_constant` reaches no constant without a label (a `uid` would do). `lvai_run_vi_and_read_values` refuses
   a JSON array for an array whose element has a name (`double.Numeric`), and `expectJson` on a control reads "(not on the panel)".
   `lvai_render_diagrams` writes the panel's picture (`...p.png`) without naming it. `lvai_replace_controls` narrows a label again.
 - LabVIEW's own crash reports lie in `Documents\LabVIEW Data\LVInternalReports\LabVIEW\<version>`; `labviewHealth.lastCrash` does not
   read them and was empty after these.
 
+**2026-12-28, LabVIEW 2026 32-bit** (merged with the fixes for issues #302 to #328):
+
+- The small edit above in 130 random examples: 129 written, all 129 executable in LabVIEW, DQMH members and libraries included; the
+  130th (`JKI\VI Tester\...\test error in 2.vi`) cannot be exported.
+- FONTS: a new object's `fontid` counted the composed file's font table. It is looked up in this VI's by name, size and style
+  (`heap_edit.font_map`, shared with the graft): the labels are the panel's own size again.
+- PLACE of a new control: the free place in VIEW nearest to under the others at the left, a decoration being no obstacle where it holds the
+  whole control. The view is the pane's part 28, moved by `origin`. With no room it goes under everything, and `warnings` says so.
+- PLACE of a new node: level with the middle of ALL its sources and right of the last, off existing wires where it can (the first
+  source alone decided, wires counted for nothing).
+- A CONTROL TAKEN OFF THE PANEL is written now. Over 690 controls of those examples only these name one: `ddoList`, the terminal's `dco`,
+  a pane slot, linked nodes and references, an event's `ddoUID`, and a local variable by its PLACE in `ddoList` (`paramIdx`), which moves
+  up. 37 indicators taken off 37 examples: all 37 executable; 12 refused by name (5 typedefs, 4 references, 3 locals).
+- A document that does not exist is `aixmlNotFound`, and `note` begins with NOT CHECKED IN LabVIEW where `execState` could not be read.
+
 **Not done:** two DQMH `Init Module.vi` are refused (`objectNotFound`, a changed constant), cause not looked for; the new wires take the composer's plain routes, not the layout engine's; a new control
-goes under the others at the left. Not measured: classes and libraries saved by another LabVIEW version, the 32-bit LabVIEW.
+does not take the panel's style. Not measured: classes and libraries saved by another LabVIEW version.
 
 Tests: `PatchEditTests`, `EditViToolTests`.

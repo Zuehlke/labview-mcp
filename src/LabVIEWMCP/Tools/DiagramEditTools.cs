@@ -278,8 +278,8 @@ internal sealed class DiagramEditTools
         uid, place, look and wires; panel, icon, connector pane and save version stay. A VI
         the composer cannot build as a whole is edited all the same, when the CHANGED part composes.
         Several changes go into ONE call.
-        What cannot be written that way - a control taken off the panel, a terminal's type or
-        pane slot, a tunnel or case removed - is named in `notPatched`, and the VI is REGENERATED from
+        What cannot be written that way - a pane terminal or typedef control taken off, a terminal's type
+        or pane slot, a tunnel or case removed - is named in `notPatched`, and the VI is REGENERATED from
         the document, as lvai_generate_vi does (`route: "regenerated"`; panel arrangement and
         layout are lost). `regenerate: false` writes nothing then: use it wherever the panel or
         the diagram's look must survive, and decide on the refusal.
@@ -303,8 +303,11 @@ internal sealed class DiagramEditTools
         await Rpc.GuardAsync(async () =>
         {
             if (Target(viPath) is { } bad) return bad;
-            if (string.IsNullOrWhiteSpace(aiXmlFilePath) || !Path.IsPathFullyQualified(aiXmlFilePath) || !File.Exists(aiXmlFilePath))
+            if (string.IsNullOrWhiteSpace(aiXmlFilePath) || !Path.IsPathFullyQualified(aiXmlFilePath))
                 return Json.Error("badArguments", "`aiXmlFilePath` is an absolute path to the edited export.", new { aiXmlFilePath });
+            if (!File.Exists(aiXmlFilePath))
+                return Json.Error("aixmlNotFound", $"There is no file at '{aiXmlFilePath}'. Export the VI there with " +
+                                  "lvai_convert_vi_to_aixml, change that document, then call again.", new { aiXmlFilePath });
             var (folders, searchProblem) = ComposerSearch.Resolve(projectPath, searchDirs);
             if (searchProblem is not null) return Json.Error("badArguments", searchProblem, new { projectPath, searchDirs });
             if (AixmlComposer.Locate(out var missing) is not { } setup) return Json.Error("notProvisioned", missing);
@@ -523,7 +526,7 @@ internal sealed class DiagramEditTools
             if (run["exitCode"]?.GetValue<int>() is not 0)
             {
                 var (_, kind, detail) = InPlaceEditTools.ScriptRefusal(run["stderr"]?.GetValue<string>());
-                return Json.Error(kind ?? "scriptFailed", (detail ?? "the edit script failed") + " Nothing was written.",
+                return Json.Error(kind ?? "scriptFailed", (detail ?? "the edit script failed").TrimEnd('.') + ". Nothing was written.",
                                   new { viPath = vi });
             }
             var done = JsonNode.Parse(run["stdout"]?.GetValue<string>() ?? "{}")!.AsObject();
@@ -649,7 +652,8 @@ internal sealed class DiagramEditTools
             }
             done["ok"] = ok;
             done["note"] = ok
-                ? "Written into the file with no LabVIEW: every other object kept its uid, place and wires; the " +
+                ? (done["execStateNote"] is null ? "" : "NOT CHECKED IN LabVIEW (`execStateNote`): whether it is executable is open. ") +
+                  "Written into the file with no LabVIEW: every other object kept its uid, place and wires; the " +
                   "save version is kept. LabVIEW's next save renumbers the heap types and may redraw the new wires."
                 : done["restored"] is not null
                     ? "NOT KEPT: LabVIEW could not open the edited VI (`openError`), so the file as it was is back in " +

@@ -762,7 +762,7 @@ project callees). It compares your document with the VI by uid and writes the di
   the WHOLE diagram (`lvai_layout_diagram`) also moves what the developer placed, so run it only when asked.
 - `ok: false` with `route: "patched"`: the edit is in the file and the VI is not executable. Read `errors`,
   correct the document against a FRESH export and call again, or put `backupPath` back.
-- `notPatched`: nothing was written; `kind` and `reason` say what it cannot carry (a control taken off the
+- `notPatched`: nothing was written; `kind` and `reason` say what it cannot carry (a pane terminal, a typedef control or one something still names taken off the
   panel, another type or pane slot of a terminal, a case or tunnel removed). Can the request be met
   without that part, do so. Otherwise Phase 6 - with Phase 2's round-trip check and Phase 4's backups done first,
   and never for a VI whose panel or diagram must survive: that is `CANNOT PROCEED` with the refusal quoted.

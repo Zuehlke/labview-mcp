@@ -485,6 +485,10 @@ class Patch(heap_edit.DiagramEdit):
                     if k not in known:
                         known[k] = self.types.heap_id(d.reader.b.heap_type_tree(k, snapshot=True))
                     x.text = "TypeID(%d)" % known[k]
+        fonts = heap_edit.font_map(self.main_raw, d.main_raw, {(x.text or "").strip() for c in copies for x in c.iter("fontid")})
+        for c in copies:      # a fontid counts the rows of its own file's table: another number is another font here
+            for x in c.iter("fontid"):
+                x.text = fonts.get((x.text or "").strip(), x.text)
         n = len(objs)
         self.edges = edge
         self.made = dict(zip(objs, copies[:n]))
@@ -830,7 +834,7 @@ class Patch(heap_edit.DiagramEdit):
         """An element's heap object and its link records out of the file. -> its old top-left"""
         el = self.was.el[u]
         if el.tag in ("Control", "Indicator"):
-            raise Refusal("panelRemoved", "%s %s is gone: a control is not taken off the panel yet" % (el.tag, u))
+            return self.take_panel(u)
         if el.tag in ("Constant", "FixedConst"):
             t = next(t for (x, n, k, s), t in self.ends().items() if x == u)
             obj = self.defs[t]
@@ -910,8 +914,11 @@ class Patch(heap_edit.DiagramEdit):
             others += [r] + [q for q in [self.label_box(e)] if q]
         room = self.room(diag)
         if near:
-            r, side = near[0]
-            want = ((r[0] + r[2]) // 2 - h // 2, r[3] + 2 * GAP if side == 1 else r[1] - 2 * GAP - w)
+            side = near[0][1]      # 1: what feeds it, all of them; else what it feeds
+            near = [r for r, s in near if s == side]
+            mid = sorted((r[0] + r[2]) // 2 for r in near)
+            want = ((mid[(len(mid) - 1) // 2] + mid[len(mid) // 2]) // 2 - h // 2,
+                    max(r[3] for r in near) + 2 * GAP if side == 1 else min(r[1] for r in near) - 2 * GAP - w)
         elif others:
             want = (min(r[0] for r in others), max(r[3] for r in others) + 2 * GAP)
         else:
@@ -922,17 +929,36 @@ class Patch(heap_edit.DiagramEdit):
                 return False
             return not any(l < r[3] + 6 and r[1] < l + w + 6 and t < r[2] + 6 and r[0] < t + h + 6
                            or l + own[1] < r[3] and r[1] < l + own[3] and t + own[0] < r[2] and r[0] < t + own[2] for r in others)
+        wires = self.wire_boxes(diag)
+
+        def crossed(t, l):
+            return 60 * sum(1 for r in wires if l < r[3] and r[1] < l + w and t < r[2] and r[0] < t + h)
         best = None
         for dy in range(-600, 601, 8):
             for dx in range(-160, 801, 8):
                 cost = abs(dy) * 2 + (abs(dx) if dx >= 0 else 4 * abs(dx))
                 if (best is None or cost < best[0]) and free(want[0] + dy, want[1] + dx):
-                    best = (cost, want[0] + dy, want[1] + dx)
+                    cost += crossed(want[0] + dy, want[1] + dx)
+                    if best is None or cost < best[0]:
+                        best = (cost, want[0] + dy, want[1] + dx)
         if best is None:      # no room: under everything, and the structure grows
             low = max([r[2] for r in others] + [GAP])
             best = (0, low + GAP, max(GAP, min(want[1], room[1] - w - GAP) if room and room[1] - w > 2 * GAP else GAP))
             self.grow(diag, best[1] + h + GAP - room[0], best[2] + w + GAP - room[1])
         self.shift(obj, best[1] - b[0], best[2] - b[1])
+
+    def wire_boxes(self, diag):
+        """The straight pieces of the wires that were there on a diagram: a new object keeps off them where it can."""
+        uid = diag.get("uid")
+        if not hasattr(self, "_lines"):
+            self._lines = {}
+        if uid not in self._lines:
+            import wire_labels
+            make = next((m for d, m in wire_labels.diagrams(self.bd, PARTS) if d is diag), None)
+            lines = make().lines if make is not None else {}
+            self._lines[uid] = [(min(p[0], q[0]) - 3, min(p[1], q[1]) - 3, max(p[0], q[0]) + 3, max(p[1], q[1]) + 3)
+                                for s, seg in lines.items() if s not in self.written for p, q in seg]
+        return self._lines[uid]
 
     def end_rect(self, g, end, sink):
         t = self.new_term(end, sink)
@@ -1097,7 +1123,8 @@ class Patch(heap_edit.DiagramEdit):
             for s in self.signals():
                 self.sig_at.setdefault(self.sig_terms(s)[0], s)
             self.orphans_before, self.label_at = self.orphans(), {}
-            places = {u: self.drop(u) for u in self.lost + self.replaced}
+            # controls last: what refers to one may go in the same edit
+            places = {u: self.drop(u) for u in sorted(self.lost + self.replaced, key=lambda u: was.el[u].tag in ("Control", "Indicator"))}
             self.reindex()
             for u in sorted(self.tops, key=lambda u: self.now.el[u].tag in BORDER):
                 self.put(self.diag_for(u), self.made[u], self.label_at.get(u, 0))
@@ -1120,7 +1147,7 @@ class Patch(heap_edit.DiagramEdit):
                         x.set("uid", self.made[u].get("uid"))
             for u in self.values:
                 self.set_default(u)
-            touched = self.rewire()
+            touched = self.written = self.rewire()
             self.reindex()
             self.seat_edges()
             for u in self.order():
@@ -1208,15 +1235,21 @@ class Patch(heap_edit.DiagramEdit):
         z, dl = pane.find("zPlaneList") if pane is not None else None, self.fp.find("root/ddoList")
         if z is None or dl is None or pane.get("class") != "pane":
             raise Refusal("panelLayout", "the panel is split or has no object list: a control is not added there yet")
-        boxes = [lvheap.parse_bounds(b) for b in (e.findtext("ddo/bounds") or e.findtext("bounds") for e in z) if b]
-        low = max([b[2] for b in boxes] or [0])
-        left = min([b[1] for b in boxes] or [GAP])
+        boxes = []
+        for e in z:
+            b = e.findtext("ddo/bounds") or e.findtext("bounds")
+            if b:
+                boxes.append((lvheap.parse_bounds(b), (e.get("class") or "").lower().endswith("cosm")))
         for u, f in self.panel.items():
             f.find("conNum").text = "-1"
             b = lvheap.parse_bounds(f.findtext("ddo/bounds"))
-            top = low + 2 * GAP + 8
-            f.find("ddo/bounds").text = lvheap.fmt_bounds((top, left, top + b[2] - b[0], left + b[3] - b[1]))
-            low = top + b[2] - b[0]
+            h, w = b[2] - b[0], b[3] - b[1]
+            top, left, seen = self.panel_spot(boxes, self.view(pane), h, w)
+            if not seen:
+                self.notes.append("%s %r stands outside of the visible panel at (%d, %d), left and top: no free place of %d x %d px is in view"
+                                  % (self.now.el[u].tag, un(self.now.el[u].get("_name") or ""), left, top, w, h))
+            f.find("ddo/bounds").text = lvheap.fmt_bounds((top, left, top + h, left + w))
+            boxes.append(([top, left, top + h, left + w], False))
             z.insert(0, f)
             ET.SubElement(dl, "SL__arrayElement", {"uid": f.get("uid")})
             con = self.now.el[u].get("conIdx")
@@ -1225,6 +1258,91 @@ class Patch(heap_edit.DiagramEdit):
         _set_count(z)
         _set_count(dl)
         self.fp_dirty = True
+
+    @staticmethod
+    def view(pane):
+        """The part of the panel its window shows, as (top, left, bottom, right), or None. The pane's part 28 is its
+        content without scroll bars; `origin` is (x, y) of the scroll position with the sign turned."""
+        part = next((q for q in (pane.find("partsList") if pane.find("partsList") is not None else []) if q.findtext("partID") == "28"), None)
+        if part is None or not part.findtext("bounds"):
+            return None
+        t, l, b, r = lvheap.parse_bounds(part.findtext("bounds"))
+        m = re.fullmatch(r"\((-?\d+), (-?\d+)\)", (pane.findtext("origin") or "").strip())
+        x, y = (-int(m[1]), -int(m[2])) if m else (0, 0)
+        return (y, x, y + b - t, x + r - l) if b > t and r > l else None
+
+    @staticmethod
+    def panel_spot(boxes, view, h, w):
+        """(top, left, is it in view) of a new control: the free place in view that is nearest to under the others at the
+        left, else under everything. A decoration is no obstacle where it holds the whole control."""
+        gap = GAP // 2
+        low = max([b[2] for b, _ in boxes] or [view[0] if view else 0])
+        left = min([b[1] for b, _ in boxes] or [(view[1] if view else 0) + GAP])
+        if view:
+            left = max(left, view[1] + gap)
+
+            def free(t, l):
+                for b, deco in boxes:
+                    if l < b[3] + gap and b[1] < l + w + gap and t < b[2] + gap and b[0] < t + h + gap \
+                            and not (deco and b[0] <= t and b[1] <= l and t + h <= b[2] and l + w <= b[3]):
+                        return False
+                return True
+            want = max((b[2] for b, _ in boxes if b[2] < view[2]), default=view[0]) + GAP
+            spots = [(abs(t - want) * 2 + abs(l - left), t, l) for t in range(view[0] + gap, view[2] - h - gap + 1, 8)
+                     for l in range(left, view[3] - w - gap + 1, 8) if free(t, l)]
+            if spots:
+                return min(spots)[1:] + (True,)
+        top = low + 2 * GAP + 8
+        return top, left, view is None
+
+    def take_panel(self, u):
+        """A control off the panel. What names one, counted over 130 of NI's examples (690 controls, 2026-12-28): its terminal,
+        the panel's ddoList, a pane slot, and linked nodes, references, events and locals - refused as long as one is left."""
+        el = self.was.el[u]
+        what = "%s %r" % (el.tag, un(el.get("_name") or ""))
+        f = next((x for x in self.fp.iter("SL__arrayElement") if x.get("class") == "fPDCO" and x.find("ddo") is not None and x.find("ddo").get("uid") == u), None)
+        home = next((p for p in self.fp.iter() if f in list(p)), None) if f is not None else None
+        order = self.fp.find("root/ddoList")
+        if home is None or home.tag != "zPlaneList" or order is None or f.get("uid") not in [e.get("uid") for e in order]:
+            raise Refusal("panelRemoved", "%s is no object of its own on the panel" % what)
+        own = {x.get("uid") for x in f.iter() if x.get("uid") and x.get("class")}
+        if any(c.get("uid") == f.get("uid") for c in self.fp.iter("ConnectionDCO")):
+            raise Refusal("panelRemoved", "%s is a terminal of the connector pane: every caller that wires it would break" % what)
+        if int(f.findtext("termListLength") or 1) > 1:
+            raise Refusal("panelRemoved", "%s still has a local variable" % what)
+        if any(x.find("ddo") is not None and not len(x.find("ddo")) and x.find("ddo").get("uid") in own for x in self.bd.iter("SL__arrayElement")
+               if x.get("class") in heap_edit.HGROW_NODES + ("ctlRefConst",)):
+            raise Refusal("panelRemoved", "%s still has a reference or a linked Property or Invoke Node" % what)
+        if any((x.text or "").strip() in own for x in self.bd.iter("ddoUID")):
+            raise Refusal("panelRemoved", "an event frame still handles %s" % what)
+        links = self.main_raw.find("LIfp")
+        if any(heap_edit._hex(o.text) in {int(x) for x in own} for r in (links.iter() if links is not None else [])
+               for l in heap_edit._offset_lists(r) or [] for o in l):
+            raise Refusal("panelRemoved", "%s is linked to a file (a typedef or a class)" % what)
+        # a local names its control by the place in ddoList: those behind the one that goes move up
+        locals_ = [(g, self._local_target(g)) for g in self.bd.iter("SL__arrayElement") if g.get("class") == "gRef" and g.find("connectorTM") is None]
+        if any(t is None for _, t in locals_):
+            raise Refusal("panelLinkUnknown", "a local variable's control was not found on the panel")
+        t = next(t for (x, n, k, s), t in self.ends().items() if x == u)
+        b = lvheap.parse_bounds(self.defs[t].findtext("bounds"))
+        self.old_ids = getattr(self, "old_ids", {})
+        self.old_ids[u] = (t, [x.get("uid") for x in self.defs[t].iter() if x.get("uid") and x.get("class")])
+        self._remove_object(t)
+        home.remove(f)
+        _set_count(home)
+        for e in [e for e in order if e.get("uid") == f.get("uid")]:
+            order.remove(e)
+        _set_count(order)
+        uids = [e.get("uid") for e in order]
+        for g, c in locals_:
+            dco, i = g.find("termList/SL__arrayElement/dco"), uids.index(c.get("uid"))
+            at = dco.find("paramIdx")
+            if at is not None and i:
+                at.text = str(i)
+            elif at is not None:
+                dco.remove(at)      # LabVIEW leaves a place of 0 out
+        self.fp_dirty = True
+        return b
 
     def connect(self, f, slot, el):
         """The control on a free slot of the connector pane: its conNum, the pane's list and both pane types."""

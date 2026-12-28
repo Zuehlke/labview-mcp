@@ -38,7 +38,8 @@ public sealed class PatchEditTests
 
     /// <summary>Composes the probe, exports it, edits the export and patches the file.</summary>
     private static async Task<Result?> PatchAsync(Action<XElement> edit, string? example = null,
-                                                   Func<AixmlComposer.Setup, string, Task>? written = null)
+                                                   Func<AixmlComposer.Setup, string, Task>? written = null,
+                                                   string probe = Probe)
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return null;
         using var tree = new TempTree("lvmcp-patch-");
@@ -52,7 +53,7 @@ public sealed class PatchEditTests
         if (example is not null) CopyWithNeighbours(example, tree.Root, ref vi);
         else
         {
-            await File.WriteAllTextAsync(P("p.xml"), Probe);
+            await File.WriteAllTextAsync(P("p.xml"), probe);
             Assert.Equal(0, (await Run("aixml2vi.py", P("p.xml"), vi)).Exit);
         }
         Assert.Equal(0, (await Run("vi2aixml.py", vi, P("was.xml"))).Exit);
@@ -390,5 +391,80 @@ public sealed class PatchEditTests
 
         static XElement Tunnel(string uid, string parent, string side, string net) => new("Tunnel", new XAttribute("_id", "Out2"),
             new XAttribute("uid", uid), new XAttribute("uid_parent", parent), new XAttribute(side, net));
+    }
+
+    private const string PanelProbe = """
+        <VI _name="Probe.vi" description="Probe.">
+          <Control _name="x" type="double" uid="4201" uid_parent="root" value="0" outputs="value:4201.v"/>
+          <Indicator _name="spare" type="double" uid="4202" uid_parent="root" value="0" inputs="value:4201.v"/>
+          <Indicator _name="kept" type="double" uid="4203" uid_parent="root" value="0" inputs="value:4201.v"/>
+          <Indicator _name="later" type="double" uid="4204" uid_parent="root" value="0" inputs="value:4201.v"/>
+          <Node _name="Local Variable" element="later" uid="4210" uid_parent="root" outputs="later:4210.o"/>
+          <Node _name="Increment" uid="4211" uid_parent="root" inputs="x:4210.o" outputs="x+1:4211.o"/>
+          <Indicator _name="next" type="double" uid="4212" uid_parent="root" value="0" inputs="value:4211.o"/>
+        </VI>
+        """;
+
+    private static XElement Named(XElement vi, string name) => vi.Elements().Single(e => e.Attribute("_name")?.Value == name);
+
+    /// <summary>
+    /// A control leaves the panel (2026-12-28). A local variable names its control by the PLACE in the panel's ddoList, so
+    /// the local of a later control moves up with it; left alone it would name another control in silence.
+    /// </summary>
+    [Fact]
+    public async Task A_control_leaves_the_panel_and_the_local_of_a_later_one_still_names_it()
+    {
+        var r = await PatchAsync(vi => Named(vi, "spare").Remove(), probe: PanelProbe);
+        if (r is null) return;
+        Assert.True(r.Exit == 0, r.Error);
+        Assert.Equal(["x", "kept", "later", "next"],
+                     r.After!.Elements().Where(e => e.Name.LocalName is "Control" or "Indicator").Select(e => e.Attribute("_name")!.Value).Order(
+                         Comparer<string>.Create((a, b) => Array.IndexOf(["x", "kept", "later", "next"], a) - Array.IndexOf(["x", "kept", "later", "next"], b))));
+        AssertUntouched(r.Before, r.After!, Named(r.Before, "spare").Attribute("uid")!.Value, Named(r.Before, "x").Attribute("uid")!.Value);
+    }
+
+    [Fact]
+    public async Task A_control_a_local_variable_still_names_stays_on_the_panel()
+    {
+        var r = await PatchAsync(vi => Named(vi, "later").Remove(), probe: PanelProbe);
+        if (r is null) return;
+        Assert.Equal(2, r.Exit);
+        Assert.Contains("panelRemoved", r.Error);
+        Assert.Contains("local variable", r.Error);
+        Assert.False(r.Written);
+    }
+
+    /// <summary>
+    /// The two rules behind the look of a new object (2026-12-28): a fontid counts the rows of its own file's font table, so
+    /// it is looked up in this one's; and a control takes a free place the window shows before one below everything.
+    /// </summary>
+    [Fact]
+    public async Task A_font_is_looked_up_here_and_a_control_takes_a_free_place_in_view()
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return;
+        using var tree = new TempTree("lvmcp-patch-rules-");
+        var script = tree.Write("rules.py", """
+            import sys
+            import xml.etree.ElementTree as ET
+            sys.path.insert(0, sys.argv[1])
+            import heap_edit, patch_edit
+
+            def table(*rows):
+                return ET.fromstring("<R><FTAB><Section Prop3='1'><Font Prop4='0'><Name>lead</Name></Font>%s</Section></FTAB></R>"
+                                     % "".join("<Font Prop4='%s'><Name>%s</Name></Font>" % r for r in rows))
+            here = table(("32768", "bold"), ("0", "plain"))
+            print(heap_edit.font_map(here, table(("0", "plain"), ("7", "new"), ("9", "unused")), {"0", "1"}), len(here.findall("FTAB/Section/Font")))
+            spot = patch_edit.Patch.panel_spot
+            print(spot([([10, 10, 50, 200], False)], (0, 0, 300, 400), 40, 80))
+            print(spot([([0, 0, 290, 390], False)], (0, 0, 300, 400), 40, 80))
+            print(spot([([0, 0, 290, 390], True)], (0, 0, 300, 400), 40, 80)[2])
+            """);
+        var run = await PyLabview.RunAsync(setup.Bundle, script, [setup.ComposerDirectory], 60, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        var lines = run.StdOut.Replace("\r", "").Trim().Split('\n');
+        Assert.Equal("{'0': '1', '1': '2'} 4", lines[0]);
+        Assert.EndsWith("True)", lines[1]);         // under the one that is there, in view
+        Assert.Equal("(330, 8, False)", lines[2]);  // a panel that is full: under everything, and said so
+        Assert.Equal("True", lines[3]);             // a decoration holds it
     }
 }
