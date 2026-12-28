@@ -6235,8 +6235,18 @@ class Composer:
         for what in self._palette_classic:
             self.report.append(CUSTOM_CLASSIC_PART_REPORT + "control|%s|%s" % (name, what))
         # ctl= naming a typedef: composed BOUND (TYPEDEF_BOUND_REPORT), its holder made after layout
-        bound = None if custom else self._typedef_binding(el, tree, name, "control",
-                                                          plain_look=force in (None, "stdRing") and not xctl and look_key is None)
+        # (a palette's look is bound inside too: until 2026-12-28 palette= dropped the ctlInside= beside it in silence,
+        # NI's XY Multi Plot.vi and Test Boards_OBJECT.vi)
+        bound = None
+        if custom and el.get("ctlInside") is not None:
+            try:
+                bound = with_ctl_inside(tree, parse_ctl_inside(el.get("ctlInside")))
+            except NotBindable as ex:
+                raise Unsupported("%s %r: ctlInside= cannot be bound (%s) - without it these fields are composed plain"
+                                  % (el.tag, name, ex))
+        elif not custom:
+            bound = self._typedef_binding(el, tree, name, "control",
+                                          plain_look=force in (None, "stdRing") and not xctl and look_key is None)
         if bound is not None:
             self.typedef_binds.append(("fp", fpdco, fpdco.find("ddo"), bound, self._bound_ctl(el, bound)))
         self._listbox_rsrc = None

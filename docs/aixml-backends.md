@@ -5722,6 +5722,12 @@ carried in attributes and trailers of our own (`docs/aixml-reference.md`: `ctlIn
   `lvai_generate_vi` runs, the four checked log nothing.
 - **LabVIEW evaluates the composed conditions itself**: seven VIs saved with a wrong `TARGET_BITNESS` (64 on a 32-bit
   LabVIEW), so that it had to, ran the right frame - `||`, `&&`, `&&` before `||`, and parentheses.
+- **`palette=` beside `ctlInside=`** dropped the typedefs in silence until the test of the finished branch found it (NI's
+  XY Multi Plot.vi, Test Boards_OBJECT.vi: `Silver Array` with a typedef in its cluster). Both are kept now, in all 34
+  of NI's examples that have a `ctlInside=` and compose.
+- **How far `palette=` reaches:** of 3021 controls with such a look in NI's examples, 2638 have it again after export and
+  generation. The other 383 come in LabVIEW's own look, with a `NOTE`: most Silver graphs and charts, arrays of two or
+  more dimensions, some arrays of one, complex and extended numerics.
 - **An override made from the file** keeps its parent's terminal places, equal to NI's provider.
 - **Still refused, by name:** .NET Core and ActiveX nodes with callbacks, Web Browser, 3D scene and MATLAB, timed
   structures, Shared Variable nodes, digital waveform and digital table, `graph21721`, XNodes, a tab control as anything but

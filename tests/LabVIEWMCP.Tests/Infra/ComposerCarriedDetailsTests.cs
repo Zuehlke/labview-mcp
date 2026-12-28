@@ -56,6 +56,24 @@ public sealed class ComposerCarriedDetailsTests
         Assert.Equal(1, vi.Diagram!.Descendants().Count(e => (string?)e.Attribute("class") == "typeDef"));
     }
 
+    /// <summary>A palette's look dropped the typedefs beside it in silence until 2026-12-28 (NI's XY Multi Plot.vi).</summary>
+    [Fact]
+    public async Task Typedefs_inside_a_cluster_or_array_of_a_palettes_look_are_bound_too()
+    {
+        const string job = "cluster{double.Gain,uint16{Off,Run,Pause}.Mode}";
+        var ctl = Mode.Replace(@"\", @"\5C");
+        if (await ComposeAsync($$"""
+            <Control _name="Job" type="{{job}}" palette="Silver Cluster" uid="4201" uid_parent="root" value="[1,0]" outputs="value:" ctlInside="Mode={{ctl}}"/>
+            <Control _name="Jobs" type="array{{{job}}}" palette="Silver Array" uid="4202" uid_parent="root" value="[]" outputs="value:" ctlInside="[].Mode={{ctl}}"/>
+            """) is not { } vi) return;
+        Assert.True(vi.Exit == 0, vi.Output);
+        Assert.Equal(2, vi.Panel!.Descendants().Count(e => (string?)e.Attribute("class") == "typeDef"));
+        var read = XDocument.Parse(vi.Read[..(vi.Read.IndexOf("</VI>", StringComparison.Ordinal) + 5)]).Descendants("Control").ToList();
+        Assert.All(read, e => Assert.EndsWith("Mode=" + ctl, (string?)e.Attribute("ctlInside"), StringComparison.OrdinalIgnoreCase));
+        if (!vi.Output.Contains("no such palette control"))
+            Assert.Equal(["Silver Cluster", "Silver Array"], read.Select(e => (string?)e.Attribute("palette")));
+    }
+
     [Theory]
     [InlineData("Nowhere=C:\\5Cx.ctl", "there is no 'Nowhere' in it")]
     [InlineData("Gain", "each entry is")]
