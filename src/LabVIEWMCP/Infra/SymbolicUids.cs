@@ -165,6 +165,7 @@ internal static class SymbolicUids
         foreach (var element in document.Descendants())
             foreach (var attribute in element.Attributes())
                 attribute.Value = Substitute(attribute.Name.LocalName, attribute.Value, map);
+        AixmlTrailers.Rename(document, map.ToDictionary(p => p.Key, p => p.Value.ToString(), StringComparer.Ordinal), nets: true);
 
         var target = RewrittenPath(aixmlPath);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);

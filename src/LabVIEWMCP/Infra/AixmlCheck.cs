@@ -2017,6 +2017,7 @@ internal static class AixmlCheck
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var pairsMoved = new HashSet<XElement>();
+        var raised = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var element in withUid)
         {
@@ -2043,6 +2044,7 @@ internal static class AixmlCheck
             // `_id` ON A NODE is a uid too: the right border node of an In Place Element Structure
             // names its left partner with it, and left behind it named nothing (`no left Data Value
             // Reference Read / Write Element 6`, issue #291). A Tunnel's `_id` is `In1`, no uid.
+            if (!isDuplicate) raised[uid] = replacement;
             if (!isDuplicate)
                 foreach (var child in root.DescendantsAndSelf())
                 {
@@ -2066,6 +2068,7 @@ internal static class AixmlCheck
                       + $"\"{replacement}\", with its uid_parent and _id references carried along.",
                 replacement));
         }
+        AixmlTrailers.Rename(document, raised);
 
         // AN ENUM VALUE THAT IS A LABEL is repairable because the label names exactly one item -
         // there is nothing to guess. LabVIEW discards it and writes 0 (measured), so leaving it
