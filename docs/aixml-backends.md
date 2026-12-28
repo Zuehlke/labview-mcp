@@ -5717,9 +5717,11 @@ carried in attributes and trailers of our own (`docs/aixml-reference.md`: `ctlIn
 - **#309** needed nothing more: the proposed branch came in with `main` (#331). NI's 65 examples with an uninitialised
   register or Feedback Node: the `srtype` line their export carries types every one of them; without it 44 compose. A
   type that only depends on itself has to be written, and the refusal says how.
-- **Loaded in LabVIEW 2026:** each construct above on the example it came from, executable. Some composed copies log
-  `Wiring insanity found and fixed` (a joint of the composer's own wire route), which NI's files do not and which breaks
-  nothing.
+- **Loaded in LabVIEW 2026:** each construct above on the example it came from, executable. Straight from the composer
+  some copies log `Wiring insanity found and fixed` (a joint of its own wire route); after `lvai_layout_diagram`, which
+  `lvai_generate_vi` runs, the four checked log nothing.
+- **LabVIEW evaluates the composed conditions itself**: seven VIs saved with a wrong `TARGET_BITNESS` (64 on a 32-bit
+  LabVIEW), so that it had to, ran the right frame - `||`, `&&`, `&&` before `||`, and parentheses.
 - **An override made from the file** keeps its parent's terminal places, equal to NI's provider.
 - **Still refused, by name:** .NET Core and ActiveX nodes with callbacks, Web Browser, 3D scene and MATLAB, timed
   structures, Shared Variable nodes, digital waveform and digital table, `graph21721`, XNodes, a tab control as anything but
