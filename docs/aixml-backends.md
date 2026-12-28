@@ -5692,6 +5692,11 @@ Measured on LabVIEW 2026 (32-bit): NI's file and ours were loaded one after the 
   is kept.
 - **#320, composed now:** `cluster{}`; a Build Array nobody wired; a Python Node without a return type
   (`Void`); the class `LV.SceneClipPlane`. **#319:** the `ref{DataLog}{...}` constant.
+- **A channel on the pane of Call By Reference is refused** (`Channel Basics Lesson 5.vi`): composed, LabVIEW
+  said `two terminals of different types` twice, `main`'s composer as well. The pane needs the instance's
+  `)Channel.ctl` typedef, which `type=` spells as a bare queue. Of NI's 155 channel examples only this one changed.
+- **All 124 other files** of the 130-example sample that compose are executable in LabVIEW, 14 DQMH members
+  checked inside a copy of their library, and none leaves an `Insane` line in the log.
 - **Still refused:** a set inside an array, channels, a digital waveform's node, a MATLAB case tunnel no
   typed wire reaches, `LV.SceneGraphDisplay.Redraw`.
 

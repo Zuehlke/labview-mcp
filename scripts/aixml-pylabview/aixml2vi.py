@@ -10896,6 +10896,15 @@ class Composer:
                     raise Unsupported("Call %s: a channel endpoint on the panel (%r) is the instance's "
                                       ")Channel.ctl typedef, which AIXML writes as a bare queue refnum - "
                                       "not composable yet" % (el.get("uid"), unescape(panel_refs[0].get("_name") or "")))
+                # the same typedef on the pane of a CALL BY REFERENCE, whose type= spells it as the bare
+                # queue: LabVIEW loaded NI's Channel Basics Lesson 5 with `two terminals of different
+                # types`, twice (2026-12-28)
+                by_ref = [e for e in self.doc.iter("Node") if e.get("_name") == "Call By Reference"
+                          and "ref{Queue}" in (e.get("type") or "").replace(" ", "")]
+                if by_ref:
+                    raise Unsupported("Call %s: a channel on the pane of Call By Reference %s is the instance's "
+                                      ")Channel.ctl typedef, which AIXML writes as a bare queue refnum - "
+                                      "not composable yet" % (el.get("uid"), by_ref[0].get("uid")))
                 inst_dir = os.path.dirname(os.path.dirname(lp))
                 qual = "%s.lvlib:%s" % (link[1][2], link[1][-1])
                 res = self.resolver.resolve(qual, [inst_dir] + list(self.search_dirs), getattr(self, "caller_file", None))

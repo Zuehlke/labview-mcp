@@ -148,6 +148,24 @@ public sealed class ComposerOpenFindingsTests
         }
     }
 
+    /// <summary>Composed, LabVIEW answered "two terminals of different types" twice: the pane of the call spells a channel as
+    /// the bare queue refnum. A VI that cannot run is refused, not written.</summary>
+    [Fact]
+    public async Task A_channel_on_the_pane_of_call_by_reference_is_refused()
+    {
+        if (ShippingExamples.Find(@"Channels\Basics\Channel Basics Lesson 5.vi") is not { } example) return;
+        if (AixmlComposer.Locate(out _) is not { } setup) return;
+        using var tree = new TempTree("lvmcp-findings-");
+        string xml = tree.PathOf("probe.xml"), vi = tree.PathOf("Out.vi");
+        var read = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"), [example, xml], 300, default);
+        Assert.True(read.ExitCode == 0, read.StdErr);
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "aixml2vi.py"),
+            [xml, vi, "--search", Path.GetDirectoryName(example)!], 300, default);
+        Assert.NotEqual(0, run.ExitCode);
+        Assert.Contains("UNSUPPORTED", run.StdOut + run.StdErr);
+        Assert.False(File.Exists(vi));
+    }
+
     /// <summary>The Y array inside a waveform constant is anchored from the cluster's first field, and that field lies at the
     /// cluster's negated place on the diagram - as in NI's file, whose pair is (-28, -68) as well.</summary>
     [Fact]
