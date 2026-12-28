@@ -4907,7 +4907,7 @@ class Composer:
         cluster{K,V}. The array's index display keeps the donor's own uint32."""
         kind = "set" if tree.get("Type") == "Set" else "map"
         parts = self.SET_PARTS if kind == "set" else self.MAP_PARTS
-        if in_array or prefix not in parts or self.parts.get(parts[prefix]) is None:
+        if in_array == "array" or prefix not in parts or self.parts.get(parts[prefix]) is None:
             raise Unsupported("no %s part for a %s%s" % (prefix, kind, " inside an array" if in_array else ""))
         kv = [c for c in tree if c.tag == "TypeDesc"]
         holder, donor_types, src = self.instantiate(parts[prefix])
@@ -5165,7 +5165,7 @@ class Composer:
                 y, w = y0, 0
                 kids = []
                 for f in fields(tree):
-                    child, _, h, cw = self.build_ddo(f, is_ind, prefix, "SL__arrayElement", in_array)
+                    child, _, h, cw = self.build_ddo(f, is_ind, prefix, "SL__arrayElement", in_array and "array")
                     if prefix == "const" and in_array and child.get("class") == "stdNum":
                         cw = self._narrow_array_field(child)
                     elif in_array and child.get("class") == "indArr":
@@ -5248,7 +5248,7 @@ class Composer:
                             e.attrib.pop("_t", None)
                     kids.append(old)
                 elif old is not None:
-                    child, _, h, cw = self.build_ddo(elem, is_ind, prefix, "ddo", True)
+                    child, _, h, cw = self.build_ddo(elem, is_ind, prefix, "ddo", "array")
                     place_obj(child, *lvheap.parse_bounds(old.find("bounds").text)[:2])
                     if child.get("class") == old.get("class") and child.get("class") != "stdClust":
                         # an element of the same kind takes the donor element's exact box: a
@@ -14136,7 +14136,7 @@ class Composer:
                     e.text = "TypeID(%d)" % self.heap_tid(elem)
                     e.attrib.pop("_t", None)
             return [old]
-        child, _, h, w = self.build_ddo(elem, is_ind, "fpdco", "ddo", True)
+        child, _, h, w = self.build_ddo(elem, is_ind, "fpdco", "ddo", "array")
         place_obj(child, ct, cl)
         ddo.insert(list(ddo).index(ddo.find("MouseWheelSupport")) + 1, child)
         self._fit_panel_array(ddo, child, (ct, cl, cb, cr))
@@ -19971,6 +19971,13 @@ class Composer:
                     return None
                 dt, dl = lvheap.parse_bounds(doc.text)[:2]
                 pt, pl = lvheap.parse_bounds(e.findtext("paneHierarchy/bounds") or "(0, 0, 0, 0)")[:2]
+                around = parent.get(parent.get(parent.get(e)))      # its array, the parts list, the collection
+                if around is not None and around.get("class") in COLLECTION_CLASSES and e.findtext("savedSize"):
+                    # the VALUE of a map is a set or a map: from the outer entry's first field, plus the entry's edge -
+                    # NI's Registration Map Usage.vi (diagram) and Register For Hotel.vi (panel) agree, 2026-12-28
+                    ft, fl = lvheap.parse_bounds(e.findtext("savedSize"))[:2]
+                    et, el_ = lvheap.parse_bounds(e.findtext("bounds"))[:2]
+                    return (v - ft + et, h - fl + el_)
                 if heap is self.fp:
                     # ON A PANEL the cluster's docBounds is -(its own place) in LabVIEW's files
                     # (NI's converter: a cluster at (469, 400) carries (-469, -400), its map field
@@ -20013,6 +20020,9 @@ class Composer:
                     continue
                 at, al = lvheap.parse_bounds(arr.findtext("bounds"))[:2]
                 v, h = frame[0] + at, frame[1] + al
+                saved = clust.findtext("savedSize")
+                if saved:       # it IS the negated place; the set part's donor stood in a frame of its own
+                    v0, h0 = (-x for x in lvheap.parse_bounds(saved)[:2])
                 dv, dh = -(v - v0), -(h - h0)
                 if not (dv or dh):
                     continue
