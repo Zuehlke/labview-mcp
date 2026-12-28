@@ -29,7 +29,8 @@ internal static partial class AixmlTrailers
                     "uid" => New(value),
                     "uids" => string.Join(',', value.Split(',').Select(New)),
                     "at" or "page" when kind == "place" => string.Join(' ', value.Split(' ').Select(entry =>
-                        entry.IndexOf(':') is > 0 and var colon ? New(entry[..colon]) + entry[colon..] : entry)),
+                        // uid:top,left or, for what lies in a cluster or array, uid.0.e:...
+                        entry.IndexOfAny(['.', ':']) is > 0 and var end ? New(entry[..end]) + entry[end..] : entry)),
                     "net" when nets && value.IndexOf('.') is > 0 and var dot => New(value[..dot]) + value[dot..],
                     _ => value,
                 };

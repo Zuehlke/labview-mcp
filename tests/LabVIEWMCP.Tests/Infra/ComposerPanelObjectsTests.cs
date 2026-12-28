@@ -89,7 +89,7 @@ public sealed class ComposerPanelObjectsTests
         Assert.Equal("(10, 20, 60, 400)", objects[1].Element("bounds")!.Value);
         Assert.StartsWith("\"Overview: a", objects[1].Element("textRec")!.Element("text")!.Value);
         Assert.Contains("<?lvmcp place at=\"4203:", vi.Read);
-        Assert.Contains(" 4201:100,40 4202:100,240,h\"", vi.Read);
+        Assert.Matches(" 4201:100,40,\\S* 4202:100,240,\\S*,h[ \"]", vi.Read);
         Assert.Contains("[&quot;Overview&quot;, &quot;bold&quot;], [&quot;: a &lt; ü\\\\nsecond line&quot;", vi.Read);
         Assert.Contains("text=\"+\" style=\"size:36\"", vi.Read);
         Assert.Contains("bounds=\"80,10,140,420\" image=\"-303\"", vi.Read);
@@ -136,7 +136,8 @@ public sealed class ComposerPanelObjectsTests
     {
         if (await ComposeAsync(Controls, "") is not { } vi) return;
         Assert.All(OnPanel(vi.Panel), o => Assert.Equal("fPDCO", Class(o)));
-        Assert.DoesNotContain("lvmcp place", vi.Read);
+        Assert.DoesNotContain("lvmcp paneltext", vi.Read);
+        Assert.Contains("<?lvmcp place at=", vi.Read);      // a panel's places and sizes are always read (issue #325)
     }
 
     [Fact]
@@ -160,7 +161,7 @@ public sealed class ComposerPanelObjectsTests
         Assert.Equal(["label", "fPDCO"], pages[1]);
         Assert.Equal("(100, 40, 300, 340)", tab.Element("bounds")!.Value);
         Assert.Equal(["4F6E65", "54776F"], tab.Element("tabControlPageInfoArray")!.Elements().Select(p => p.Element("caption")!.Value));
-        Assert.Contains("page=\"4210:1\" at=\"4202:70,30\"", vi.Read);
+        Assert.Contains("page=\"4210:1\" at=\"4202:70,30,", vi.Read);
         Assert.Contains("uint32{One,Two}", vi.Read);
         // the arrow buttons of the enum inside keep both of their pictures
         var ring = tab.Element("partsList")!.Elements().First(p => Class(p) == "stdRing");
@@ -208,6 +209,6 @@ public sealed class ComposerPanelObjectsTests
         var read = await File.ReadAllTextAsync(xml);
         Assert.Contains("bounds=\"241,228,271,441\" text=\"Weather Data Simulator\"", read);
         Assert.Contains("bounds=\"412,180,415,481\"", read);
-        Assert.Matches("<\\?lvmcp place at=\"[^\"]*:357,396 [^\"]*:300,180", read);
+        Assert.Matches("<\\?lvmcp place at=\"[^\"]*:357,396,[^\"]*:300,180,", read);
     }
 }

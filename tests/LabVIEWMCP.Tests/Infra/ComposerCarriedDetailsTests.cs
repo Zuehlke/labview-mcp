@@ -133,6 +133,64 @@ public sealed class ComposerCarriedDetailsTests
         Assert.All(node.Elements("termList").Descendants("termBounds"), t => Assert.True(Box((string?)t)[2] <= box[2] - box[0], $"{t} in {node.Element("bounds")}"));
     }
 
+    /// <summary>Where a control stands, its size, its label's place and the same of every field (issue #325).</summary>
+    [Fact]
+    public async Task Sizes_and_places_come_back_exactly_also_two_clusters_deep()
+    {
+        string[] entries = ["4201:20,30,s60x210,l-17,0", "4202:20,300,s36x140,h", "4203:120,30,s200x300,l-17,0", "4203.0:20,10,s28x80,l-17,0",
+            "4203.1:70,10,s110x200,l-17,0", "4203.1.0:20,5,s30x90,l-17,0", "4203.1.1:20,120,s21x50,l-17,0", "4204:360,80,s100x120,l-17,0"];
+        if (await ComposeAsync("""
+            <Control _name="Name" type="string" uid="4201" uid_parent="root" value="" outputs="value:"/>
+            <Control _name="Run" type="bool" uid="4202" uid_parent="root" value="false" outputs="value:"/>
+            <Control _name="Job" type="cluster{double.Gain,cluster{string.Id,bool.On}.Inner}" uid="4203" uid_parent="root" value="[1,[,false]]" outputs="value:"/>
+            <Control _name="List" type="array{double}" uid="4204" uid_parent="root" value="[1,2]" outputs="value:"/>
+            """, $"<?lvmcp place at=\"{string.Join(' ', entries)}\"?>") is not { } vi) return;
+        Assert.True(vi.Exit == 0, vi.Output);
+        foreach (var entry in entries[..^1]) Assert.Contains(entry, vi.Read);
+        // the array's frame takes whole elements only: one that ended in a part of one was "Insane {graphics}" on load
+        var list = vi.Panel!.Descendants().Single(e => (string?)e.Attribute("class") == "indArr");
+        int[] Box(XElement e) => ((string)e.Element("bounds")!).Trim('(', ')').Split(',').Select(int.Parse).ToArray();
+        var (cell, element) = (Box(list.Element("partsList")!.Elements().Single(p => (string?)p.Element("partID") == "28")), Box(list.Element("ddo")!));
+        Assert.Equal(0, (cell[2] - cell[0]) % (element[2] - element[0]));
+        Assert.Equal(0, (cell[3] - cell[1]) % (element[3] - element[1]));
+    }
+
+    [Fact]
+    public async Task A_quote_in_an_enum_item_comes_back()
+    {
+        if (await ComposeAsync("""
+            <Control _name="Mode" type="uint16{a &quot;b&quot;,c}" uid="4201" uid_parent="root" value="0" outputs="value:"/>
+            """) is not { } vi) return;
+        Assert.True(vi.Exit == 0, vi.Output);
+        Assert.Contains("uint16{a &quot;b&quot;,c}", vi.Read);
+    }
+
+    /// <summary>A palette's look is read off its parts and built from NI's own .ctl; one this LabVIEW lacks is a note, never a refusal.</summary>
+    [Fact]
+    public async Task A_palette_look_comes_back_and_an_unknown_one_is_named()
+    {
+        if (await ComposeAsync("""
+            <Control _name="Stop" type="bool" uid="4201" uid_parent="root" value="false" outputs="value:" palette="Silver Stop Button"/>
+            <Control _name="Level" type="int32" uid="4202" uid_parent="root" value="3" outputs="value:" palette="Silver Numeric Control"/>
+            <Indicator _name="Jobs" type="cluster{double.Gain,string.Id}" uid="4203" uid_parent="root" value="[1,]" inputs="value:" palette="Silver Cluster"/>
+            <Control _name="Mode" type="uint16{a,b}" uid="4204" uid_parent="root" value="0" outputs="value:" palette="Silver Nothing"/>
+            """) is not { } vi) return;
+        Assert.True(vi.Exit == 0, vi.Output);
+        Assert.Contains("NOTE: 'Mode' is composed in LabVIEW's own look, not as palette 'Silver Nothing'", vi.Output);
+        if (vi.Output.Contains("'Stop' is composed in LabVIEW's own look")) return;      // no LabVIEW here
+        foreach (var name in new[] { "Silver Stop Button", "Silver Numeric Control", "Silver Cluster" })
+            Assert.Contains($"palette=\"{name}\"", vi.Read);
+        Assert.DoesNotContain("customControl", vi.Output);      // the server would hand that to LabVIEW's Replace
+    }
+
+    [Fact]
+    public void Renumbering_follows_into_the_fields_of_a_place_line()
+    {
+        var doc = XDocument.Parse("<VI/><?lvmcp place at=\"10:1,2,s3x4 10.0.e:5,6 101:7,8\"?>");
+        AixmlTrailers.Rename(doc, new Dictionary<string, string> { ["10"] = "4200" });
+        Assert.Equal("place at=\"4200:1,2,s3x4 4200.0.e:5,6 101:7,8\"", doc.Nodes().OfType<XProcessingInstruction>().Single().Data);
+    }
+
     /// <summary>NI's examples of channels, their instances being on this machine once LabVIEW has loaded the originals.</summary>
     [Theory]
     [InlineData(@"Channels\Basics\Channel Basics Lesson 7.vi", "channel:487.channel", 2)]          // two writers, one wire

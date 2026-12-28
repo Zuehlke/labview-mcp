@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's .
 import aixml2vi  # noqa: E402
 import linkcache  # noqa: E402
 import lvheap  # noqa: E402
+import palettes  # noqa: E402
 import panel_objects  # noqa: E402
 import resolve  # noqa: E402
 
@@ -2223,6 +2224,7 @@ class Reader:
                 self._ring(el, ring, t)
             if ddo.get("class") == "stdBool" or (ddo.get("class") == "stdRing" and el.get("style") == "Ring"):
                 self._look(el, ddo, "ind" if ind else "ctl")
+            self._palette(el, ddo, ind)
             if cls == "tableControl":
                 el.set("style", "Table")
             elif cls == "stdComboBox":
@@ -2670,6 +2672,16 @@ class Reader:
         21602: "Pict Ring (modern)", 21603: "Text & Pict Ring (modern)", 21924: "CheckBox (modern)",
         21925: "Pict Ring (system)",
     }
+
+    def _palette(self, el, ddo, ind):
+        """`palette=`: the object of NI's Silver or Fuse palette this control is (palettes.py, issue #325)."""
+        if ddo.get("class") in ("typeDef", "radioClust", "xControl", "tabControl"):
+            return
+        self.palette_images = getattr(self, "palette_images", {})
+        name = palettes.named(ddo, self.b, self.palette_images, bool(ind))
+        if name is not None:
+            el.set("palette", escape(name))
+            self.notes[:] = [n for n in self.notes if not n.startswith("look not carried: %s %r is " % (el.tag, label_text(ddo)))]
 
     def _look(self, el, ddo, direction):
         """A Boolean's or ring's LOOK (issue #186): its annex rsrcID is the palette object's style

@@ -56,6 +56,283 @@ def body_offset(ddo):
     return t, l
 
 
+# ---- a control's size, its label's place, its fields ---------------------------------------------------------------
+#
+# howGrow is a bit mask, read off every fifth of NI's examples (7 854 objects, 2026-12-28): how a part follows the one
+# its masterPart names. 0x30 stretches across, 0xC0 down; 0x2 hangs on the right edge, 0x8 on the lower one; held on both
+# sides (0x3, 0xC, and 0x300, 0xC00) it stays in the middle, as a button's text does; else it stays.
+
+SIZED = ("stdNum", "stdString", "stdPath", "stdBool", "stdRing", "stdComboBox", "stdClust", "indArr", "stdPict", "typeDef",
+         "listbox", "tableControl", "stdTag", "stdLvVariant", "stdGraph", "stdSlide")
+
+
+def body_of(ddo):
+    """The part a control's label belongs to; inside a typedef's holder, the instance's."""
+    label = part(ddo, "16")
+    body = part(ddo, label.findtext("masterPart")) if label is not None else None
+    if body is None and ddo.get("class") not in (None, "typeDef"):
+        body = next((p for p in parts(ddo) if p.findtext("partID") == "9"), None)
+    if body is not None and ddo.get("class") == "typeDef":
+        return body_of(body)
+    return body if body is not None and body.find("bounds") is not None else None
+
+
+def size_of(ddo):
+    """(height, width) of the body, or None for a class whose parts this does not know how to stretch."""
+    inner = ddo
+    while inner is not None and inner.get("class") == "typeDef":
+        label = part(inner, "16")
+        inner = part(inner, label.findtext("masterPart")) if label is not None else None
+    if inner is None or inner.get("class") not in SIZED:
+        return None
+    body = body_of(inner)
+    if body is None:
+        return None
+    t, l, b, r = bounds(body)
+    return b - t, r - l
+
+
+def field_objs(ddo):
+    """[(step, the object)] inside a cluster, an array or a typedef's holder of one: a cluster's fields by their number,
+    an array's element as `e`."""
+    while ddo is not None and ddo.get("class") == "typeDef":
+        return []                       # its .ctl brings them
+    if ddo.get("class") == "indArr":
+        e = ddo.find("ddo")
+        return [("e", e)] if e is not None else []
+    pane = ddo.find("paneHierarchy")
+    if ddo.get("class") != "stdClust" or pane is None or pane.find("zPlaneList") is None:
+        return []
+    by_uid = {o.get("uid"): o for o in pane.find("zPlaneList")}
+    return [(str(i), by_uid[r.get("uid")]) for i, r in enumerate(ddo.find("ddoList") if ddo.find("ddoList") is not None else [])
+            if r.get("uid") in by_uid]
+
+
+def label_spot(ddo):
+    """(top, left) of the label from the body's top left, or None: hidden, or none."""
+    label = part(ddo, "16")
+    if label is None or flags(label) & HIDDEN or label.find("bounds") is None:
+        return None
+    dy, dx = body_offset(ddo)
+    t, l = bounds(label)[:2]
+    return t - dy, l - dx
+
+
+def geometry(ddo, at, top=True):
+    """`40,60,s25x100,l-17,0,h`: the entry of one object, `at` its body's place."""
+    size, spot = size_of(ddo), label_spot(ddo)
+    label = part(ddo, "16")
+    return "%d,%d%s%s%s" % (at[0], at[1], ",s%dx%d" % size if size else "", ",l%d,%d" % spot if spot else "",
+                            ",h" if label is not None and flags(label) & HIDDEN else "")
+
+
+def is_error_cluster(ddo):
+    kids = [o for _, o in field_objs(ddo)]
+    return ddo.get("class") == "stdClust" and [k.get("class") for k in kids] == ["stdBool", "stdNum", "stdString"] \
+        and [raw_text(part(k, "16")) if part(k, "16") is not None else "" for k in kids] == ["status", "code", "source"]
+
+
+def inner_geometry(ddo, uid, frame):
+    """The entries of what lies in a cluster or array: `87.0:5,5,s23x100`, places from the pane's top left. A field is
+    SHOWN at its own place + the cluster's on the panel (`frame`) + the pane's in the cluster + `origin` (h, v): true
+    to the pixel wherever a cluster lies on the panel itself. The palette's error cluster needs none."""
+    out = []
+    if is_error_cluster(ddo):
+        return out
+    pane = ddo.find("paneHierarchy") if ddo.get("class") == "stdClust" else None
+    add = corner = (0, 0)
+    if pane is not None:
+        pt, pl, pb, pr = bounds(pane)
+        h, v = [int(x) for x in (pane.findtext("origin") or "0, 0").strip("() ").split(",")[:2]]
+        add, corner = (frame[0] + pt + v, frame[1] + pl + h), (pt, pl)      # a cluster in this one counts without the origin
+    kids = field_objs(ddo)
+    if pane is not None:
+        spots = [bounds(o) for _, o in kids]
+        if any(b[2] + add[0] < 0 or b[3] + add[1] < 0 or b[0] + add[0] > pb - pt or b[1] + add[1] > pr - pl for b in spots):
+            return out                  # scrolled, or a frame this does not know (a page, a group)
+    for step, o in kids:
+        t, l = bounds(o)[:2]
+        dy, dx = body_offset(o)
+        at = (0, 0) if step == "e" else (t + dy + add[0], l + dx + add[1])
+        text = geometry(o, at, False)
+        if step == "e":
+            text = text.replace("0,0,", "", 1).replace(",h", "")
+            if size_of(o) is None:
+                text = ""
+        if text:
+            out.append("%s.%s:%s" % (uid, step, text))
+        # an array's element, and what is in it, lies from the array's top left
+        out += inner_geometry(o, "%s.%s" % (uid, step), (frame[0] + corner[0] + t, frame[1] + corner[1] + l))
+    return out
+
+
+def stretch(ddo, height, width):
+    """The control with a body of this size: every part follows by its howGrow, a part of a part likewise."""
+    if ddo.get("class") == "typeDef":
+        label = part(ddo, "16")
+        inner = part(ddo, label.findtext("masterPart")) if label is not None else None
+        if inner is None or size_of(inner) is None:
+            return
+        old = bounds(inner)
+        stretch(inner, height, width)
+        new = bounds(inner)
+        t, l, b, r = bounds(ddo)
+        ddo.find("bounds").text = lvheap.fmt_bounds((t, l, b + new[2] - old[2], r + new[3] - old[3]))
+        return
+    body = body_of(ddo)
+    t, l, b, r = bounds(body)
+    dh, dw = height - (b - t), width - (r - l)
+    if not dh and not dw:
+        return
+    delta = {id(body): (0, 0, dh, dw)}              # part -> how its top, left, bottom, right move
+    every = [p for p in parts(ddo) if p.find("bounds") is not None]
+    by_id = {}
+    for p in every:
+        by_id.setdefault(p.findtext("partID"), p)
+
+    def moved(p, seen=()):
+        if id(p) in delta:
+            return delta[id(p)]
+        m = by_id.get(p.findtext("masterPart"))
+        mt, ml, mb, mr = moved(m, seen + (id(p),)) if m is not None and m is not p and id(m) not in seen else (0, 0, dh, dw)
+        how = int(p.findtext("howGrow") or 0)
+        def follow(low, high, both, mid, wide_mid, end):
+            if how & both == both:
+                return low, high
+            if how & mid == mid or how & wide_mid == wide_mid:
+                return ((low + high) // 2,) * 2
+            return (high, high) if how & end else (low, low)
+        down = follow(mt, mb, 0xC0, 0xC, 0xC00, 0x8)
+        across = follow(ml, mr, 0x30, 0x3, 0x300, 0x2)
+        if p.get("class") == "scale" and m is not None and m is not p:
+            # an axis keeps to the side of the plot it lies on, though howGrow says only that it stretches along it
+            (st, sl, sb, sr), (bt, bl, bb, br) = bounds(p), bounds(m)
+            if how & 0xF0 == 0x30 and st + sb > bt + bb:
+                down = (mb, mb)
+            elif how & 0xF0 == 0xC0 and sl + sr > bl + br:
+                across = (mr, mr)
+        if how == 0x1000 and ddo.get("class") == "stdGraph" and p.findtext("partID") not in ("16", "82") and m is body:
+            # a graph's legends and palettes say nothing: they keep to the side of the frame they hang on
+            pt, pl, pb, pr = bounds(p)
+            down = (dh, dh) if pt + pb > t + b else (0, 0)
+            across = (dw, dw) if pr >= r - 2 and pl > l + 40 else (0, 0)
+        delta[id(p)] = (down[0], across[0], down[1], across[1])
+        return delta[id(p)]
+    for p in every:                         # a button's faces carry its size of their own
+        for face in p.iter("SL__arrayElement"):
+            f = face.find("Bounds") if face.get("class") == "SubCosm" else None
+            (pt, pl, pb, pr), d = bounds(p), moved(p)
+            if f is not None and all(abs(a - b) <= 8 for a, b in zip(lvheap.parse_bounds(f.text), (0, 0, pb - pt, pr - pl))):
+                f.text = lvheap.fmt_bounds((0, 0, pb - pt + d[2] - d[0], pr - pl + d[3] - d[1]))
+    rects = {s.findtext("partID"): s.find("scaleRect") for s in ddo.iter("SL__arrayElement") if s.get("class") == "ScaleData"}
+    for p in every:
+        d = moved(p)
+        p.find("bounds").text = lvheap.fmt_bounds(tuple(v + x for v, x in zip(bounds(p), d)))
+        if p.get("class") == "scale":
+            stretch_scale(p, d, rects.get(p.findtext("partID")))
+    pane = ddo.find("paneHierarchy")
+    if ddo.get("class") == "stdClust" and pane is not None:
+        t, l, b, r = bounds(pane)
+        pane.find("bounds").text = lvheap.fmt_bounds((t, l, b + dh, r + dw))
+        for p in parts(pane):           # its own frame, scroll bars and their corner
+            if p.find("bounds") is not None and p.findtext("partID") in ("28", "39", "38", "44"):
+                n, (t, l, b, r) = p.findtext("partID"), bounds(p)
+                p.find("bounds").text = lvheap.fmt_bounds((t + (dh if n in ("38", "44") else 0), l + (dw if n in ("39", "44") else 0),
+                                                           b + dh, r + dw))
+        doc = pane.find("docBounds")
+        if doc is not None:
+            t, l, b, r = lvheap.parse_bounds(doc.text)
+            doc.text = lvheap.fmt_bounds((t, l, max(b, b + dh), max(r, r + dw)))
+    fit_box(ddo)
+
+
+def stretch_scale(scale, d, rect):
+    """A scale's ends and its rectangle are ABSOLUTE panel places (aixml2vi.shift_scale_ends): they go with its edges. The
+    lower end is the left one across and the bottom one down; its name stands in the middle."""
+    dyn = scale.find("dynBounds")
+    for e in (dyn, rect):
+        if e is not None and e.text:
+            e.text = lvheap.fmt_bounds(tuple(v + x for v, x in zip(lvheap.parse_bounds(e.text), d)))
+    t, l, b, r = lvheap.parse_bounds(dyn.text) if dyn is not None and dyn.text else bounds(scale)
+    across = d[3] != d[1] if (d[3] != d[1]) != (d[2] != d[0]) else r - l > b - t
+    for tag, x in (("scaleRMin32", d[1] if across else d[2]), ("scaleRMax32", d[3] if across else d[0])):
+        e = scale.find(tag)
+        if e is not None and re.fullmatch(r"-?\d+", (e.text or "").strip()):
+            e.text = str(int(e.text) + x)
+    name = part(scale, "94")
+    if name is not None and name.find("bounds") is not None:
+        t, l, b, r = bounds(name)
+        half = ((d[3] - d[1]) if across else (d[2] - d[0])) // 2
+        name.find("bounds").text = lvheap.fmt_bounds((t, l + half, b, r + half) if across else (t + half, l, b + half, r))
+
+
+def extent(ddo):
+    """What a control's visible parts cover."""
+    seen = [b for b in (bounds(p) for p in parts(ddo) if p.findtext("partID") and not flags(p) & HIDDEN) if b[2] > b[0] or b[3] > b[1]]
+    return tuple(f(b[i] for b in seen) for i, f in enumerate((min, min, max, max))) if seen else None
+
+
+def fit_box(ddo):
+    """A control's own bounds go exactly round its visible parts, everything in it placed from their top left: all of
+    5 000 controls of NI's examples but the Silver Booleans, whose glow reaches past them (2026-12-28). What moves here
+    moves nothing on the panel."""
+    now = extent(ddo)
+    if now is None:
+        return
+    t, l, b, r = bounds(ddo)
+    if ddo.get("class") == "stdBool" and now[0] == 7 and now[1] == 5:
+        now = (0, 0, now[2] + 7, now[3] + 5)
+    up, left, low, right = now
+    ddo.find("bounds").text = lvheap.fmt_bounds((t + up, l + left, t + low, l + right))
+    if up or left:
+        for p in [p for p in parts(ddo) if p.findtext("partID") and p.find("bounds") is not None] + [
+                x for x in (ddo.find("paneHierarchy"), ddo.find("ddo")) if x is not None and x.find("bounds") is not None]:
+            b = bounds(p)
+            p.find("bounds").text = lvheap.fmt_bounds((b[0] - up, b[1] - left, b[2] - up, b[3] - left))
+            dyn = p.find("dynBounds")
+            if dyn is not None and dyn.text:
+                b = lvheap.parse_bounds(dyn.text)
+                dyn.text = lvheap.fmt_bounds((b[0] - up, b[1] - left, b[2] - up, b[3] - left))
+        if ddo.get("class") == "stdClust":
+            # the pane went up and left in the cluster: its document, set anew for one inside another, follows
+            import aixml2vi
+            key = aixml2vi.Composer.PANEL_DOC
+            oy, ox = (int(x) for x in ddo.get(key, "0,0").split(","))
+            ddo.set(key, "%d,%d" % (oy + up, ox + left))
+
+
+def show_elements(arr):
+    """nRC, the LAST element an array on a panel shows as (across, down), from the sizes: absent, LabVIEW draws one."""
+    elem, body = arr.find("ddo"), part(arr, "28")
+    if arr.get("class") != "indArr" or elem is None or body is None:
+        return
+    (t, l, b, r), (et, el, eb, er) = bounds(body), bounds(elem)
+    across, down = (max(1, (n + 2) // max(1, m)) for n, m in ((r - l, er - el), (b - t, eb - et)))
+    for tag in ("nRC", "oRC"):
+        if arr.find(tag) is not None:
+            arr.remove(arr.find(tag))
+    if across > 1 or down > 1:
+        import xml.etree.ElementTree as ET
+        n = ET.Element("nRC")
+        n.text = "(%d, %d)" % (across - 1, down - 1)
+        arr.insert(list(arr).index(elem) + 1, n)
+
+
+def put_label(ddo, spot):
+    """The label at this place from the body. The body stays where the panel has it: a label higher or further left
+    than the control's top left moves that corner, and every part in it the other way."""
+    label = part(ddo, "16")
+    if label is None or label.find("bounds") is None:
+        return
+    dy, dx = body_offset(ddo)
+    t, l, b, r = bounds(label)
+    up, left = dy + spot[0], dx + spot[1]
+    label.find("bounds").text = lvheap.fmt_bounds((up, left, up + b - t, left + r - l))
+
+
+GEOMETRY = re.compile(r"(s?)(\d+)((?:\.(?:\d+|e))*):(?:(-?\d+),(-?\d+)(?=,|$))?(?:,?s(\d+)x(\d+))?(?:,l(-?\d+),(-?\d+))?(,h)?")
+
+
 def raw_text(e):
     """The text of a `label` as LabVIEW shows it."""
     t = e.findtext("textRec/text")
@@ -316,7 +593,7 @@ def trailers(panel, main, pictures, uids, subpanels, looks):
     placed = []
     for page, items in frames.items():
         where_ = "" if page is None else ' page="%s:%d"' % page
-        at, z = [], -1
+        at, inside, z = [], [], -1
         for it in items:
             before, z = len(carried) + len(at), z + 1       # its place among what is carried
             t, l, b, r = bounds(it.el)
@@ -364,9 +641,8 @@ def trailers(panel, main, pictures, uids, subpanels, looks):
                 carried.add(it)
             elif it.kind in ("control", "tab") and it.el.get("uid") in uids:
                 dy, dx = body_offset(it.el)
-                label = part(it.el, "16")
-                at.append("%s:%d,%d%s" % (it.el.get("uid"), it.at[0] + dy, it.at[1] + dx,
-                                          ",h" if label is not None and flags(label) & HIDDEN else ""))
+                at.append("%s:%s" % (it.el.get("uid"), geometry(it.el, (it.at[0] + dy, it.at[1] + dx))))
+                inside += inner_geometry(it.el, it.el.get("uid"), bounds(it.el)[:2])
             elif it.kind == "subpanel":
                 uid = next((p.get("uid") for p in parts(it.el) if p.get("class") == "stdSubPanel"), None)
                 if uid in subpanels:
@@ -374,11 +650,11 @@ def trailers(panel, main, pictures, uids, subpanels, looks):
                     carried.add(it)
             z -= len(carried) + len(at) == before
         if at:
-            placed.append('<?lvmcp place%s at="%s"?>' % (where_, " ".join(at)))
+            placed.append('<?lvmcp place%s at="%s"?>' % (where_, " ".join(at + inside)))
     # the places matter where something else on the panel refers to them; without, a document stays as it was
     if not tabs_on():
         carried = {it for it in carried if it.page is None and it.kind != "tab"}
-    return (placed + lines, carried) if lines else ([], set())
+    return placed + lines, carried
 
 
 # ---- the composer's side ---------------------------------------------------------------------------------------
@@ -636,6 +912,69 @@ def absolute(e):
     return bounds(b)
 
 
+def shape_controls(c, given, fps, move):
+    """Sizes, the labels' places and the fields of clusters and arrays, innermost first: a field stands in its pane
+    before the cluster around it takes its own size."""
+    items, c.sized = [], set()
+    for a in given["place"]:
+        for item in a.get("at", "").split():
+            m = GEOMETRY.fullmatch(item)
+            if m and not m.group(1) and m.group(2) in fps:
+                items.append((m.group(3).split(".")[1:], m))
+    for path, m in sorted(items, key=lambda x: -len(x[0])):
+        holder, obj = None, fps[m.group(2)].find("ddo")
+        for step in path:
+            holder, obj = obj, dict(field_objs(obj)).get(step) if obj is not None else None
+        if obj is None or obj.get("class") == TAB_CLASS:
+            continue                    # another type since
+        shape_one(c, obj, m)
+        if path and path[-1] != "e" and m.group(4) is not None:
+            pane = holder.find("paneHierarchy")
+            pt, pl = bounds(pane)[:2]
+            h, v = [int(x) for x in (pane.findtext("origin") or "0, 0").strip("() ").split(",")[:2]]
+            off = holder.get(c.PANEL_DOC)
+            oy, ox = (int(x) for x in off.split(",")) if off else (0, 0)
+            dt, dl = lvheap.parse_bounds(pane.findtext("docBounds"))[:2]
+            dy, dx = body_offset(obj)
+            t, l = bounds(obj)[:2]
+            # shown = its place - docBounds + where the document sits (PANEL_DOC) + the pane's corner + origin
+            move(obj, int(m.group(4)) - (t + dy - dt + oy + pt + v), int(m.group(5)) - (l + dx - dl + ox + pl + h))
+
+
+def shape_one(c, obj, m):
+    if m.group(6) and size_of(obj) is not None:
+        height, width = int(m.group(6)), int(m.group(7))
+        scale = next((p for p in parts(obj) if p.get("class") == "scale"), None) if obj.get("class") == "stdSlide" else None
+        elem = obj.find("ddo") if obj.get("class") == "indArr" else None
+        if elem is not None and id(elem) not in c.sized:
+            # an element of another look than the original's: the frame takes whole ones only, an array that ends in a part
+            # of one was "Insane {graphics}" (2026-12-28)
+            (ft, fl, fb, fr), (t, l, b, r) = bounds(part(obj, "28")), bounds(elem)
+            own_h, own_w = size_of(obj)
+            edge_h, edge_w = own_h - (fb - ft), own_w - (fr - fl)
+            height = max(1, (height - edge_h + 2) // max(1, b - t)) * (b - t) + edge_h
+            width = max(1, (width - edge_w + 2) // max(1, r - l)) * (r - l) + edge_w
+        if scale is None or (lambda b: b[3] - b[1] > b[2] - b[0])(bounds(scale)) == (width > height):   # else the other way round
+            stretch(obj, height, width)
+            c.sized.add(id(obj))
+        smallest = obj.find("MinButSize")
+        if smallest is not None:        # (across, down): the button is DRAWN at this size, whatever its body says
+            smallest.text = "(%d, %d)" % (width, height)
+    label, inner = part(obj, "16"), obj
+    while inner is not None and inner.get("class") == "typeDef":    # the object a typedef holds is boxed as tightly
+        at = part(inner, "16")
+        inner = part(inner, at.findtext("masterPart")) if at is not None else None
+        if inner is not None and inner.get("class") != "typeDef":
+            fit_box(inner)
+    if m.group(8) is not None:
+        put_label(obj, (int(m.group(8)), int(m.group(9))))
+    if label is not None and "." in (m.group(3) or "") and id(obj) not in getattr(c, "hidden_labels", ()) and not m.group(3).endswith("e"):
+        f = flags(label)
+        label.find("objFlags").text = str(f | HIDDEN if m.group(10) else f & ~HIDDEN)
+    fit_box(obj)
+    show_elements(obj)
+
+
 def arrange(c, given, move):
     """Everything to its place, all still on the panel itself: what belongs on a page goes there in to_pages,
     once every absolute coordinate inside the objects is final."""
@@ -659,13 +998,16 @@ def arrange(c, given, move):
             c.report.append("NOTE: %s was on page %d of the tab control %s, which is gone" % (what, page[1] + 1, page[0]))
             return None
         return bounds(tab.find("ddo"))[:2]
+    shape_controls(c, given, fps, move)
     order = {}
     for a in sorted(given["place"], key=lambda a: bool(a.get("page"))):    # the tab controls before their pages
         page = page_of(a)
         for item in a.get("at", "").split():
-            m = re.fullmatch(r"(s?)(\d+):(-?\d+),(-?\d+)(,h)?", item)
-            if not m:
-                raise ValueError("place %r is not \"<uid>:<top>,<left>[,h]\"" % item)
+            m = GEOMETRY.fullmatch(item)
+            if not m or (m.group(4) is None and not m.group(3)):
+                raise ValueError("place %r is not \"<uid>[.<field>]:<top>,<left>[,s<height>x<width>][,l<top>,<left>][,h]\"" % item)
+            if m.group(3):
+                continue                # done above
             o = (subs[int(m.group(2))] if int(m.group(2)) < len(subs) else None) if m.group(1) else fps.get(m.group(2))
             if o is None:
                 continue                # deleted by the edit
@@ -676,15 +1018,17 @@ def arrange(c, given, move):
             label = part(obj, "16")
             if label is not None and o.find("ddo") is not None:
                 caption = part(obj, "82")
-                if m.group(5):
+                if m.group(10):
                     label.find("objFlags").text = str(flags(label) | HIDDEN)
                 elif id(obj) in getattr(c, "hidden_labels", ()):
                     pass                    # labelVisible="false" on the element says so too
                 elif caption is None or flags(caption) & HIDDEN:     # a knob's or a tab control's part hides its label
                     label.find("objFlags").text = str(flags(label) & ~HIDDEN)
+                if size_of(obj) is not None:
+                    fit_box(obj)
             dy, dx = body_offset(obj) if not m.group(1) else (0, 0)
             t, l = bounds(obj)[:2]
-            move(obj, at[0] + int(m.group(3)) - dy - t, at[1] + int(m.group(4)) - dx - l)
+            move(obj, at[0] + int(m.group(4)) - dy - t, at[1] + int(m.group(5)) - dx - l)
             order.setdefault(page, []).append(o)
     drawn = []
     for kind, make in (("paneltext", text_label), ("panelshape", shape)):

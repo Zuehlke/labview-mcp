@@ -214,7 +214,7 @@ internal static class ControlLook
                     : PickFromCatalogue(catalogue ?? [], type, indicator, label, containers: keepTypedefCtl);
                 if (attrs.TryGetValue("style", out var own) && own.Length > 0 && !MechanicalAction.IsAction(own))
                     skipped.Add(new JsonObject { ["control"] = label, ["reason"] = $"it has style \"{own}\", which is kept" });
-                else if (attrs.ContainsKey("look"))
+                else if (attrs.ContainsKey("look") && !attrs.ContainsKey("palette"))       // beside palette= it is only the stand-in
                     skipped.Add(new JsonObject { ["control"] = label, ["reason"] = $"it has look \"{attrs["look"]}\", which is kept" });
                 else if (file is not null)
                 {

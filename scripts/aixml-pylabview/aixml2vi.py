@@ -38,6 +38,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's ._pth leaves it off
 import lvheap  # noqa: E402
+import palettes  # noqa: E402
 import panel_objects  # noqa: E402
 import resolve  # noqa: E402
 import wire_route  # noqa: E402
@@ -3216,12 +3217,22 @@ FLOAT_RANGE = {"NumFloat64": ("-inf (0xFFF0000000000000)", "inf (0x7FF0000000000
 INT_BITS = {"Num%sInt%d" % (u, b): b for u in ("", "U") for b in (8, 16, 32, 64)}
 
 
+def item_buffer(labels):
+    """A multiLabel's `buf`: (2)"Off""On". A quote IN an item is spelled &#x22; there (NI's ASCII character enum)."""
+    return "(%d)%s" % (len(labels), "".join('"%s"' % lv_text(x).replace('"', "&#x22;") for x in labels))
+
+
 def adapt_numeric(ddo, t):
     """Make a numeric control part carry representation t. StdNumMin/Max/Inc are typed by the
     control's own type (pylabview reads them as data of that type), so a double part's
     '-inf (0x...)' would not parse as an int32. Format strings follow what LabVIEW wrote on
     AIXML-generated controls: %#_g for floating point, %.0f for integers."""
-    if ddo.get("class") != "stdNum" or t not in NUM_RANK:
+    if ddo.get("class") in ("stdSlide", "stdKnob") and t in NUM_RANK:
+        # a slide holds its limits itself, and so does the digital display in it
+        for q in ddo.find("partsList"):
+            if q.get("class") == "stdNum":
+                adapt_numeric(q, t)
+    elif ddo.get("class") != "stdNum" or t not in NUM_RANK:
         return
     if t not in INT_RANGE and t not in FLOAT_RANGE:
         return      # complex and extended come from parts of their own representation
@@ -4728,7 +4739,7 @@ class Composer:
                     continue
                 new = max([1] + list(self.strs)) + 1
                 sec = ET.fromstring(strs[old]) if old in strs else None
-                if sec is None:
+                if sec is None or sec.get("File"):      # one pylabview keeps as a file of the donor, which is not here
                     sec = ET.fromstring(EMPTY_STR_SECTION)
                 sec.set("Index", str(new))
                 self.strs[new] = sec
@@ -5508,11 +5519,9 @@ class Composer:
         """An enum control is a stdRing whose multiLabel `buf` lists the items -
         (3)"Off""On""Auto" - with StdNumMax the base type's maximum."""
         labels = [e.text or "" for e in tree.findall("EnumLabel")]
-        if any('"' in x for x in labels):
-            raise Unsupported("enum item with a quote is not composable yet")
         for part in ddo.iter("SL__arrayElement"):
             if part.get("class") == "multiLabel" and part.find("buf") is not None:
-                part.find("buf").text = "(%d)%s" % (len(labels), "".join('"%s"' % lv_text(x) for x in labels))
+                part.find("buf").text = item_buffer(labels)
         mx = {"UnitUInt8": "255", "UnitUInt16": "65535", "UnitUInt32": "4294967295"}.get(tree.get("Type"))
         if mx and ddo.find("StdNumMax") is not None:
             ddo.find("StdNumMax").text = mx
@@ -5532,11 +5541,9 @@ class Composer:
         donor part's own list stayed, so a ring of CANopen abort codes answered 0, 1, 2 (a user's
         report; NI's converter keeps it)."""
         labels = [unescape(x) for x in split_names(items)] if items else []
-        if any('"' in x for x in labels):
-            raise Unsupported("ring item with a quote is not composable yet")
         for part in ddo.iter("SL__arrayElement"):
             if part.get("class") == "multiLabel" and part.find("buf") is not None:
-                part.find("buf").text = "(%d)%s" % (len(labels), "".join('"%s"' % lv_text(x) for x in labels))
+                part.find("buf").text = item_buffer(labels)
         vals = list(range(len(labels)))
         if values not in (None, ""):
             got = parse_literal(values)
@@ -5836,6 +5843,12 @@ class Composer:
         annex = next((p for p in parts if p.get("class") == "annex"), None)
         label = next((p for p in labels if p.findtext("partID") == "16"), None)
         lh = lvheap.parse_bounds(label.findtext("bounds"))[2] if fp and label is not None else 0
+        if lh:
+            # the body starts with its first visible part, which a control given its size keeps a gap from the label
+            # (an array: 3 px, "Insane Type Definition {graphics}" with them left in the body, 2026-12-28)
+            tops = [lvheap.parse_bounds(p.findtext("bounds"))[0] for p in parts if p not in labels and p.find("bounds") is not None
+                    and p.findtext("partID") and not int(p.findtext("objFlags") or 0) & 0x8]
+            lh = max(lh, min(tops)) if tops else lh
 
         holder = ET.Element("ddo", {"class": "typeDef", "uid": ddo.get("uid")})
         flags = int(ddo.findtext("objFlags") or 0)
@@ -6185,7 +6198,7 @@ class Composer:
             if tab is not None:
                 self.report.append("NOTE: %r is no tab control any more: it is no enum, or its look has no part" % name)
             tab = None
-        custom = None
+        custom, as_kind = None, force
         if force is None and not xctl and look_key is None and el.get("ctl") \
                 and style in (None, "", *MECHANICAL_ACTIONS):
             # ctl= naming a PLAIN custom control: built from the .ctl's own object
@@ -6195,7 +6208,11 @@ class Composer:
             else:
                 custom = self._custom_control(el, name, tree, is_ind)
                 force = custom
-        if force is None and not xctl and style in (None, "") and not el.get("ctl") \
+        elif el.get("palette") and not xctl and tab is None and not el.get("ctl"):
+            custom = self._palette_object(el, name, tree, is_ind, force or look_key)
+            if custom and custom != PALETTE_FORCE:
+                force, look_key = custom, None
+        if force is None and custom is None and not xctl and style in (None, "") and not el.get("ctl") \
                 and (aixml_type or "").replace(" ", "") == self.ERROR_CLUSTER_TYPE \
                 and self.parts.get("fpdco/errClust/%s/Cluster" % want) is not None:
             # an ERROR CLUSTER control or indicator is NI's own palette object, `error in
@@ -6207,7 +6224,8 @@ class Composer:
             # geometry; a ctl= or a style keeps its own route
             force = "errClust"
         self._listbox_rsrc = getattr(self, "fpclass_rsrc", {}).get(el.get("uid"))
-        self._palette = palette_roles(el) if custom == PALETTE_FORCE else None
+        self._palette = (palettes.roles_of(unescape(el.get("palette")), self._lv_root(), is_ind) if el.get("palette") and not el.get("ctl")
+                         else palette_roles(el)) if custom == PALETTE_FORCE else None
         self._palette_classic = []
         try:
             fpdco, src, h, _ = self.build_ddo(tree, is_ind, "fpdco", None, force_class=look_key or force)
@@ -6256,9 +6274,9 @@ class Composer:
                                         int(value) if value.isdigit() else 0, text_width)
             except ValueError as ex:
                 raise Unsupported("tab control %r: %s" % (name, ex))
-        if force == "stdRing":
+        if as_kind == "stdRing":
             self._set_ring(ddo, tree, items or "", el.get("values"))
-        elif force == "stdComboBox":
+        elif as_kind == "stdComboBox":
             self._set_combo_box(ddo, items or "")
         if style in MECHANICAL_ACTIONS:
             # mechanical action: bits 16-18 of the boolean's ddo objFlags (MECHANICAL_ACTIONS);
@@ -6391,6 +6409,8 @@ class Composer:
         # absolute coordinates and follow the object in renumber_piccs
         if ddo.findtext("bounds"):
             ddo.set("_donor_bounds", ddo.findtext("bounds"))
+            for scale in ddo.iterfind("partsList/SL__arrayElement[@class='scale']"):
+                scale.set("_donor_bounds", scale.findtext("bounds") or "")
         place_obj(ddo, self.fp_y[col], 16 + 300 * col)
         self.fp_y[col] += max(lvheap.size_of(ddo)[0], 24) + 32
         # z-order lists run NEWEST FIRST in LabVIEW's own files (ddoList and termList run
@@ -13288,12 +13308,40 @@ class Composer:
             if not donor or not ddo.findtext("bounds"):
                 continue
             dt, dl, db, dr = lvheap.parse_bounds(donor)
-            t, l = lvheap.parse_bounds(ddo.findtext("bounds"))[:2]
-            if (t, l) == (dt, dl):
+            if ddo.get("class") == "scale":
                 continue
-            for e in ddo.iter("ImageInternalsResID"):
-                out[id(e)] = ((dt, dl, db, dr), t - dt, l - dl)
+            t, l = lvheap.parse_bounds(ddo.findtext("bounds"))[:2]
+            if (t, l) != (dt, dl):
+                for e in ddo.iter("ImageInternalsResID"):
+                    out[id(e)] = ((dt, dl, db, dr), t - dt, l - dl)
+            for scale in ddo.iterfind("partsList/SL__arrayElement[@class='scale']"):
+                self._stretched_ticks(scale, (dt, dl, db, dr), t - dt, l - dl, out)
         return out
+
+    @staticmethod
+    def _stretched_ticks(scale, donor, dy, dx, out):
+        """The ticks of an axis that a control given its size moved or stretched: across the axis they go with it, along
+        it the tick at its end goes with that end and the one between keeps its share. LabVIEW takes the plot's edge from
+        them: left where the donor had them, a chart 51 px lower was drawn with a plot 38 px short (2026-12-28)."""
+        was, now = lvheap.parse_bounds(scale.get("_donor_bounds") or ""), lvheap.parse_bounds(scale.findtext("bounds") or "")
+        if not was or not now or was[:4] == now[:4]:
+            return
+        (wt, wl, wb, wr), (nt, nl, nb, nr) = was[:4], now[:4]
+        level = wr - wl > wb - wt
+        for p in scale.iterfind("partsList/SL__arrayElement"):
+            if p.findtext("partID") not in ("40", "45") or p.find("bounds") is None:
+                continue
+            t, l, b, r = lvheap.parse_bounds(p.findtext("bounds"))[:4]
+            y = x = 0                   # how far the tick goes inside the scale
+            if level and 2 * l > wr - wl:
+                x = (nr - nl) - (wr - wl)
+            elif not level and p.findtext("partID") == "40":
+                y = t * (nb - nt) // max(1, wb - wt) - t
+            elif not level and 2 * t > wb - wt:
+                y = (nb - nt) - (wb - wt)
+            p.find("bounds").text = lvheap.fmt_bounds((t + y, l + x, b + y, r + x))
+            for e in p.iter("ImageInternalsResID"):
+                out[id(e)] = (donor, dy + nt - wt + y, dx + (nl - wl if level else nr - wr) + x)
 
     def _circular_scale_moves(self):
         """A KNOB's (or dial's) round scale keeps its centre ABSOLUTE (`scaleCenter`, hex y then x)
@@ -14143,6 +14191,39 @@ class Composer:
                 return no("a %s is built from a .ctl only of exactly its own type" % tree.get("Type").lower())
         self.report.append(CUSTOM_COMPOSED_REPORT + "control|%s|%s" % (name, path))
         return cls
+
+    def _lv_root(self):
+        if self.resolver is None:
+            self.resolver = resolve.Resolver()
+        return self.resolver.lv_root
+
+    def _palette_object(self, el, name, tree, is_ind, force):
+        """The force_class of `palette="Silver Stop Button"` (palettes.py): the control built from NI's own .ctl, as ctl= builds
+        one - but a look only, so what cannot be had is a NOTE and the control LabVIEW's own, never a Replace."""
+        wanted = unescape(el.get("palette"))
+        path = palettes.path_of(wanted, self._lv_root())
+        said, custom, why = len(self.report), None, "this LabVIEW has no such palette control"
+        kind = "stdGraph" if (force or "").startswith("stdGraph") else (force or "").split("@")[0]
+        if path is not None:
+            as_ctl = ET.Element(el.tag, dict(el.attrib, ctl=path.replace("\\", "\\5C")))
+            if tree.get("Type") in ("Array", "Cluster") and not kind:
+                as_ctl.set(PALETTE_ATTR, "|".join("%s=%s" % (r, p.replace("\\", "\\5C")) for r, p in
+                                                  palettes.roles_of(wanted, self._lv_root(), is_ind).items()))
+                custom = self._palette_wanted(as_ctl, name, tree)
+            else:
+                custom = self._custom_control(as_ctl, name, tree, is_ind)
+                if custom and kind:
+                    key = next((k for k in (self.pick("fpdco/%s/" % custom, "ind" if is_ind else "ctl", "ctl" if is_ind else "ind",
+                                                      lvheap.type_key(tree))[0],) if k), None)
+                    if key is None or self._ddo_of(self.instantiate(key)[0]).get("class") != kind:
+                        custom, why = None, "it is another kind of control"
+            for line in self.report[said:]:
+                if line.startswith(CUSTOM_NOT_COMPOSED_REPORT):
+                    why = line.split("|", 2)[-1]
+            self.report[said:] = [x for x in self.report[said:] if not x.startswith((CUSTOM_COMPOSED_REPORT, CUSTOM_NOT_COMPOSED_REPORT))]
+        if custom is None:
+            self.report.append("NOTE: %r is composed in LabVIEW's own look, not as palette %r: %s" % (name, wanted, why))
+        return custom
 
     def _look_part(self, el, name, tree, is_ind, force):
         """The force_class build_ddo takes for `look=` (CONTROL_LOOKS): `<class>@<style id>`, whose
@@ -19079,6 +19160,9 @@ class Composer:
             ET.SubElement(lab, "attachment", {"uid": att.get("uid")})
             diag.z.insert(0, att)
             self.arrows.append((lab, att, pic, obj, box_of.get(obj.get("uid"))))
+        for d in self.diagrams.values():        # every attachment before everything else, or LabVIEW repairs the list on load
+            if any(z.get("class") == "attachment" for z in d.z):
+                d.z[:] = sorted(d.z, key=lambda z: z.get("class") != "attachment")
 
     def draw_comment_arrows(self):
         """The arrow of each anchored comment, once both ends have their place: a PICC line in DIAGRAM
