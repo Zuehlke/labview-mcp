@@ -1694,5 +1694,37 @@
   },
   "vi": "<labview>\u000bi.lib\\Math Plots\u0002D Math Plots\u0002D Error Bar\u0002D Error Bar XCtrl\\Facade.vi",
   "measuredOn": "NI's 2D Error Bar facade: frame 11, named Panel Resize by NI's exporter (2026-10-23)"
+ },
+ "Menu Activation?": {
+  "classes": {
+   "null": 1
+  },
+  "eFlagsSeen": {
+   "2": 1
+  },
+  "fields": [
+   "<TypeDesc Type=\"Refnum\" RefType=\"Menu\" Format=\"inline\" Label=\"MenuRef\" />",
+   "<TypeDesc Type=\"Boolean\" Format=\"inline\" Bit0=\"1\" Bit7=\"1\" Label=\"Discard?\" />"
+  ],
+  "from": "static",
+  "refLabel": "VIRef",
+  "regFlagsSeen": {
+   "1": 1
+  },
+  "sourceKind": "vi",
+  "spec": {
+   "eFlags": "2",
+   "eSource": "0",
+   "regFlags": "1",
+   "source": "5",
+   "type": "-2147483616"
+  },
+  "vi": "<labview>\\examples\\JDP Science\\JDP Science Common Utilities\\Shortcut Menu from Cluster.vi",
+  "measuredOn": "<labview>\\examples\\JDP Science\\JDP Science Common Utilities\\Shortcut Menu from Cluster.vi (frame 2, a VI event with MenuRef; loads in LabVIEW 2026, 2026-12-28)",
+  "filterFields": [
+   "<TypeDesc Type=\"Refnum\" RefType=\"Menu\" Format=\"inline\" Bit7=\"1\" Label=\"MenuRef\" />",
+   "<TypeDesc Type=\"Boolean\" Format=\"inline\" Bit0=\"1\" Label=\"Discard?\" />"
+  ],
+  "filterRefLabel": "VIRef"
  }
 }

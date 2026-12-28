@@ -193,8 +193,68 @@ public sealed class ComposerCarriedDetailsTests
 
     /// <summary>NI's examples of channels, their instances being on this machine once LabVIEW has loaded the originals.</summary>
     [Theory]
+    [InlineData("TARGET_TYPE==Windows||TARGET_TYPE==Mac||Symbol1==True", "0", "FB", 11, 5)]
+    [InlineData("RUN_TIME_ENGINE==True&&TARGET_TYPE!=RT", "1", "FC", 7, 4)]
+    [InlineData("(TARGET_TYPE==Windows||OTHER==1)&&RUN_TIME_ENGINE!=True", "0", "FC", 11, 6)]
+    public async Task A_condition_of_several_comparisons_comes_back_and_decides_the_frame_that_runs(
+        string condition, string runs, string root, int nodes, int texts)
+    {
+        var written = condition.Replace("&", "&amp;");
+        if (await ComposeAsync($$"""
+            <Node _name="Conditional Disable Structure" uid="4201" uid_parent="root">
+              <Diagram selector=" {{written}} " uid="4202" uid_parent="4201"/>
+              <Diagram selector=" Default " uid="4203" uid_parent="4201"/>
+            </Node>
+            """) is not { } vi) return;
+        Assert.True(vi.Exit == 0, vi.Output);
+        Assert.Contains($"selector=\" {written} \"", vi.Read);
+        var node = vi.Diagram!.Descendants().Single(e => (string?)e.Attribute("class") == "commentNode");
+        Assert.Equal(runs, node.Element("dIdx")?.Value ?? "0");
+        var info = node.Element("commentSelInfoArray")!.Elements().First().Element("activeDiag")!;
+        Assert.Equal(texts, info.Element("Tag0000")!.Elements().Count());          // each text once
+        var tree = info.Element("activeDiag")!.Elements().ToList();
+        Assert.Equal(nodes, tree.Count);
+        Assert.Equal("FF", tree[0].Element("Tag0000")!.Value);
+        Assert.Equal(root, tree[0].Element("activePlot")!.Value);
+    }
+
+    [Theory]
+    [InlineData("TARGET_TYPE=Windows")]
+    [InlineData("TARGET_TYPE==Windows||")]
+    [InlineData("(TARGET_TYPE==Windows")]
+    public async Task A_condition_LabVIEW_has_no_table_for_is_refused_by_name(string condition)
+    {
+        if (await ComposeAsync($$"""
+            <Node _name="Conditional Disable Structure" uid="4201" uid_parent="root">
+              <Diagram selector=" {{condition}} " uid="4202" uid_parent="4201"/>
+              <Diagram selector=" Default " uid="4203" uid_parent="4201"/>
+            </Node>
+            """) is not { } vi) return;
+        Assert.NotEqual(0, vi.Exit);
+        Assert.Contains("is no condition - write SYMBOL==VALUE", vi.Output);
+    }
+
+    /// <summary>LabVIEW logs "attachment not at the beginning of the zPlaneList" and "Could not find space in ReferenceList"
+    /// for a VI without these two.</summary>
+    [Fact]
+    public async Task A_sub_panel_reference_is_counted_on_the_panel()
+    {
+        if (await ComposeAsync("""
+            <Node _name="VI Server Reference" uid="4201" uid_parent="root" type="{LV.SubPanel}" outputs="View:4201.View"/>
+            """, "<?lvmcp subpanel name=\"View\" bounds=\"10, 10, 200, 300\"?>") is not { } vi) return;
+        Assert.True(vi.Exit == 0, vi.Output);
+        Assert.Contains("type=\"{LV.SubPanel}\"", vi.Read);
+        Assert.Contains("1", vi.Panel!.Descendants("refListLength").Select(e => e.Value));
+    }
+
+    [Theory]
     [InlineData(@"Channels\Basics\Channel Basics Lesson 7.vi", "channel:487.channel", 2)]          // two writers, one wire
     [InlineData(@"Channels\Basics\Channel Basics Lesson 5.vi", "ctlInside=", 1)]                    // a channel on Call By Reference
+    [InlineData(@"MGI\Panel Manager\Basic Panels\4. Panel Control.vi", "{LV.SubPanel}", 1)]
+    [InlineData(@"MGI\Panel Manager\Basic Panels\3. Panel Events.vi", "user event out", 1)]          // a terminal type= names, the refnum's pane does not
+    [InlineData(@"Design Patterns\Registration Map\Registration Map Usage.vi", ",set{", 1)]                  // a set as the value of a map, on the diagram
+    [InlineData(@"Design Patterns\Registration Map\Unregister From Hotel.vi", ",set{", 1)]                  // and on the panel
+    [InlineData(@"JDP Science\JDP Science Common Utilities\Shortcut Menu from Cluster.vi", "Menu Activation?", 1)]
     [InlineData(@"Channels\Event Messenger\Event Messenger Channel Lesson 2.vi", "dynreg", 1)]     // a cluster of registrations
     public async Task A_channel_example_comes_back_as_it_was_read(string example, string holds, int times)
     {

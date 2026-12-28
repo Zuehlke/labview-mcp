@@ -9011,6 +9011,8 @@ class Composer:
         if got is None and meth == "Reinit To Default":
             # the export's name of it, on the classes no alias row was learned for
             got = self.instantiate("invoke/%s/Reinit To Dflt" % cls, own_uid=el.get("uid"))
+            if got is not None and got[0].find("methName") is not None:
+                got[0].find("methName").text = '"Reinit To Default"'        # the name LabVIEW saves today, same methCode
         if got is None:
             # LabVIEW's CATALOGUE names a method one way and its export another - "Save VI Icon to
             # File" against "VI Icon.Save to File" - and NI's converter takes both. The one known
