@@ -4443,7 +4443,8 @@ lvai_validate_aixml        compose into a scratch folder         (validatedBy: c
 lvai_generate_vi           create a new .vi                      check, compose, measure, lay out
 ```
 
-There is no in-place AIXML edit: an edit of an existing VI is a full regeneration (§14 is the
+An edit of an existing VI goes through `lvai_edit_vi`, which writes the difference into the original file and
+regenerates only what it refuses (`docs/in-place-edits.md` §17, 2026-12-27; §14 is the
 history of NI's `ApplyAIXMLToVI`, removed with NI's service on 2026-12-21). The reliable loop when
 authoring something new: export a VI that already contains the construct, copy its exact shape,
 edit, check, generate. The composer refuses BY NAME (`composerRefused` with its `UNSUPPORTED`

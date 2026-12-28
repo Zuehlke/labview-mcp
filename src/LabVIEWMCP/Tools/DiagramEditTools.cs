@@ -8,6 +8,7 @@
 // rebuild of the whole diagram (lvai_graft_diagram replaceDiagram): a gap report of 2026-12-14
 // could neither put a subVI into a DQMH Main.vi's error chain nor take a loose call out of one.
 // Measured against LabVIEW 2026's own saves: docs/in-place-edits.md §14 and §15.
+// lvai_edit_vi (2026-12-27) writes a whole edited AIXML export into the original on the same route (section 17).
 // ============================================================================================
 using System.ComponentModel;
 using System.Text.Json;
@@ -255,6 +256,138 @@ internal sealed class DiagramEditTools
         return labels;
     }
 
+    // ================================================================== lvai_edit_vi
+
+    internal const string EditScript = "pylv-edit-vi.py";
+
+    /// <summary>What a regeneration loses, said on every answer that made one.</summary>
+    internal const string RegeneratedNote =
+        "REGENERATED, because the edit could not be written into the original (`notPatched` says why): the front " +
+        "panel's arrangement, colours, decorations and what else an export does not carry are the generator's now, " +
+        "and the diagram was laid out anew. `backupPath` holds the file as it was.";
+
+    [McpServerTool(Name = "lvai_edit_vi", Destructive = true, OpenWorld = true,
+                   Title = "Write an edited AIXML export into the original VI")]
+    [Description("""
+        Edit: changes an EXISTING VI from its edited AIXML export, and only what was edited. Export
+        with lvai_convert_vi_to_aixml, change that document (add, remove or rewire elements, change
+        values, comments, descriptions), pass it here. KEEP EVERY uid of the export as it is and
+        give new elements uids of their own: the documents are compared by uid. Export afresh
+        before every edit.
+        The difference is written into the FILE with no LabVIEW: everything not edited keeps its
+        uid, place, look and wires; panel, icon, connector pane and save version stay. A VI
+        the composer cannot build as a whole is edited all the same, when the CHANGED part composes.
+        Several changes go into ONE call.
+        What cannot be written that way - a control taken off the panel, a terminal's type or
+        pane slot, a tunnel or case removed - is named in `notPatched`, and the VI is REGENERATED from
+        the document, as lvai_generate_vi does (`route: "regenerated"`; panel arrangement and
+        layout are lost). `regenerate: false` writes nothing then: use it wherever the panel or
+        the diagram's look must survive, and decide on the refusal.
+        `route: "patched"`: verified from the REBUILT file against the document (`verified`), then
+        executability is read (`execState`); ok false when not executable. `backupPath` holds the
+        file as it was; a VI LabVIEW cannot open afterwards is put back (`viDoesNotLoad`).
+        `dryRun` answers the plan and writes nothing. Refused for a VI LabVIEW holds in memory
+        (`viInMemory`). docs/in-place-edits.md section 17.
+        """)]
+    public async Task<string> EditViAsync(
+        [Description("Absolute path to the .vi - it is saved in place")] string viPath,
+        [Description("Absolute path to the VI's own AIXML export with the changes made in it")] string aiXmlFilePath,
+        [Description("Regenerate the VI when the edit cannot be written into the original (default true)")]
+        bool regenerate = true,
+        [Description(ComposerSearch.ProjectPathDescription)] string? projectPath = null,
+        [Description(ComposerSearch.SearchDirsDescription)] string? searchDirs = null,
+        [Description("Answer the plan and write nothing (default false)")] bool dryRun = false,
+        [Description("Read executability over ActiveX after the write (default true)")] bool verify = true,
+        [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
+        CancellationToken ct = default) =>
+        await Rpc.GuardAsync(async () =>
+        {
+            if (Target(viPath) is { } bad) return bad;
+            if (string.IsNullOrWhiteSpace(aiXmlFilePath) || !Path.IsPathFullyQualified(aiXmlFilePath) || !File.Exists(aiXmlFilePath))
+                return Json.Error("badArguments", "`aiXmlFilePath` is an absolute path to the edited export.", new { aiXmlFilePath });
+            var (folders, searchProblem) = ComposerSearch.Resolve(projectPath, searchDirs);
+            if (searchProblem is not null) return Json.Error("badArguments", searchProblem, new { projectPath, searchDirs });
+            if (AixmlComposer.Locate(out var missing) is not { } setup) return Json.Error("notProvisioned", missing);
+            var vi = Path.GetFullPath(viPath);
+
+            var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "edit-vi", Guid.NewGuid().ToString("N")[..12]);
+            Directory.CreateDirectory(work);
+            try
+            {
+                // never the export cache: an NI export of an installation VI has other uids
+                var was = Path.Combine(work, "was.xml");
+                var read = await AixmlComposer.ReadAsync(setup, vi, was, timeoutSeconds, ct);
+                if (!read.Written)
+                    return Json.Error("extractFailed", "The VI could not be read; nothing was written. " + read.Message, new { viPath = vi });
+
+                // NOT AixmlTools.Repaired: it renumbers low uids, which are the export's own
+                var now = SymbolicUids.Prepare(AixmlShorthand.ExpandedPath(aiXmlFilePath)).PathForLabview;
+                if (NewFaults(was, now) is { } faults)
+                    return Json.Error("check", "The edit puts a fault into the document that LabVIEW would accept in silence, so " +
+                                      "nothing was written.", new { viPath = vi, check = faults });
+
+                var args = AixmlComposer.DonorArgs(setup, vi, folders);
+                var spec = new JsonObject { ["was"] = was, ["now"] = now };
+                var answer = await EditAsync(vi, EditScript, spec, args, dryRun, verify, timeoutSeconds, ct);
+                if (JsonNode.Parse(answer) is not JsonObject o) return answer;
+                foreach (var key in new[] { "fresh", "unchanged" }) o.Remove(key);
+                if (o["route"] is not null) o["route"] = "patched";
+                if (!NotPatched(o)) return Json.Document(o);
+
+                var why = new JsonObject { ["kind"] = o["errorKind"]?.DeepClone(), ["reason"] = o["error"]?.DeepClone() };
+                if (o["detail"]?["missing"] is { } diff) why["differences"] = diff.DeepClone();
+                if (!regenerate || dryRun)
+                {
+                    o["notPatched"] = why;
+                    o["note"] = dryRun && regenerate
+                        ? "The plan: this edit cannot be written into the original, so without dryRun the VI would be REGENERATED."
+                        : "Nothing was written. With `regenerate` true the VI is regenerated from the document, which loses the " +
+                          "panel's arrangement and the diagram's layout.";
+                    return Json.Document(o);
+                }
+
+                var backup = InPlaceEditTools.Backup(vi);
+                if (backup is null)
+                    return Json.Error("backupFailed", "The edit cannot be written into the original, and no backup could be made, so the " +
+                                      "VI was not regenerated either. Nothing was written.", new { viPath = vi, notPatched = why });
+                var generated = await new BulkTools().GenerateViToolAsync(aiXmlFilePath, vi, timeoutSeconds: timeoutSeconds, ct: ct,
+                                                                          projectPath: projectPath, searchDirs: searchDirs);
+                if (JsonNode.Parse(generated) is not JsonObject g) return generated;
+                g["notPatched"] = why;
+                if (File.ReadAllBytes(vi).AsSpan().SequenceEqual(File.ReadAllBytes(backup)))
+                    g["route"] = "none";
+                else
+                {
+                    g["route"] = "regenerated";
+                    g["backupPath"] = backup;
+                    g["regeneratedNote"] = RegeneratedNote;
+                }
+                return Json.Document(g);
+            }
+            finally
+            {
+                try { Directory.Delete(work, recursive: true); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+        });
+
+    /// <summary>
+    /// Whether an answer says the edit itself was not possible, so that a regeneration is the way left. Not after a VI
+    /// that is held, unreadable or could not be written, and not once the edited file was in place: broken is a result.
+    /// </summary>
+    internal static bool NotPatched(JsonObject answer) =>
+        answer["ok"]?.GetValue<bool>() != true && answer["saved"] is null && answer["errorKind"]?.GetValue<string>() is { } kind
+        && kind is not ("viInMemory" or "notProvisioned" or "noScriptsDirectory" or "extractFailed" or "writeFailed" or "nothingChanged");
+
+    /// <summary>The check of the edited document when it finds errors the VI's own export does not have.</summary>
+    internal static JsonObject? NewFaults(string wasPath, string nowPath)
+    {
+        var after = AixmlTools.PreCheck(nowPath, AixmlCheck.PanePolicy.KeepAsIs);
+        var errors = after?["errors"]?.GetValue<int>() ?? 0;
+        return errors > 0 && errors > (AixmlTools.PreCheck(wasPath, AixmlCheck.PanePolicy.KeepAsIs)?["errors"]?.GetValue<int>() ?? 0)
+            ? after : null;
+    }
+
     // ================================================================== lvai_set_control_fonts
 
     internal const string ControlFontsScript = "pylv-set-control-fonts.py";
@@ -416,7 +549,9 @@ internal sealed class DiagramEditTools
                 done["errorKind"] = "nothingChanged";
                 done["saved"] = false;
                 done["viPath"] = vi;
-                done["note"] = "No label could be written (read each row), so the file is untouched.";
+                done["note"] = script == EditScript
+                    ? "The document says what the VI holds already, so the file is untouched."
+                    : "No label could be written (read each row), so the file is untouched.";
                 return Json.Document(done);
             }
 
@@ -441,10 +576,15 @@ internal sealed class DiagramEditTools
             JsonNode? verdict = null;
             try { verdict = checkRun?["exitCode"]?.GetValue<int>() is 0 ? JsonNode.Parse(checkRun["stdout"]!.GetValue<string>()) : null; }
             catch (JsonException) { }
-            if (verdict?["verified"]?.GetValue<bool>() != true)
+            if (verdict is null)      // the check did not run to its end: that says nothing about the VI, so say so
+                return Json.Error("checkFailed",
+                    "The check of the rebuilt VI failed itself, so nothing was written; the file is untouched. " +
+                    (checkRun?["stderr"]?.GetValue<string>().Trim() is { Length: > 0 } e ? e[^Math.Min(e.Length, 400)..] : "No detail."),
+                    new { viPath = vi, edit = done.DeepClone() });
+            if (verdict["verified"]?.GetValue<bool>() != true)
                 return Json.Error("notVerified",
                     "The rebuilt VI does not hold what the edit says, so it was NOT written; the file is untouched.",
-                    new { viPath = vi, missing = verdict?["missing"]?.DeepClone(), edit = done.DeepClone() });
+                    new { viPath = vi, missing = verdict["missing"]?.DeepClone(), edit = done.DeepClone() });
 
             var backup = File.Exists(vi) ? InPlaceEditTools.Backup(vi) : null;
             Directory.CreateDirectory(Path.GetDirectoryName(vi)!);
