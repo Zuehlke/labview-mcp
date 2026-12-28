@@ -1908,6 +1908,13 @@ def check_front_panel_state(elements: list[_El]) -> list[Finding]:
     Kept equal to AixmlCheck.CheckFrontPanelState."""
     findings: list[Finding] = []
     for e in elements:
+        # nodeLabel= (aixml2vi.take_node_labels): the name a node shows
+        name = e.el.get("nodeLabel")
+        if name is not None and (not name or e.tag not in ("Call", "Node", "Structure")):
+            findings.append(Finding(
+                "error", "node-label-invalid", e.uid, e.label(), e.path,
+                f'nodeLabel="{name}": the name a Call, Node or Structure SHOWS on the diagram; omit it for none. '
+                "The composer refuses the whole document."))
         if e.tag not in ("Control", "Indicator", "Constant"):
             continue
         for attr, allowed in FRONT_PANEL_STATE_VALUES.items():
@@ -1960,6 +1967,13 @@ def check_front_panel_state(elements: list[_El]) -> list[Finding]:
                     f'label="{e.el.get("label")}" on a Constant is no attribute of a Constant: the composer '
                     'ignores it. The label\'s TEXT is _name; labelVisible="true" keeps it shown.'))
             continue
+        # buttonText= (aixml2vi.set_button_text) - kept equal to AixmlCheck.CheckFrontPanelState
+        button = e.el.get("buttonText")
+        if button is not None and (e.el.get("type") != "bool" or button.count(",") not in (0, 1, 3)):
+            findings.append(Finding(
+                "error", "button-text-invalid", e.uid, e.label(), e.path,
+                f'buttonText="{button}": the text on a BOOLEAN - one, two (off,on) or four, a comma inside a text '
+                "as \\2C. The composer refuses the whole document."))
         shown = e.el.get("labelVisible")
         if shown is not None and shown not in ("true", "false"):
             findings.append(Finding(

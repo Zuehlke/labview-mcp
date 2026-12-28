@@ -290,7 +290,7 @@ internal static class OverrideFileRoute
 
     /// <summary>The attributes of a terminal the override must have as it was asked to.</summary>
     private static readonly string[] Compared =
-        ["_name", "type", "value", "conIdx", "connection", "description", "ctl", "look", "caption", "format", "visible", "disabled", "tipStrip", "style"];
+        ["_name", "type", "value", "conIdx", "connection", "description", "ctl", "look", "buttonText", "caption", "format", "visible", "disabled", "tipStrip", "style"];
 
     /// <summary>What differs between the AIXML asked for and the written VI's own export; empty when nothing does.</summary>
     internal static List<string> Compare(string asked, string written)

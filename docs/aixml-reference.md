@@ -4275,6 +4275,30 @@ other values still takes its number. Measured on the demo VI `C:\temp\LookDemo\L
 `Speed` signalled `2`, `Fast`, `Slow` and input `Fast`, `Mode` signalled `Auto` and `1`; an enum
 signalled `Fast` and `1` read 2 and 1. `RingSignalTests`.
 
+### The text on a button and the name a node shows: `buttonText=`, `nodeLabel=` (measured 2026-12-28, issue #325)
+
+```xml
+<Control _name="stop" type="bool" look="OK Button" buttonText="Stop Server" ... />
+<Control _name="push" type="bool" buttonText="OFF,ON" ... />
+<Node _name="Bundle By Name" nodeLabel="DQMH_BBN" ... />
+```
+
+**The symptom.** An export and regeneration turned "Stop Server" into "OK", and took the names off the diagram that
+somebody had made visible - both without a word.
+
+**`buttonText`** is the text ON a Boolean Control or Indicator, whatever its label says: one text for every state, two for
+off and on, or four (off, on, and both while pressed). A comma inside a text is `\2C`; `""` shows none. The export writes it
+only where it is not the palette object's own ("OK", "Cancel", "STOP"). In the heap it is a `multiLabel` part (partID 22)
+beside the look, all state texts in its `buf`; LabVIEW centres it on the button's face, on an OK Button drawn with an icon at
+5/8 of its width (603 Booleans in 130 of NI's examples). The composer widens the button where the text needs it.
+
+**`nodeLabel`** is the name a `Call`, a `Node` or a `Structure` SHOWS above itself - not the subdiagram label inside a
+structure, which is `label=`. 85 are shown in the same 130 examples. It is more than decoration in a DQMH module: Delacor's
+scripting finds nodes by such names (`DQMH_BBN`, `DQMH_FSS`, `DQMH_NANCASE`). Every node has the label, hidden; without one
+the composer writes it as LabVIEW saves it.
+
+`lvai_edit_vi` changes both in the original file. `lvai_check_aixml`: `buttonTextInvalid`, `nodeLabelInvalid`.
+
 ### What the user forum saw on generated diagrams, and what answers it (2026-11-11)
 
 Measured on one probe document (`experiments\forum-2026-11-11\display-probe.xml`) generated on

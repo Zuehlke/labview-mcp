@@ -202,7 +202,7 @@ class Patch(heap_edit.DiagramEdit):
             raise Refusal("netNoSource", "a net without a source differs: %s" % sorted(set(map(str, now.loose())) ^ set(map(str, was.loose())))[:3])
         self.added = [u for u in now.el if u not in was.el]
         self.removed = [u for u in was.el if u not in now.el]
-        self.replaced, self.values = [], []
+        self.replaced, self.values, self.named = [], [], []
         for u in now.el:
             if u not in was.el:
                 continue
@@ -211,6 +211,9 @@ class Patch(heap_edit.DiagramEdit):
                 raise Refusal("moved", "%s %s has another parent" % (b.tag, u))
             ra, rb = was.rest(u), now.rest(u)
             diff = sorted(k for k in set(ra) | set(rb) if ra.get(k) != rb.get(k))
+            if "nodeLabel" in diff:      # the name it shows, not what it is
+                diff.remove("nodeLabel")
+                self.named.append(u)
             same = a.tag == b.tag and not diff and self.grown(was.names(u), now.names(u)) is None
             if same:
                 continue
@@ -218,7 +221,7 @@ class Patch(heap_edit.DiagramEdit):
                 self.values.append(u)
             elif b.tag == "Constant" or (b.tag in ("Node", "Call", "FixedConst", "FreeLabel") and a.tag == b.tag):
                 self.replaced.append(u)
-            elif b.tag in ("Control", "Indicator") and diff and set(diff) <= {"value", "items", "description"} and self.grown(was.names(u), now.names(u)) is None:
+            elif b.tag in ("Control", "Indicator") and diff and set(diff) <= {"value", "items", "description", "buttonText"} and self.grown(was.names(u), now.names(u)) is None:
                 self.values.append(u)
             elif b.tag in ("Control", "Indicator") and not diff:
                 continue
@@ -1147,6 +1150,9 @@ class Patch(heap_edit.DiagramEdit):
                         x.set("uid", self.made[u].get("uid"))
             for u in self.values:
                 self.set_default(u)
+            for u in self.named:
+                if u not in self.replaced:
+                    self.set_name(u)
             touched = self.written = self.rewire()
             self.reindex()
             self.seat_edges()
@@ -1167,9 +1173,9 @@ class Patch(heap_edit.DiagramEdit):
             self.move_anchors()
             self.sound()
             self.stamp()
-            return {"unchanged": not (work or self.lost or touched or self.description is not None),
+            return {"unchanged": not (work or self.lost or self.named or touched or self.description is not None),
                     "fresh": sorted(self.replaced), "warnings": self.notes, "description": self.description is not None,
-                    "added": len(self.added), "replaced": len(self.replaced), "removed": len(self.removed), "values": len(self.values),
+                    "added": len(self.added), "replaced": len(self.replaced), "removed": len(self.removed), "values": len(self.values), "named": len(self.named),
                     "wiresWritten": len(touched), "wiresRouted": res["wiresRouted"], "objectsMoved": len(self.pushed)}
         finally:
             if hasattr(self, "scratch"):
@@ -1379,6 +1385,18 @@ class Patch(heap_edit.DiagramEdit):
         fl.text = str(int(fl.text or 0) & ~0x280 | 0x10000 | WRAPPER[kind] | (1 if out else 0))
         self.slots = getattr(self, "slots", []) + [(slot, f, out, kind)]
 
+    def set_name(self, u):
+        """The name a call, function or structure shows on the diagram (`nodeLabel`)."""
+        n = next((x for x in self.bd.iter("SL__arrayElement") if x.get("uid") == u and x.find("bounds") is not None
+                  and x.get("class") not in ("signal", "label")), None)
+        if n is None:
+            raise Refusal("objectNotFound", "%s %s has no box of its own on the diagram" % (self.now.el[u].tag, u))
+        text = self.now.el[u].get("nodeLabel")
+        if text:
+            aixml2vi.put_node_label(n, un(text), self.alloc)
+        elif n.find("label") is not None:
+            aixml2vi._set_flag(n.find("label"), aixml2vi.FP_HIDDEN_BIT, True)
+
     def set_default(self, u):
         """A control's default value, or a ring's or enum's items: out of the composed twin, the control itself stays."""
         if self.now.el[u].tag == "Constant":
@@ -1407,6 +1425,14 @@ class Patch(heap_edit.DiagramEdit):
                     b.set("uid", str(self.alloc()))
                 td = a.find("typeDesc")
                 a.insert(list(a).index(td) if td is not None else len(a), b)
+            self.fp_dirty = True
+        if was.get("buttonText") != now.get("buttonText"):
+            a, b = old.find("ddo"), new.find("ddo")
+            if a.get("class") != "stdBool" or b.get("class") != "stdBool":
+                raise Refusal("elementChanged", "%s %s is no Boolean of its own on the panel: its text stays" % (now.tag, u))
+            wanted = now.get("buttonText")
+            aixml2vi.set_button_text(a, aixml2vi.BUTTON_TEXT.get(aixml2vi._style_id(a), "") if wanted is None else wanted,
+                                     self.alloc, aixml2vi._button_text_part(b))
             self.fp_dirty = True
         if was.get("value") == now.get("value") and was.get("items") == now.get("items"):
             return

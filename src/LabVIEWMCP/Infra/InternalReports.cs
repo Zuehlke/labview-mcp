@@ -82,7 +82,7 @@ internal static class InternalReports
             var from = first < 0 ? at : first + 1;
             var block = lines.Take(last < 0 ? at + 6 : last).Skip(from).Take(14);
             // the check that led to the abort names the object: `Fatal insanities in BDHP of ...`
-            var fatal = lines.Take(first < 0 ? at : first).Where(l => l.Contains("Fatal insanit", StringComparison.OrdinalIgnoreCase)).TakeLast(3);
+            var fatal = lines.Take(first < 0 ? at : first).Where(l => Regex.IsMatch(l, @"\bFatal insanit")).TakeLast(3);
             return new Abort(entry, log, File.GetLastWriteTimeUtc(log), Path.GetFileName(Path.GetDirectoryName(entry)),
                              [.. fatal.Concat(block).Where(l => l.Length > 0).Distinct().Select(l => l.Length > 300 ? l[..300] : l)]);
         }

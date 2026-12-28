@@ -40,6 +40,12 @@ internal static class FrontPanelState
     /// <summary>The tip strip's TEXT attribute (lvheap.set_help, 2026-12-24): any text; empty is none.</summary>
     internal const string TipStripAttribute = "tipStrip";
 
+    /// <summary>The text on a Boolean (2026-12-28, issue #325).</summary>
+    internal const string ButtonTextAttribute = "buttonText";
+
+    /// <summary>The name a call, function or structure SHOWS on the diagram (2026-12-28, issue #325).</summary>
+    internal const string NodeLabelAttribute = "nodeLabel";
+
     /// <summary>The display format's TEXT attribute: a numeric format string such as %.2f.</summary>
     internal const string FormatAttribute = "format";
 

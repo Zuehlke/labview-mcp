@@ -795,6 +795,135 @@ def set_caption(ddo, text, shown, alloc):
         _set_flag(lab, FP_HIDDEN_BIT, True)
 
 
+#: The text a button's palette object shows by itself; a look not named here shows none.
+BUTTON_TEXT = {21738: "OK", 21739: "Cancel", 21230: "STOP"}
+BUTTON_TEXT_PART_ID = "22"
+
+
+def _button_text_part(ddo):
+    pl = ddo.find("partsList")
+    return next((p for p in (pl if pl is not None else []) if p.get("class") == "multiLabel"
+                 and p.findtext("partID") == BUTTON_TEXT_PART_ID and p.find("buf") is not None), None)
+
+
+def shown_node_label(node):
+    """The raw text of the name a diagram node SHOWS, None for none."""
+    lab = node.find("label")
+    if lab is None or int(lab.findtext("objFlags") or 0) & FP_HIDDEN_BIT:
+        return None
+    t = lab.findtext("textRec/text")
+    return t if t and t != "[NULL]" and t.strip('"') else None
+
+
+def put_node_label(node, text, alloc):
+    lab = node.find("label")
+    if lab is None:
+        lab = ET.Element("label", {"class": "label", "uid": str(alloc())})
+        for tag, value in (("objFlags", Composer.NODE_LABEL_FLAGS), ("partID", "16"), ("howGrow", "4096"), ("bounds", "")):
+            ET.SubElement(lab, tag).text = value
+        ET.SubElement(ET.SubElement(lab, "image", {"class": "Image"}), "ImageResID").text = "-619"
+        for tag in ("fgColor", "bgColor"):
+            ET.SubElement(lab, tag).text = "01000000"
+        rec = ET.SubElement(lab, "textRec", {"class": "textHair"})
+        for tag, value in (("mode", "82948"), ("text", ""), ("bgColor", "01000000")):
+            ET.SubElement(rec, tag).text = value
+        node.insert(list(node).index(node.find("bounds")), lab)
+    _set_flag(lab, FP_HIDDEN_BIT, False)
+    rec = lab.find("textRec")
+    if rec.find("text") is None:
+        at = [c.tag for c in rec].index("mode") + 1 if rec.find("mode") is not None else 0
+        rec.insert(at, ET.Element("text"))
+    rec.find("text").text = '"%s"' % lv_text(text)
+    lines = re.split(r"\r\n|\r|\n", text)
+    w = int(-(-max(text_width(x) for x in lines) // 1)) + CAPTION_PAD
+    lab.find("bounds").text = lvheap.fmt_bounds((-2 - 15 * len(lines), 0, 0, w))
+
+
+def _style_id(ddo):
+    pl = ddo.find("partsList")
+    rid = next((p.findtext("rsrcID") for p in (pl if pl is not None else []) if p.get("class") == "annex"), None)
+    return int(rid) if rid and rid.isdigit() else None
+
+
+def read_button_text(ddo):
+    """The raw texts a Boolean SHOWS on itself, one for every state or one per state (off, on, and off, on while it is
+    pressed); [] for none, None where the part cannot be read."""
+    part = _button_text_part(ddo)
+    if part is None or int(part.findtext("objFlags") or 0) & FP_HIDDEN_BIT:
+        return []
+    m = re.fullmatch(r'\((\d+)\)((?:"[^"]*")*)', part.findtext("buf") or "", re.S)
+    texts = re.findall(r'"([^"]*)"', m[2]) if m else []
+    if not m or len(texts) != int(m[1]):
+        return None
+    if len(texts) == 4 and texts[:2] == texts[2:]:
+        texts = texts[:2]
+    texts = texts[:1] if len(set(texts)) == 1 else texts
+    return [] if texts == [""] else texts
+
+
+def set_button_text(ddo, wanted, alloc, donor):
+    """`buttonText=`: the text ON a Boolean (issue #325). It is a part of its own (multiLabel, 22) beside the look, and until
+    2026-12-28 every edited button read "OK". One text for every state, or off,on, or all four; "" hides it. Measured over
+    29 OK Buttons in 130 of NI's examples: the text's middle keeps its share of the body's width (5/8 on an OK Button drawn
+    with an icon, 1/2 elsewhere), and the body is as wide as the author made it - here as wide as the text needs."""
+    texts = [unescape(x) for x in split_names(wanted)] if wanted else []
+    if len(texts) not in (0, 1, 2, 4):
+        raise Unsupported("buttonText %r: one text, two (off,on) or four (off,on,off pressed,on pressed) - a comma "
+                          "inside a text is \\2C" % wanted)
+    if any('"' in x for x in texts):
+        raise Unsupported("buttonText with a quote is not composable yet")
+    parts, part = ddo.find("partsList"), _button_text_part(ddo)
+    if not any(texts):
+        if part is not None:
+            _set_flag(part, FP_HIDDEN_BIT, True)
+        return
+    body = next((p for p in parts if p.findtext("partID") == "21"), None)
+    if body is None or body.find("bounds") is None:
+        raise Unsupported("buttonText %r: the control has no button to write on" % wanted)
+    top, left, bottom, right = lvheap.parse_bounds(body.findtext("bounds"))
+    share = 0.5
+    if part is None:
+        part = copy.deepcopy(donor)
+        part.set("uid", str(alloc()))
+        parts.insert(list(parts).index(body), part)
+        parts.set("elements", str(len(list(parts))))
+    else:
+        b = lvheap.parse_bounds(part.findtext("bounds"))
+        share = min(max(((b[1] + b[3]) / 2.0 - left) / max(right - left, 1), 0.3), 0.7)
+    _set_flag(part, FP_HIDDEN_BIT, False)
+    states = texts * 2 if len(texts) == 2 else texts
+    part.find("buf").text = "(%d)%s" % (len(states), "".join('"%s"' % lv_text(x) for x in states))
+    part.find("textRec/text").text = '"%s"' % lv_text(states[0])
+    lines = [ln for x in texts for ln in re.split(r"\r\n|\r|\n", x)]
+    w = int(-(-max(text_width(ln) for ln in lines) // 1)) + 4
+    h = 15 * max(len(re.split(r"\r\n|\r|\n", x)) for x in texts)
+    need = int(-(-(w / 2.0 + BUTTON_TEXT_PAD) // min(share, 1 - share)))
+    dx, dy = max(0, need - (right - left)), max(0, h + 4 - (bottom - top))
+    if dx or dy:
+        for p in parts:
+            b = p.find("bounds")
+            if b is None or p is part or p.get("class") == "label":
+                continue
+            v = lvheap.parse_bounds(b.text)
+            grown = lambda q, old: (q[0], q[1], q[2] + (dy if q[2] - q[0] >= old[0] * 0.8 else 0),
+                                    q[3] + (dx if q[3] - q[1] >= old[1] * 0.8 else 0))
+            size = (bottom - top, right - left)
+            b.text = lvheap.fmt_bounds(grown(v, size))
+            for s in p.iter("SL__arrayElement"):
+                if s.get("class") == "SubCosm" and s.find("Bounds") is not None:
+                    s.find("Bounds").text = lvheap.fmt_bounds(grown(lvheap.parse_bounds(s.findtext("Bounds")), size))
+        o = ddo.find("bounds")
+        v = lvheap.parse_bounds(o.text)
+        o.text = lvheap.fmt_bounds((v[0], v[1], max(v[2], v[0] + bottom + dy), max(v[3], v[1] + right + dx)))
+    mid_x, mid_y = left + share * (right + dx - left), (top + bottom + dy) // 2
+    y, x = mid_y - h // 2, int(mid_x - w / 2.0)
+    part.find("bounds").text = lvheap.fmt_bounds((y, x, y + h, x + w))
+
+
+#: free room either side of a button's text (px)
+BUTTON_TEXT_PAD = 6
+
+
 def read_caption(ddo, label):
     """(caption, captionVisible) as AIXML spells them, None for none: a SHOWN caption part gives
     its text; a HIDDEN one only when its text differs from the label (`label`) - a hidden caption
@@ -5997,6 +6126,12 @@ class Composer:
         old = int(ddo.get("uid"))
         ddo.set("uid", str(self.claim(el.get("uid"))))
         self.used_uids.discard(old)
+        # buttonText=: the text on a Boolean, before anything measures the control
+        if el.get("buttonText") is not None:
+            if ddo.get("class") != "stdBool":
+                raise Unsupported("%s %r: buttonText= is the text on a Boolean, not on a %s" % (el.tag, name, tree.get("Type")))
+            set_button_text(ddo, el.get("buttonText"), self.alloc,
+                            _button_text_part(self.parts.get("fpdco/stdBool@21738/ctl/Boolean")[0].find(".//ddo")))
         # caption= / captionVisible=: a caption PART before the label (CAPTION_PART_ID says how)
         cap = caption_wanted(el)
         if cap is not None:
@@ -17975,6 +18110,43 @@ class Composer:
             self.report.append("wire label %r not written: no wire carries net %r" % (text, net))
         return nets
 
+    # NAMES SHOWN ON THE DIAGRAM (issue #325). A call, a structure or a function has its own `label` (partID 16), hidden
+    # unless somebody asked for it: 85 of them are shown in 130 of NI's examples - and a DQMH module finds the nodes its
+    # scripting changes by such names (DQMH_BBN, DQMH_FSS), so an edit that lost them left a module Delacor's own tools no
+    # longer understood. Written as LabVIEW saves one: 17 px above the node, flags and mode as the parts have them.
+    NODE_LABEL_FLAGS = "1507650"
+    NODE_LABEL_TAGS = ("Call", "Node", "Structure")
+
+    def take_node_labels(self, elements):
+        """`nodeLabel="text"` on a Call, Node or Structure: its name, shown. Taken off the elements first: it says nothing
+        about what the node does, and every node kind refuses a mode it does not know."""
+        self.node_labels = {}
+        for e in elements:
+            text = e.get("nodeLabel")
+            if text is None:
+                continue
+            if e.tag not in self.NODE_LABEL_TAGS or not text:
+                raise Unsupported("nodeLabel=%r on %s %s: the name a Call, Node or Structure shows on the diagram - "
+                                  "omit it for none" % (text, e.tag, e.get("uid")))
+            self.node_labels[e.get("uid")] = unescape(text)
+            del e.attrib["nodeLabel"]
+
+    def write_node_labels(self):
+        wanted = dict(self.node_labels)
+        if not wanted:
+            return
+        # by the element a node was placed for: a library call and a Feedback Node take uids of their own
+        for d in {id(d): d for d in self.diagrams.values()}.values():
+            for n, el in d.placed:
+                if el is not None and el.get("uid") in wanted and n.find("bounds") is not None:
+                    put_node_label(n, wanted.pop(el.get("uid")), self.alloc)
+        for n in list(self.bd.iter("SL__arrayElement")):
+            if n.get("uid") not in wanted or n.find("bounds") is None or n.get("class") in ("signal", "label"):
+                continue
+            put_node_label(n, wanted.pop(n.get("uid")), self.alloc)
+        for uid, text in wanted.items():
+            self.report.append("node label %r not written: %s has no box of its own on the diagram" % (text, uid))
+
     def write_wire_labels(self):
         """The reader's `wirelabel` trailers, each on its wire - after the layout, which decides where a
         label finds room. An edit lost them in silence until 2026-12-25."""
@@ -19057,6 +19229,7 @@ class Composer:
         self.thread_flat_seq_skips(vi)
         elements = []
         labels = []
+        self.take_node_labels(vi.iter())
         self.check_structure_attrs(vi.iter())       # before flatten, which marks a Condition and a shift register
         for el in self.flatten(vi):
             if el.tag in ("Control", "Indicator", "Constant", "Node", "Structure", "Tunnel", "Condition",
@@ -19931,6 +20104,7 @@ class Composer:
         if getattr(self, "polymorph", None):
             self._order_instances()
         self.write_wire_labels()
+        self.write_node_labels()
         fit_heap_text(self.fp)
         fit_heap_text(self.bd)
         escape_heap_control_chars(self.fp)

@@ -1559,6 +1559,13 @@ internal static class AixmlCheck
     /// </summary>
     private static void CheckFrontPanelState(XElement root, List<Finding> findings)
     {
+        foreach (var el in root.Descendants())
+            if ((string?)el.Attribute(FrontPanelState.NodeLabelAttribute) is { } shownName
+                && (shownName.Length == 0 || el.Name.LocalName is not ("Call" or "Node" or "Structure")))
+                findings.Add(new Finding(Severity.Error, "nodeLabelInvalid",
+                    $"{el.Name.LocalName} {(string?)el.Attribute("uid")}: nodeLabel=\"{shownName}\": the name a Call, Node or "
+                    + "Structure SHOWS on the diagram; omit it for none. The composer refuses the whole document.",
+                    (string?)el.Attribute("uid")));
         foreach (var el in root.Descendants().Where(e => e.Name.LocalName is "Control" or "Indicator" or "Constant"))
         {
             foreach (var (attribute, allowed) in FrontPanelState.Values)
@@ -1608,6 +1615,11 @@ internal static class AixmlCheck
                     + "refuses the whole document. labelVisible=\"false\" hides the label; omit it for the default (shown).",
                     uid));
             CheckDisplayFormat(el, name, uid, findings);
+            if ((string?)el.Attribute(FrontPanelState.ButtonTextAttribute) is { } button
+                && ((string?)el.Attribute("type") != "bool" || button.Count(c => c == ',') is not (0 or 1 or 3)))
+                findings.Add(new Finding(Severity.Error, "buttonTextInvalid",
+                    $"{el.Name.LocalName} '{name}': buttonText=\"{button}\": the text on a BOOLEAN - one, two (off,on) or "
+                    + "four, a comma inside a text as \\2C. The composer refuses the whole document.", uid));
             if (caption is { Length: 0 })
                 findings.Add(new Finding(Severity.Error, "captionEmpty",
                     $"{el.Name.LocalName} '{name}': caption=\"\" - the composer refuses the whole document. A "

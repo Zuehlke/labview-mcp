@@ -1001,8 +1001,8 @@ Format, placement and measurements: `docs/diagram-comments.md`, "Wire labels".
 
 ## 17. A whole AIXML edit written into the ORIGINAL file: `lvai_edit_vi`, 2026-12-27 (an experiment without a tool on 2026-12-26)
 
-A regeneration loses what the export does not carry (a button's text, sizes, tab
-controls, pictures), the diagram is laid out anew, and a VI with ONE construct the composer has no part for cannot be edited
+A regeneration loses what the export does not carry (sizes, tab
+controls, pictures; a button's text until 2026-12-28), the diagram is laid out anew, and a VI with ONE construct the composer has no part for cannot be edited
 at all. `scripts/aixml-pylabview/patch_edit.py` keeps the original and writes only the difference:
 
     python patch_edit.py <vi> <export.xml> <edited.xml> <out.vi> [composer args...]

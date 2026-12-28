@@ -1571,6 +1571,8 @@ TEMPLATE_CLASSES = {"aDelete": "Delete From Array", "aInit": "Initialize Array",
                     "cpdArith": "Compound Arithmetic", "interLeave": "Interleave 1D Arrays",
                     "mergeErrors": "Merge Errors", "printf": "Format Into String", "scanf": "Scan From String",
                     "subset": "Array Subset"}
+# a control reference always shows its control's name, and the composer writes it so
+SHOWN_BY_DEFAULT = ("ctlRefConst",)
 NODE_READERS = {"nMux": "nmux", "mux": "mux", "demux": "demux", "aIndx": "aindx", "aBuild": "abuild",
                 "propNode": "propnode", "invokeNode": "invokenode", "eventDataNode": "eventdata",
                 "statVIRef": "statvi", "ctlRefConst": "ctlref", "gRef": "gref", "hiddenFBNode": "feedback",
@@ -2210,6 +2212,15 @@ class Reader:
                 el.set("visible", visible)
             if disabled is not None:
                 el.set("disabled", disabled)
+            # the text ON a Boolean where it is not its palette object's own (issue #325); a look the export cannot
+            # name comes back as the default one, which shows none
+            if ddo.get("class") == "stdBool":
+                texts = aixml2vi.read_button_text(ddo)
+                usual = aixml2vi.BUTTON_TEXT.get(aixml2vi._style_id(ddo))
+                if texts is None:
+                    self.notes.append("button text not carried: %s %r" % (el.tag, label_text(ddo)))
+                elif texts != ([usual] if usual else []):
+                    el.set("buttonText", ",".join(escape(heap_text('"%s"' % x)).replace(",", "\\2C") for x in texts))
             # CAPTION, from the record's caption part (aixml2vi.CAPTION_PART_ID): a shown one as
             # caption=, a hidden one only when its text is not the label's (VI Server leaves hidden
             # copies of the label behind) as caption= captionVisible="false"; measured 2026-12-01
@@ -2502,6 +2513,10 @@ class Reader:
             else:
                 self.notes.append("diagram node of class %s (uid %s) not read" % (cls, node.get("uid")))
             if el is not None:
+                # the name a node SHOWS (aixml2vi.write_node_labels, issue #325)
+                shown = aixml2vi.shown_node_label(node) if el.tag in ("Call", "Node", "Structure") else None
+                if shown is not None and cls not in SHOWN_BY_DEFAULT:
+                    el.set("nodeLabel", escape_description(heap_text(shown)))
                 container.append(el)
         self.comments(diag, parent_uid, container)
 
