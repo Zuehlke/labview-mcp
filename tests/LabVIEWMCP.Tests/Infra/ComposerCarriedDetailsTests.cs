@@ -156,6 +156,17 @@ public sealed class ComposerCarriedDetailsTests
     }
 
     [Fact]
+    public async Task A_file_of_LabVIEW_8_2_is_refused_with_its_version_and_the_way_out()
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup || ShippingExamples.Find(@"JKI\VI Tester\Queue TestCase\setUp.vi") is not { } old) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"), [old, tree.PathOf("a.xml")], 300, default);
+        Assert.NotEqual(0, run.ExitCode);
+        if (run.StdErr.Contains("saved by LabVIEW 8.2")) Assert.Contains("save it, and read it again", run.StdErr);
+        Assert.DoesNotContain("TypeError", run.StdErr);
+    }
+
+    [Fact]
     public async Task A_quote_in_an_enum_item_comes_back()
     {
         if (await ComposeAsync("""

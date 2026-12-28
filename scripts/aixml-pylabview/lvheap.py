@@ -378,6 +378,10 @@ class Bundle:
         self.fp = self._heap("FPHb")
         self.bd = self._heap("BDHb")
         vctp = self.main.find("VCTP/Section")
+        if vctp is None:            # LabVIEW 8.2 (JKI's VI Tester examples): an unexplained TypeError until 2026-12-28
+            v = self.main.find("vers/Section/Version")
+            raise RuntimeError("this file was saved by LabVIEW %s, which kept its types in another form; open it in the "
+                               "current LabVIEW, save it, and read it again" % (v.get("Info") if v is not None else "(unknown version)"))
         self.flat = [td for td in vctp if td.tag == "TypeDesc"]
         for td in self.flat:
             # labels and enum items as LabVIEW wrote them (CP1252), not as pylabview rendered the
