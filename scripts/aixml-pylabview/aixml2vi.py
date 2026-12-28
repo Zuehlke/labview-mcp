@@ -38,6 +38,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's ._pth leaves it off
 import lvheap  # noqa: E402
+import conditions  # noqa: E402
 import palettes  # noqa: E402
 import panel_objects  # noqa: E402
 import resolve  # noqa: E402
@@ -11930,6 +11931,11 @@ class Composer:
             e.attrib.pop("_t", None)
         # the CALLEE's error out is the second `error out`: keyed() numbers it error out#1
         seen = {}
+        # the terminals' names as type= spells them: the refnum wired in may hold the same pane under others (a user event
+        # named after its data in NI's 3. Panel Events.vi)
+        m = re.fullmatch(r"function\{[^{}]*\{(.*)\}\}", el.get("type") or "", re.S)
+        spelt = [split_field(x)[1] if x.strip() != "void" else None for x in split_type(m.group(1))] if m else []
+        spelt = spelt if len(spelt) == len(slots) else [None] * len(slots)
         for i, slot in enumerate(slots):
             if slot.get("Type") == "Void" and not async_:
                 continue
@@ -11964,7 +11970,7 @@ class Composer:
             tl.append(t)
             if kind == "void":
                 continue
-            name = (typedef_inner(slot) if slot.get("Type") == "TypeDef" else slot).get("Label") or ""
+            name = unescape(spelt[i] or "") or (typedef_inner(slot) if slot.get("Type") == "TypeDef" else slot).get("Label") or ""
             if kind == "out":
                 n = sum(1 for kk in self.CBR_OWN if kk == name) + seen.get(("out", name), 0)
                 key = rep_key(name, n)
@@ -16677,37 +16683,28 @@ class Composer:
     def _cond_true(self, sel):
         """Whether a Conditional Disable frame's condition holds on that target: `A==B`,
         `A!=B`, joined by || and &&."""
-        def atom(a):
-            m = re.fullmatch(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*(==|!=)\s*(\S+?)\s*", a)
-            if not m:
-                return False
-            have = self.TARGET_SYMBOLS.get(m.group(1))
-            eq = have is not None and have.lower() == m.group(3).lower()
-            return eq if m.group(2) == "==" else not eq
-        return any(all(atom(a) for a in part.split("&&")) for part in sel.split("||"))
+        return conditions.holds(conditions.parse(sel), self.TARGET_SYMBOLS)
 
     def _cond_expr(self, sel, el):
         """' RUN_TIME_ENGINE==True ' -> an ExpressionInfo as LabVIEW writes it: the strings in
-        Tag0000, a prefix tree in activeDiag - an operator TreeElt (Tag0000 FF, two children,
-        activePlot FD for ==) then one leaf per string (activePlot = its index). Measured on an
-        AIXML-generated Conditional Disable Structure; other operators are refused."""
+        Tag0000, its table of nodes in activeDiag (conditions.py): Tag0000 a node's parent, activeDiag
+        and activeMarker its two children, activePlot the operator, or a leaf's string."""
         info = ET.Element("activeDiag", {"class": "ExpressionInfo"})
         s = sel.strip()
         if s in ("Default", ""):
             ET.SubElement(info, "Tag0000", {"elements": "0"})
             ET.SubElement(info, "activeDiag", {"elements": "0"})
             return info
-        # the operator is the root TreeElt's activePlot: FD for ==, FE for != (read off NI's
-        # Scale TDMS Data.vi, " TARGET_TYPE!=RT ")
-        m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)\s*(==|!=)\s*(\S+)", s)
-        if not m:
-            raise Unsupported("Conditional Disable %s: condition %r is not composable yet" % (el.get("uid"), s))
-        strs = ET.SubElement(info, "Tag0000", {"elements": "2"})
-        for x in (m.group(1), m.group(3)):
+        try:
+            strings, nodes = conditions.table(conditions.parse(s))
+        except ValueError:
+            raise Unsupported("Conditional Disable %s: %r is no condition - write SYMBOL==VALUE or SYMBOL!=VALUE, joined by "
+                              "|| and && (parentheses allowed)" % (el.get("uid"), s))
+        strs = ET.SubElement(info, "Tag0000", {"elements": str(len(strings))})
+        for x in strings:
             ET.SubElement(strs, "SL__arrayElement").text = lvheap.value_bytes(x).hex().upper()
-        tree = ET.SubElement(info, "activeDiag", {"elements": "3"})
-        op_plot = "FE" if m.group(2) == "!=" else "FD"
-        for tag0, ad, mk, plot in (("FF", "01", "2", op_plot), ("00", "FF", "-1", "00"), ("00", "FF", "-1", "01")):
+        tree = ET.SubElement(info, "activeDiag", {"elements": str(len(nodes))})
+        for tag0, ad, mk, plot in nodes:
             t = ET.SubElement(tree, "SL__arrayElement", {"class": "TreeElt"})
             ET.SubElement(t, "Tag0000").text = tag0
             ET.SubElement(t, "activeDiag").text = ad
@@ -16782,7 +16779,7 @@ class Composer:
             # target (issue #288) - and this comment said it does not evaluate them at all. So the
             # composer evaluates them for the desktop target and saves that target's values.
             for s in sels:
-                for name in re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:==|!=)", s):
+                for name in conditions.symbols(conditions.parse(s)) if s not in ("Default", "") else []:
                     users = self.symbol_links.setdefault(name, [])
                     if int(node.get("uid")) not in users:
                         users.append(int(node.get("uid")))

@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's .
 import aixml2vi  # noqa: E402
 import linkcache  # noqa: E402
 import lvheap  # noqa: E402
+import conditions  # noqa: E402
 import palettes  # noqa: E402
 import panel_objects  # noqa: E402
 import resolve  # noqa: E402
@@ -4522,15 +4523,18 @@ class Reader:
             expr = info.find("activeDiag")
             strs = [lvheap.value_text(bytes.fromhex(x.text)) if x.text else ""
                     for x in (expr.findall("Tag0000/SL__arrayElement") if expr is not None else [])]
-            root_plot = (expr.findtext("activeDiag/SL__arrayElement/activePlot") if expr is not None else None) or ""
-            op = "!=" if root_plot.upper() == "FE" else "=="
-            if len(strs) > 2:
-                # a COMPOUND condition (`A==B||C==D`, NI's Conditional Disable Structure.vi: four
-                # clauses) - not decoded; written as Default it gave the structure two Default
-                # frames, `multiple cases with same expression` (2026-11-06). Said, so the
-                # composer refuses it as lost structure rather than build a different VI
-                self.notes.append("Conditional Disable %s frame %d: condition not read" % (node.get("uid"), len(conds)))
-            conds.append("%s%s%s" % (strs[0], op, strs[1]) if len(strs) == 2 else "Default")
+            cond = "Default"
+            if strs:
+                rows = [[(n.findtext(t) or z).strip() for t, z in (("Tag0000", "00"), ("activeDiag", "00"), ("activeMarker", "0"),
+                                                                   ("activePlot", "00"))]
+                        for n in expr.findall("activeDiag/SL__arrayElement")]
+                try:
+                    cond = conditions.text(conditions.from_table(strs, rows))
+                except ValueError:
+                    # written as Default it gave the structure two Default frames, `multiple cases with same
+                    # expression` (2026-11-06): said, so the composer refuses it rather than build a different VI
+                    self.notes.append("Conditional Disable %s frame %d: condition not read" % (node.get("uid"), len(conds)))
+            conds.append(cond)
         d_els = []
         for i, fr in enumerate(frames):
             if diagram:
