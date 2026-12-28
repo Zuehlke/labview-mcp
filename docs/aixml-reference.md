@@ -564,6 +564,10 @@ An easy trap when walking the tree: the two disable structures do **not** use
 selector), an optional `label`, `uid` and `uid_parent`. Code that only recognises
 `CaseFrame` will silently skip everything inside a disable structure.
 
+A condition compares symbols with `==` and `!=` and joins comparisons with `||` and `&&`, parentheses allowed:
+` TARGET_TYPE==Windows||TARGET_TYPE==Mac `, ` RUN_TIME_ENGINE==True&amp;&amp;TARGET_TYPE!=RT ` (since 2026-12-28; until
+then only one comparison was read and written). Anything else is refused by name.
+
 Each symbol a condition tests gets its link records (V2CC, H2CC) with the value it has on the target
 at save, as LabVIEW writes them. Without them LabVIEW never evaluates the condition again on another
 target (issue #288, `docs/aixml-backends.md`).
@@ -3204,6 +3208,12 @@ Until 2026-12-25 every nested typedef and every array was on that list; both are
 
 Not measured: a STRICT typedef. Its body is the composer's look, not the `.ctl`'s.
 
+**A typedef INSIDE a plain cluster, array or refnum is `ctlInside="<place>=<.ctl path>"`** (2026-12-28, issue #322) on a
+Control, Indicator or Constant, several separated by `|`. The place is the field's path: `Mode`, `Inner.Mode`, `[]` for an
+array's element (`[].Inner.Mode`), `{}` for what a queue, notifier or user event holds (`{}.Mode`). The reader writes it,
+the composer binds it in the file; a place the type does not have is refused by name. On a Call By Reference it binds
+inside the pane `type=` spells.
+
 **A typedef of the WHOLE ARRAY is `arrayctl="<.ctl path>"`** (2026-12-25) on a Control, Indicator or Constant, instead
 of `ctl=`; the composer binds it in the file or refuses.
 
@@ -3952,7 +3962,8 @@ EXACTLY. **LabVIEW's Clean Up Panel (Arrange FP) moves and resizes the window to
 controls**: 300,200 503 x 323 became 25,94 663 x 86; 120,150 400 x 260 became 23,92 701 x 124 (scroll
 bars kept). So `lvai_generate_vi` SKIPS the panel clean-up when the trailer names `left`, `top`,
 `width` or `height` (step `cleanUpPanel`, `skipped: true`, `reason: windowAuthored`); scroll bars or
-behavior alone do not skip it.
+behavior alone do not skip it. A `place` trailer skips it too (`reason: placesAuthored`, 2026-12-28), unless the call
+says `cleanUpPanel: true`.
 
 ### Visible and disabled (measured 2026-12-01)
 
@@ -4201,6 +4212,11 @@ A Boolean's or a ring's palette object is authored as one attribute:
 <Control _name="Speed" type="uint16" items="Off,Slow,Fast" style="Ring" look="Menu Ring" ... />
 ```
 
+**`palette="Silver Stop Button"`** (2026-12-28, issue #325) names an object of NI's Silver or Fuse palette
+instead, built from NI's own `.ctl` in this installation - its look only, no link. The reader writes it for a control whose
+drawing is one of them. A name this installation does not have is composed in LabVIEW's own look, with a `NOTE` line.
+`look` beside it is the stand-in.
+
 **The symptom.** Issue #186: an export and regeneration turned a Modern Menu Ring into a Text Ring
 and a Modern Stop Button into a plain button without "STOP" - and said nothing. The export had no
 way to say which palette object a control was.
@@ -4380,10 +4396,13 @@ The reader writes them after `</VI>` and the pylabview composer builds them agai
 <?lvmcp panelshape z="4" bounds="80,10,140,420" image="-303" flags="1" colours=",00B3B3B3"?>
 ```
 
-- **`place`**: `<uid>:<top>,<left>` per control, front to back, `,h` where its label is hidden (`s0:` is the first
-  `subpanel` trailer). The point is the top left of the control's BODY, not of its label. Written only where the
-  panel has a text, shape or tab control; without it the controls stand in the composer's columns as before. A
-  control the edit adds has no entry: it goes below everything else.
+- **`place`**: `<uid>:<top>,<left>` per control, front to back (`s0:` is the first `subpanel` trailer), then what differs
+  from the composer's own: `,s<height>x<width>` the size, `,l<top>,<left>` the label's place from the body, `,h` a hidden
+  label. The point is the top left of the control's BODY, not of its label. Since 2026-12-28 every export has it
+  (0.7 % more text over NI's examples); until then only a panel with a text, shape or tab control, and without sizes.
+  Without it the controls stand in the composer's columns. A control the edit adds has no entry: it goes below the rest.
+- **A cluster's fields and an array's element** have entries of their own, `<uid>.<field number>` and `<uid>.e`, nested
+  as deep as the type (`4201.0.2`, `4201.e.1`), placed within the cluster. Renumbering a uid takes them along.
 - **`paneltext`**: `text` with one `style`, or `segments`, a JSON list of [text, style]. A style is any of
   `bold`, `size:<n>`, `font:<name>`, `color:<8 hex digits>`; `kind:` and `weight:` are font numbers carried as they
   are. A line break is `\0A` in `text`, `\\n` in `segments`. `bounds` is top, left, bottom, right: the box does not
@@ -4416,12 +4435,28 @@ back as its enum, as before.
 LabVIEW writes `ScopeInfo="0"` on every one of the 105 in NI's examples (Intensity Graph and Chart Data Types.vi).
 Since the fix 40 copies of NI's examples with free texts, lines or boxes load executable, as their originals do.
 
-**Not carried and not named:** a control's SIZE (it has its part's, so 8 of 49 copies had an overlap the
-original had not) and the place of its label beside its body.
+**How a control is resized** (2026-12-28, read off NI's files and seen in LabVIEW): each part follows its `howGrow` bits -
+stretched, held at the far edge, or centred. An array shows WHOLE elements only, or LabVIEW logs
+`Insane Type Definition {graphics}`. A graph's axis stays at its side of the plot, and its tick marks (parts 40 and 45, a
+`PICC` in ABSOLUTE coordinates) move along: left behind, LabVIEW drew the plot too small.
+
+**Not carried and not named:** a graph's plot names and legend rows, bold scale names, extra scales, a slide's digital
+display. This list named the control's SIZE and its label's place until 2026-12-28.
 
 **Clean Up Panel** moves texts and shapes with the controls that are off the pane, as one block, below the
 others (`docs/panel-layout.md`); it is skipped where the `window` trailer names the window, as nearly every NI
 export does.
+
+### A global VI: `<?lvmcp global?>` (2026-12-28, issue #320)
+
+After `</VI>`, the document is a global: controls and indicators only, no diagram, no pane. The variables keep the
+document's order. Code in it is refused.
+
+### A reference to a sub panel (2026-12-28, issue #320)
+
+`<Node _name="VI Server Reference" type="{LV.SubPanel}" outputs="View:4201.View"/>` with `<?lvmcp subpanel name="View"
+bounds="10, 10, 200, 300"?>` after `</VI>`: AIXML has no element for the sub panel itself. The output (or `element=`)
+names it.
 
 ### Cluster constants as icons (2026-12-08)
 

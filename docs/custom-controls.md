@@ -59,6 +59,9 @@ Since 2026-12-18 also `foreignColours` per control (`panel_colours.py --controls
 replaced control is drawn in that its `.ctl` does not carry - what Replace left of the old look.
 `lookColoursArrived` alone passed an NXG indicator left classic grey (issue #259).
 
+**A label wider than its text keeps its width** (issue #330, 2026-12-28): built from the `.ctl`, a label drawn 136 px wide
+came back 36 px wide, its text's width. More than 16 px beyond the new text counts as drawn by hand.
+
 ## Checked live through the server (2026-11-19, after the client restart)
 
 - `lvai_generate_vi controlStyle=fuse` on a probe of eleven terminals: ten replaced, every

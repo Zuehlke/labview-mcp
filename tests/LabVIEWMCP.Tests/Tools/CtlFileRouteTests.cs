@@ -55,6 +55,30 @@ public sealed class CtlFileRouteTests : IDisposable
         return (await File.ReadAllTextAsync(main), await File.ReadAllTextAsync(PaletteLookReplace.Heap(main, "BDHb")));
     }
 
+    /// <summary>A label somebody drew wider came back at its text's width: 136 px became 36 (issue #330).</summary>
+    [Fact]
+    public async Task A_label_drawn_wider_than_its_text_keeps_its_width_however_often_it_is_replaced()
+    {
+        if (!Ready("NXG_controls")) return;
+        var vi = Probe();
+        var dir = Path.Combine(_dir, "wide");
+        var main = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, dir, annotate: false, 120, default))!["mainXml"]!.GetValue<string>();
+        var heap = PaletteLookReplace.Heap(main, "FPHb");
+        var panel = XDocument.Load(heap);
+        var bounds = Part(panel.Root!, "Numeric", "16").Element("bounds")!;
+        var was = bounds.Value.Trim('(', ')', ' ').Split(',').Select(int.Parse).ToArray();
+        bounds.Value = $"({was[0]}, {was[1]}, {was[2]}, {was[1] + 180})";
+        panel.Save(heap);
+        await new PyLabviewTools().RebuildAsync(main, vi, 120, default);
+        for (var round = 0; round < 2; round++)
+        {
+            var answer = JsonNode.Parse(await new ControlLookTools().ReplaceControlsAsync(vi, controlStyle: "fuse", route: "file"))!;
+            Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+            var now = Part(await Panel(vi), "Numeric", "16").Element("bounds")!.Value.Trim('(', ')', ' ').Split(',').Select(int.Parse).ToArray();
+            Assert.Equal(180, now[3] - now[1]);
+        }
+    }
+
     [Theory]
     [InlineData("fuse", "NXG_controls", false)]
     [InlineData("silver", "silver_ctls", true)]     // Silver draws from embedded PNGs: they must come along

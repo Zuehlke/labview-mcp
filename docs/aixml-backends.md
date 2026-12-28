@@ -2951,7 +2951,7 @@ each over the census only for the VI it was found in:
   Structure.vi, four clauses): the reader wrote it as `Default`, and the structure got two Default
   frames (`multiple cases with same expression`). The reader notes it now
   (`Conditional Disable <uid> frame <n>: condition not read`) and the composer refuses that note as
-  lost structure;
+  lost structure. **Read and composed since 2026-12-28** (see "The rest of #309 to #330");
 - an event only a Web Browser control (`htmlControl`) carries - `Load Finished`, `URL Navigation?`
   (Notify and Filter Events.vi): no part creates that control, it is composed as its plain string,
   and the frame was left with no event (`One or more event cases have no events defined`);
@@ -5692,13 +5692,38 @@ Measured on LabVIEW 2026 (32-bit): NI's file and ours were loaded one after the 
   is kept.
 - **#320, composed now:** `cluster{}`; a Build Array nobody wired; a Python Node without a return type
   (`Void`); the class `LV.SceneClipPlane`. **#319:** the `ref{DataLog}{...}` constant.
-- **A channel on the pane of Call By Reference is refused** (`Channel Basics Lesson 5.vi`): composed, LabVIEW
-  said `two terminals of different types` twice, `main`'s composer as well. The pane needs the instance's
-  `)Channel.ctl` typedef, which `type=` spells as a bare queue. Of NI's 155 channel examples only this one changed.
+- **A channel on the pane of Call By Reference** (`Channel Basics Lesson 5.vi`) needs the instance's `)Channel.ctl`
+  typedef, which `type=` spells as a bare queue: `ctlInside=` names it since the evening of that day. Without it the
+  node is refused - composed, LabVIEW said `two terminals of different types` twice.
 - **All 124 other files** of the 130-example sample that compose are executable in LabVIEW, 14 DQMH members
   checked inside a copy of their library, and none leaves an `Insane` line in the log.
-- **Still refused:** a set inside an array, channels, a digital waveform's node, a MATLAB case tunnel no
-  typed wire reaches, `LV.SceneGraphDisplay.Redraw`.
+
+### The rest of #309 to #330, with AIXML extended (2026-12-28)
+
+The user decided that day that AIXML need not stay compatible with NI's removed converter, so what NI's export dropped is
+carried in attributes and trailers of our own (`docs/aixml-reference.md`: `ctlInside=`, `palette=`, `place`, `global`).
+
+| Construct | What the file holds |
+|---|---|
+| several writers on one channel | one net name on several channel outputs is ONE wire; on any other output it is refused (`has two sources`) |
+| compound condition of a Conditional Disable | an ExpressionInfo: the texts, each once, and a table of nodes (parent, left, right, operator `FB` or, `FC` and, `FD` ==, `FE` !=). Node 0 is the root; each further operator moves the old root to the table's end (`conditions.py`). Equal to NI's three |
+| a set or map as the VALUE of a map | the inner entry's document is the negated place of the inner collection measured from the outer entry's first field, plus the entry's edge. Without it `Insane Array Constant {graphics}` |
+| sub panel reference | a `ctlRefConst` that names the ddo; the panel's `annex` counts such nodes in `refListLength`, else `Could not find space in ReferenceList` |
+| arrows of diagram comments | FIRST in the `zPlaneList`, all of them, else `attachment not at the beginning of the zPlaneList` |
+| terminals of Start Asynchronous Call | named as `type=` spells them: the refnum wired in can hold the same pane under other names (MGI's `3. Panel Events.vi`) |
+| `Menu Activation?` | event -2147483616 of the VI, with `MenuRef` and `Discard?` |
+| `Reinit To Default` | one method, two stored names; the part's older `Reinit To Dflt` came back from every edit |
+
+- **#309** needed nothing more: the proposed branch came in with `main` (#331). NI's 65 examples with an uninitialised
+  register or Feedback Node: the `srtype` line their export carries types every one of them; without it 44 compose. A
+  type that only depends on itself has to be written, and the refusal says how.
+- **Loaded in LabVIEW 2026:** each construct above on the example it came from, executable. Some composed copies log
+  `Wiring insanity found and fixed` (a joint of the composer's own wire route), which NI's files do not and which breaks
+  nothing.
+- **An override made from the file** keeps its parent's terminal places, equal to NI's provider.
+- **Still refused, by name:** .NET Core and ActiveX nodes with callbacks, Web Browser, 3D scene and MATLAB, timed
+  structures, Shared Variable nodes, digital waveform and digital table, `graph21721`, XNodes, a tab control as anything but
+  its enum, Scrollbar properties, an event of a listbox kept as another control, a set or map inside an ARRAY.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
