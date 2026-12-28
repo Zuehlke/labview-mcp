@@ -167,9 +167,10 @@ internal static class OverrideFileRoute
 
     internal sealed record Derived(string Aixml, int Terminals, int Reentrant, int Priority);
 
-    /// <summary>The trailers that describe the DIAGRAM or the panel's window, which the override has its own of.</summary>
+    /// <summary>The trailers that describe the DIAGRAM or the panel's window, which the override has its own of - and
+    /// `place`, handed on for the terminals alone.</summary>
     private static readonly string[] Dropped =
-        ["window", "linkcheck", "calllink", "dynout", "subvi", "subpanel", "pane", "booleans", "dynamic", "paneflags", "exec", "classes"];
+        ["place", "window", "linkcheck", "calllink", "dynout", "subvi", "subpanel", "pane", "booleans", "dynamic", "paneflags", "exec", "classes"];
 
     /// <summary>
     /// The parent's description, unless the parent is still a contract STUB: its text says "stub", and a
@@ -253,6 +254,13 @@ internal static class OverrideFileRoute
         Trailer($"dynamic uids=\"{string.Join(',', dispatch.Select(e => uids[(string)e.Attribute("uid")!]))}\"");
         if (One("paneflags") is { } flags && flags.TryGetValue("paneflags", out var list))
             Trailer($"paneflags=\"{string.Join(',', list.Split(',').Select(OutputNotRequired))}\"");
+        // the parent's terminals stand where they stand in the parent, at their size (a tab control's page is none of these)
+        var places = trailers.Where(t => t.Kind == "place" && !t.Set.ContainsKey("page"))
+            .SelectMany(t => t.Set.GetValueOrDefault("at", "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Select(p => (Entry: p, End: p.IndexOfAny(['.', ':'])))
+            .Where(p => p.End > 0 && uids.ContainsKey(p.Entry[..p.End]))
+            .Select(p => uids[p.Entry[..p.End]] + p.Entry[p.End..]).ToList();
+        if (places.Count > 0) Trailer($"place at=\"{string.Join(' ', places)}\"");
         var exec = One("exec");
         if (exec is not null)
             Trailer("exec " + string.Join(' ', exec.Select(p => $"{p.Key}=\"{(p.Key == "InStBit4" ? interfaceMethod ? "0" : "1" : p.Value)}\"")));

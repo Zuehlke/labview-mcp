@@ -148,10 +148,10 @@ public sealed class ComposerOpenFindingsTests
         }
     }
 
-    /// <summary>Composed, LabVIEW answered "two terminals of different types" twice: the pane of the call spells a channel as
-    /// the bare queue refnum. A VI that cannot run is refused, not written.</summary>
+    /// <summary>The pane of the call spells a channel as the bare queue refnum, and LabVIEW answered "two terminals of
+    /// different types": the typedefs in it are named by ctlInside= since 2026-12-28. Without them the VI is refused.</summary>
     [Fact]
-    public async Task A_channel_on_the_pane_of_call_by_reference_is_refused()
+    public async Task A_channel_on_the_pane_of_call_by_reference_needs_its_typedefs_named()
     {
         if (ShippingExamples.Find(@"Channels\Basics\Channel Basics Lesson 5.vi") is not { } example) return;
         if (AixmlComposer.Locate(out _) is not { } setup) return;
@@ -159,6 +159,9 @@ public sealed class ComposerOpenFindingsTests
         string xml = tree.PathOf("probe.xml"), vi = tree.PathOf("Out.vi");
         var read = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"), [example, xml], 300, default);
         Assert.True(read.ExitCode == 0, read.StdErr);
+        var given = await File.ReadAllTextAsync(xml);
+        await File.WriteAllTextAsync(xml, System.Text.RegularExpressions.Regex.Replace(given, @"(<Node _name=""Call By Reference""[^>]*?) ctlInside=""[^""]*""", "$1"));
+        Assert.NotEqual(given, await File.ReadAllTextAsync(xml));
         var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "aixml2vi.py"),
             [xml, vi, "--search", Path.GetDirectoryName(example)!], 300, default);
         Assert.NotEqual(0, run.ExitCode);

@@ -6239,12 +6239,13 @@ class Composer:
         if bound is not None:
             self.typedef_binds.append(("fp", fpdco, fpdco.find("ddo"), bound, self._bound_ctl(el, bound)))
         self._listbox_rsrc = None
+        kind = as_kind if force == custom else force      # what a control in a palette's look is: a listbox, a ring, a graph
         if xctl:
             self._xcontrol_instance(fpdco, xctl)
-        elif force in ("listbox", "mcListbox"):
+        elif kind in ("listbox", "mcListbox"):
             self._listbox_strings(fpdco.find("ddo"), getattr(self, "listbox_strings", {}).get(el.get("uid")))
             self.graph_styles = getattr(self, "graph_styles", {})
-            self.graph_styles[name] = "fpclass:" + force
+            self.graph_styles[name] = "fpclass:" + kind
         if _CLASS_CTX["names"]:
             # a control holding CLASSES gets their links in write_class_links: FPPI naming its
             # udClassDDO objects, DDPI naming the control (NI's Light Color Read.vi)
@@ -6257,15 +6258,15 @@ class Composer:
             # a control holding XControl-typed refnums gets VIXC and HXCI in write_xctl_links
             self.xctl_fp = getattr(self, "xctl_fp", [])
             self.xctl_fp.append((fpdco, [x for x in _XCTL_CTX["items"]]))
-        if force == "stdComboBox":
+        if kind == "stdComboBox":
             # a reference to it is a ComboBox's (0x001D), or `Strings []` is no member of it
             self.graph_styles = getattr(self, "graph_styles", {})
             self.graph_styles[name] = "Combo Box"
-        if force and (force.startswith("stdGraph") or force == "stdRing"):
+        if kind and (kind.startswith("stdGraph") or kind == "stdRing"):
             # composed AS a graph or a RING: its control references are of that class, not the
             # data type's (a ring of uint16 is Ring 0x0022, not Digital 0x0012 - LabVIEW's save)
             self.graph_styles = getattr(self, "graph_styles", {})
-            self.graph_styles[name] = style if force != "stdRing" else "Ring"
+            self.graph_styles[name] = style if kind != "stdRing" else "Ring"
         ddo = fpdco.find("ddo")
         if tab is not None:
             value = (el.get("value") or "0").strip()
@@ -13064,7 +13065,17 @@ class Composer:
         # element="" is a control whose label is EMPTY (ex_EditUserDefinedProperties' Facade 1.vi),
         # not the VI's own reference - that one carries type="{LV.VI}" and no element at all
         has_element = el.get("element") is not None and (element or element in getattr(self, "fp_info", {}))
-        if has_element:
+        if (el.get("type") or "").strip() == "{LV.SubPanel}":
+            # a SUB PANEL's reference, named by its output as NI's export does it (or by element=): plain, like a pane's
+            element = element or next((n for n, _ in outs), "")
+            pane_uid, has_element = getattr(self, "subpanel_uid", {}).get(element), True
+            if pane_uid is None:
+                raise Unsupported("VI Server Reference %s: no sub panel %r - each is named after </VI> by "
+                                  "<?lvmcp subpanel name= bounds=?>" % (el.get("uid"), element))
+            tree = refnum_type("LV.SubPanel", plain_class=True)
+            tree.set("Label", element)
+            key, text = "node/ctlRefConst/control", element
+        elif has_element:
             info = getattr(self, "fp_info", {}).get(element)
             pane_uid = self._pane_uid(element) if info is None else None
             if info is None and pane_uid is None:
@@ -20318,12 +20329,16 @@ class Composer:
         box 4 for its four). A part keeps its DONOR's count, and LabVIEW's load then finds the
         list one short: `prop/invokeNodeList (607): n=1: null`, a FATAL insanity that killed it
         on NI's 3D Graph prop_axes_main.vi, 2026-10-23. 28 parts carried a count; this sets
-        every annex to the nodes the composed diagram really binds."""
-        bound = {}
+        every annex to the nodes the composed diagram really binds. refListLength counts the control
+        references (ctlRefConst) the same way; left out, LabVIEW logged `Could not find space in
+        ReferenceList` once for each on load (2026-12-28)."""
+        bound, refs = {}, {}
         for e in self.bd.iter("SL__arrayElement"):
             d = e.find("ddo")
             if e.get("class") in ("propNode", "invokeNode") and d is not None and d.get("uid"):
                 bound[d.get("uid")] = bound.get(d.get("uid"), 0) + 1
+            elif e.get("class") == "ctlRefConst" and d is not None and d.get("uid"):
+                refs[d.get("uid")] = refs.get(d.get("uid"), 0) + 1
         for obj in self.fp.iter():
             pl = obj.find("partsList")
             if pl is None or not obj.get("uid"):
@@ -20340,6 +20355,12 @@ class Composer:
                     h.text = str(n)
                     pid = annex.find("partID")
                     annex.insert(list(annex).index(pid) + 1 if pid is not None else 0, h)
+                n, r = refs.get(obj.get("uid"), 0), annex.find("refListLength")
+                if r is None and n:
+                    r, pid = ET.Element("refListLength"), annex.find("partID")
+                    annex.insert(list(annex).index(pid) + 1 if pid is not None else 0, r)
+                if r is not None:
+                    r.text = str(n)
 
     def _order_instances(self):
         """A polymorphic VI's calls in the order its trailer names - what every caller's preferredInstIndex
