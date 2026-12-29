@@ -78,7 +78,7 @@ public sealed class ShownNamesTests
     {
         string[] Quoted(string file, string from, string to)
         {
-            var text = File.ReadAllText(Path.Combine(RepoTree.Root, "scripts", file));
+            var text = File.ReadAllText(Path.Combine(RepoTree.Root, "scripts", file)).ReplaceLineEndings("\n");
             var at = text.IndexOf(from, StringComparison.Ordinal) + from.Length;
             return Regex.Matches(text[at..text.IndexOf(to, at, StringComparison.Ordinal)], "\"([A-Z][A-Za-z ]+)\"").Select(m => m.Groups[1].Value)
                 .Distinct().Order(StringComparer.Ordinal).ToArray();
