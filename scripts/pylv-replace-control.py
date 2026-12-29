@@ -57,6 +57,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "aixml-pylabview"))
 import aixml2vi  # noqa: E402
 import lvheap  # noqa: E402
+import panel_objects  # noqa: E402
 
 HIDDEN = 0x8                 # objFlags: a hidden part (FP_HIDDEN_BIT)
 INDICATOR = 0x1              # ddo objFlags: an indicator
@@ -96,17 +97,19 @@ def bool_looks():
 
 
 def donor_ddo(style_id, indicator):
-    """The ddo of a part LabVIEW drew for this style: the same direction first, then the other."""
+    """The ddo of a part LabVIEW drew for this style and the fonts its numbers mean: the same direction first,
+    then the other."""
     d = lvheap.own_parts()
     want, other = ("ind", "ctl") if indicator else ("ctl", "ind")
     for direction in (want, other):
         for f in sorted(glob.glob(os.path.join(d, "fpdco__stdBool@%d__%s__*.xml" % (style_id, direction)))):
-            heap = ET.parse(f).getroot().find("heap")
+            root = ET.parse(f).getroot()
+            heap = root.find("heap")
             w = heap.find("SL__arrayElement") if heap is not None else None
             ddo = w.find("ddo") if w is not None else None
             if ddo is not None and style_of(ddo) == style_id:
-                return ddo
-    return None
+                return ddo, root.get("fonts")
+    return None, None
 
 
 def is_true(wrapper):
@@ -131,6 +134,8 @@ class Replacer:
         self.bd_path = os.path.join(folder, base + "_BDHb.xml")
         self.fp_tree = ET.parse(self.fp_path)
         self.fp = self.fp_tree.getroot()
+        self.main_tree = ET.parse(main_xml)
+        self.main, self.fonts_added = self.main_tree.getroot(), False
         uids = [int(e.get("uid")) for e in self.fp.iter() if (e.get("uid") or "").isdigit()]
         if os.path.exists(self.bd_path):
             uids += [int(e.get("uid")) for e in ET.parse(self.bd_path).getroot().iter()
@@ -170,7 +175,7 @@ class Replacer:
             raise Refusal("noPart", "style %d is not a Boolean look the composer knows (%s)"
                           % (style_id, ", ".join("%s %d" % (n, r) for r, n in sorted(looks.items()))))
         indicator = bool(int(old.findtext("objFlags") or 0) & INDICATOR)
-        donor = donor_ddo(style_id, indicator)
+        donor, fonts = donor_ddo(style_id, indicator)
         if donor is None:
             raise Refusal("noPart", "no part was harvested for %s (%d)" % (looks[style_id], style_id))
         style_from = style_of(old)
@@ -212,6 +217,10 @@ class Replacer:
             b = bounds(p)
             built.append((p, (dtop + b[0] + sy, dleft + b[1] + sx, dtop + b[2] + sy, dleft + b[3] + sx)))
             p.set("uid", self.uid())
+            if fonts and self.main.find("FTAB/Section") is not None:
+                rows = len(self.main.find("FTAB/Section"))
+                panel_objects.own_fonts(self, p, fonts)
+                self.fonts_added |= len(self.main.find("FTAB/Section")) != rows
             if keep is not None and pid(p) != BODY:
                 self._take_colours(p, keep)
             else:
@@ -300,6 +309,8 @@ class Replacer:
 
     def write(self):
         self.fp_tree.write(self.fp_path, encoding="utf-8", xml_declaration=True)
+        if self.fonts_added:
+            self.main_tree.write(self.main_xml, encoding="utf-8", xml_declaration=True)
 
 
 def main(argv):

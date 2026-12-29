@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="const" key="const/stdRefNum/Refnum.BluetoothCon" source="kc_BlueTooth.vi"><types><TypeDesc Type="Refnum" RefType="BluetoothCon" Format="inline" Label="connection in" /><TypeDesc Type="Refnum" RefType="BluetoothCon" Format="inline" Label="connection in" /></types><heap><SL__arrayElement class="term" uid="63">
+<part kind="const" key="const/stdRefNum/Refnum.BluetoothCon" source="kc_BlueTooth.vi" fonts="2=font:1"><types><TypeDesc Type="Refnum" RefType="BluetoothCon" Format="inline" Label="connection in" /><TypeDesc Type="Refnum" RefType="BluetoothCon" Format="inline" Label="connection in" /></types><heap><SL__arrayElement class="term" uid="63">
             <objFlags>131136</objFlags>
             <dco class="bDConstDCO" uid="61">
               <typeDesc>TypeID(3)</typeDesc>

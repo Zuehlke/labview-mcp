@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="prim" key="prim/2456" source="&lt;labview&gt;\examples\Collections\Map Collection - Comparing Test Results.vi"><types><TypeDesc Type="Boolean" Format="inline" Label="value unchanged?" /><TypeDesc Type="Boolean" Format="inline" Label="key already included?" /><TypeDesc Type="116" RefType="ByteStream" Format="inline" Label="empty map" /><TypeDesc Type="UnitFloat64" Prop1="0" Format="inline" Label="amount"><PhysUnit Val1="3" Val2="65533" />
+<part kind="prim" key="prim/2456" source="&lt;labview&gt;\examples\Collections\Map Collection - Comparing Test Results.vi" fonts="1="><types><TypeDesc Type="Boolean" Format="inline" Label="value unchanged?" /><TypeDesc Type="Boolean" Format="inline" Label="key already included?" /><TypeDesc Type="116" RefType="ByteStream" Format="inline" Label="empty map" /><TypeDesc Type="UnitFloat64" Prop1="0" Format="inline" Label="amount"><PhysUnit Val1="3" Val2="65533" />
         <PhysUnit Val1="4" Val2="1" />
         </TypeDesc><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="name" /><TypeDesc Type="116" RefType="ByteStream" Format="inline" Label="empty map" /></types><heap><SL__arrayElement class="prim" uid="921">
                         <termList elements="6">

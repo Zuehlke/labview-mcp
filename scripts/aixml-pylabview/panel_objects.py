@@ -15,6 +15,7 @@ of a scale, a cluster's document) stays absolute there too.
 import os
 import re
 import struct
+import xml.etree.ElementTree as ET
 
 import lvheap
 
@@ -54,6 +55,96 @@ def body_offset(ddo):
         dt, dl = body_offset(body)
         t, l = t + dt, l + dl
     return t, l
+
+
+# ---- LabVIEW's Visible Items ----------------------------------------------------------------------------------------
+#
+# What the menu of that name shows and hides on a control, under LabVIEW's names: the hidden bit of one part or of
+# several (2026-12-29, issue #325). show= and hide= say what differs from VISIBLE_DEFAULT; until then a graph came back
+# with an empty legend above it (75 of 97), a slide without its digital display, an array without its scroll bar.
+
+VISIBLE_ITEMS = {
+    "stdGraph": {"Plot Legend": ("8023",), "Digital Display": ("8001",), "Graph Palette": ("33", "74", "75", "76"),
+                 "X Scrollbar": ("38",), "X Scale": ("18",), "Y Scale": ("19",)},
+    "stdSlide": {"Digital Display": ("8001",), "Scale": ("17",)},
+    "stdKnob": {"Digital Display": ("8001",), "Scale": ("17",)},
+    "indArr": {"Index Display": ("8002", "30"), "Vertical Scrollbar": ("39",), "Horizontal Scrollbar": ("38",)},
+    "tableControl": {"Vertical Scrollbar": ("39",), "Horizontal Scrollbar": ("38",)},
+    "listbox": {"Vertical Scrollbar": ("39",), "Horizontal Scrollbar": ("38",)},
+    "treeControl": {"Vertical Scrollbar": ("39",), "Horizontal Scrollbar": ("38",)},
+    "stdNum": {"Radix": ("15",)},
+    "stdString": {"Display Style": ("15", "118")},
+}
+VISIBLE_DEFAULT = {"stdGraph": {"Plot Legend", "X Scale", "Y Scale"}, "stdSlide": {"Scale"}, "stdKnob": {"Scale"},
+                   "indArr": {"Index Display"}}
+
+
+def shown_items(ddo):
+    """{item: shown} of a control, for the items it has a part of."""
+    out = {}
+    for item, ids in VISIBLE_ITEMS.get(ddo.get("class"), {}).items():
+        own = [p for p in parts(ddo) if p.findtext("partID") in ids]
+        if own:
+            out[item] = any(not flags(p) & HIDDEN for p in own)
+    return out
+
+
+# a bar has no scale; the palettes' own arrays, lists and tables show scroll bars (read off their .ctl)
+BARE_LOOKS = {21102, 21104, 21106, 21107, 21909, 21910}
+PALETTE_BARS = {"Array - Numeric": "V", "Array - String": "V", "Complex Matrix": "VH", "Real Matrix": "VH", "Listbox": "V",
+                "Multicolumn Listbox": "VH", "Table": "VH", "Tree": "VH"}
+
+
+def usual_items(ddo, palette, look):
+    """The items a control shows with neither show= nor hide=, for its class, its palette= name and its look's style id."""
+    if look in BARE_LOOKS:
+        return set()
+    family, _, name = (palette or "").partition(" ")
+    if name in PALETTE_BARS:
+        return {i for i, k in (("Vertical Scrollbar", "V"), ("Horizontal Scrollbar", "H")) if k in PALETTE_BARS[name]}
+    if family == "Silver" and name.startswith("Mixed Signal Graph"):
+        return {"X Scale", "Y Scale", "X Scrollbar"}
+    if name.startswith("Digital Waveform Graph"):
+        return {"X Scale", "Y Scale"}
+    return VISIBLE_DEFAULT.get(ddo.get("class"), set())
+
+
+def show_item(ddo, item, shown):
+    """One of LabVIEW's Visible Items shown or hidden. A hidden scroll bar lies INSIDE the cells' last 17 px and the frame
+    ends round the cells; a shown one lies beside them and the frame reaches round it: 190 arrays, lists and tables of NI's
+    examples, without exception (2026-12-29)."""
+    ids = VISIBLE_ITEMS.get(ddo.get("class"), {}).get(item, ())
+    own = [p for p in parts(ddo) if p.findtext("partID") in ids]
+    if not own:
+        raise ValueError("%r is none of its visible items (%s)" % (item, ", ".join(shown_items(ddo)) or "it has none"))
+    was = shown_items(ddo)[item]
+    for p in own:
+        f = p.find("objFlags")
+        if f is None:
+            f = ET.Element("objFlags")
+            p.insert(0, f)
+        f.text = str(flags(p) & ~HIDDEN | (0 if shown else HIDDEN))
+    cells = part(ddo, "100") if part(ddo, "100") is not None else part(ddo, "28")
+    if was == shown or not item.endswith("tal Scrollbar") and item != "Vertical Scrollbar" or cells is None:
+        return
+    low, high, by = (1, 3, 17) if item == "Vertical Scrollbar" else (0, 2, 17)
+    edge, by = bounds(cells)[high], by if shown else -by
+    for p in parts(ddo):
+        if p is cells or p.find("bounds") is None or p.findtext("partID") in ("16", "82", "8002", "30"):
+            continue
+        b = list(bounds(p))
+        if b[high] >= edge and p.findtext("partID") != ("38" if low == 1 else "39"):
+            b[high] += by
+            if b[low] >= edge - 17:
+                b[low] += by
+            p.find("bounds").text = lvheap.fmt_bounds(tuple(b))
+    b = list(bounds(ddo))
+    b[high] += by
+    ddo.find("bounds").text = lvheap.fmt_bounds(tuple(b))
+    corner = part(ddo, "44")
+    if corner is not None and corner.find("objFlags") is not None:
+        both = all(shown_items(ddo).get(i) for i in ("Vertical Scrollbar", "Horizontal Scrollbar"))
+        corner.find("objFlags").text = str(flags(corner) & ~HIDDEN | (0 if both else HIDDEN))
 
 
 # ---- a control's size, its label's place, its fields ---------------------------------------------------------------
@@ -118,12 +209,48 @@ def label_spot(ddo):
     return t - dy, l - dx
 
 
+def loose_items(ddo):
+    """What the user drags about by itself on a control that shows it: (letter, part) of its first digital display (d) and
+    a graph's plot legend (g)."""
+    if ddo.get("class") not in ("stdGraph", "stdSlide", "stdKnob"):
+        return []
+    found = [(k, part(ddo, i)) for k, i in (("d", "8001"), ("g", "8023"))]
+    return [(k, p) for k, p in found if p is not None and not flags(p) & HIDDEN and p.find("bounds") is not None]
+
+
+def loose_text(ddo):
+    """`,d25,30s20x60,g-40,200`: their places from the body's top left, a display's with its number's size."""
+    dy, dx = body_offset(ddo)
+    out = ""
+    for k, p in loose_items(ddo):
+        t, l = bounds(p)[:2]
+        size = size_of(p) if k == "d" else None
+        out += ",%s%d,%d%s" % (k, t - dy, l - dx, "s%dx%d" % size if size else "")
+    return out
+
+
+def put_loose(ddo, m):
+    """The display and the legend to the places a GEOMETRY entry gives; a chart's other displays go with its first."""
+    for k, p in loose_items(ddo):
+        at = {"d": (11, 12), "g": (15, 16)}[k]
+        if m.group(at[0]) is None:
+            continue
+        dy, dx = body_offset(ddo)
+        t, l = bounds(p)[:2]
+        y, x = int(m.group(at[0])) + dy - t, int(m.group(at[1])) + dx - l
+        for q in [q for q in parts(ddo) if q.findtext("partID") == p.findtext("partID")]:
+            if k == "d" and m.group(13):
+                stretch(q, int(m.group(13)), int(m.group(14)))
+            t, l, b, r = bounds(q)
+            q.find("bounds").text = lvheap.fmt_bounds((t + y, l + x, b + y, r + x))
+
+
 def geometry(ddo, at, top=True):
     """`40,60,s25x100,l-17,0,h`: the entry of one object, `at` its body's place."""
     size, spot = size_of(ddo), label_spot(ddo)
     label = part(ddo, "16")
     return "%d,%d%s%s%s" % (at[0], at[1], ",s%dx%d" % size if size else "", ",l%d,%d" % spot if spot else "",
-                            ",h" if label is not None and flags(label) & HIDDEN else "")
+                            ",h" if label is not None and flags(label) & HIDDEN else "") + loose_text(ddo)
 
 
 def is_error_cluster(ddo):
@@ -184,6 +311,17 @@ def stretch(ddo, height, width):
     dh, dw = height - (b - t), width - (r - l)
     if not dh and not dw:
         return
+    circle = next((p for p in parts(ddo) if p.get("class") == "scale" and p.find("scaleCenter") is not None), None)
+    if circle is not None and b > t and r > l:
+        # a knob's scale: its centre and radius go with the body (the radius is 0.61 of a knob's, 0.55 of a meter's width)
+        import aixml2vi
+        (ct, cl), c = bounds(ddo)[:2], circle.find("scaleCenter")
+        y, x = (v - 65536 * (v > 32767) for v in (int(c.text[:4], 16), int(c.text[4:], 16)))
+        y0, x0 = y - ct - t, x - cl - l
+        c.text = aixml2vi.move_center(c.text, round(y0 * height / (b - t)) - y0, round(x0 * width / (r - l)) - x0)
+        radius = circle.find("scaleRadius")
+        size = round(int(radius.text, 16) * width / (r - l))
+        radius.text = "%0*X" % (2 if size < 128 else 4, size)
     delta = {id(body): (0, 0, dh, dw)}              # part -> how its top, left, bottom, right move
     every = [p for p in parts(ddo) if p.find("bounds") is not None]
     by_id = {}
@@ -330,7 +468,8 @@ def put_label(ddo, spot):
     label.find("bounds").text = lvheap.fmt_bounds((up, left, up + b - t, left + r - l))
 
 
-GEOMETRY = re.compile(r"(s?)(\d+)((?:\.(?:\d+|e))*):(?:(-?\d+),(-?\d+)(?=,|$))?(?:,?s(\d+)x(\d+))?(?:,l(-?\d+),(-?\d+))?(,h)?")
+GEOMETRY = re.compile(r"(s?)(\d+)((?:\.(?:\d+|e))*):(?:(-?\d+),(-?\d+)(?=,|$))?(?:,?s(\d+)x(\d+))?(?:,l(-?\d+),(-?\d+))?(,h)?"
+                      r"(?:,d(-?\d+),(-?\d+)(?:s(\d+)x(\d+))?)?(?:,g(-?\d+),(-?\d+))?")
 
 
 def raw_text(e):
@@ -486,15 +625,13 @@ CLEAR = "01000000"
 TAB_FLAGS = "134283268,70778932"        # the tab control's own and its tab row's objFlags, 46 of 62
 TAB_PART = "fpdco/tabControl@%s/ctl/UnitUInt32"
 TAB_CLASS = "tabControl"
-# TAB CONTROLS ARE COMPOSED ONLY ON REQUEST (AIXML2VI_TABS=1): LabVIEW 2026 ended while it loaded a copy
-# with one, twice on 2026-12-25 (NI's Programmatically Manipulate a Tab Control.vi and Numeric Functions.vi). The
-# second had its parts put right; both counted the objects moved onto the pages as still on the panel (44 for 2),
-# which is corrected, and no copy has been loaded since. Until one loads, a tab control comes back as its enum, as before,
-# and the export says what goes with it.
+# A TAB CONTROL IS COMPOSED since 2026-12-29 (AIXML2VI_TABS=0: its enum, as before). LabVIEW 2026 ended while it loaded
+# two copies on 2026-12-25, which counted the objects moved onto the pages as still on the panel (44 for 2), and hung on
+# those whose part named a page past their last (shape_tab). With both put right NI's examples load, their pages in place.
 
 
 def tabs_on():
-    return os.environ.get("AIXML2VI_TABS") == "1"     # asked each time: the server's worker keeps this module
+    return os.environ.get("AIXML2VI_TABS") != "0"     # asked each time: the server's worker keeps this module
 
 
 def attr(text):
@@ -732,7 +869,7 @@ def font_id(c, style):
     for i, f in enumerate(fonts[lead:]):
         if f.findtext("Name") == want["Name"] and all(f.get(k) == v for k, v in want.items() if k != "Name"):
             return i
-    new = copy.deepcopy(next(f for f in fonts[lead:] if f.get("Prop4") == "32768"))
+    new = copy.deepcopy(next((f for f in fonts[lead:] if f.get("Prop4") == "32768"), fonts[lead]))
     new.find("Name").text = want["Name"]
     for k in ("Prop2", "Prop3", "Prop4"):
         new.set(k, want[k])
@@ -743,6 +880,23 @@ def font_id(c, style):
         new.set("Prop7", "216"), new.set("Prop8", "207")
     sec.append(new)
     return len(fonts) - lead
+
+
+def own_fonts(c, el, fonts):
+    """The fonts of a part's texts as numbers of THIS VI. A font is a number into the DONOR's table; `fonts`,
+    the part's attribute, says which font each one was."""
+    styles = dict(x.split("=", 1) for x in fonts.split(";"))
+    for run in el.iter("SL__arrayElement"):
+        e = run.find("fontid") if run.get("class") == "fontRun" else None
+        if e is None or e.text not in styles:
+            continue
+        new = font_id(c, styles[e.text])
+        if new:
+            e.text = str(new)
+        else:
+            run.remove(e)
+            if not len(run):        # an empty run without it: "Could not load front panel"
+                run.set("ScopeInfo", "0")
 
 
 def text_label(c, a):
@@ -854,11 +1008,17 @@ def shape_tab(c, ddo, a, labels, selected, text_width):
     ddo.find("objFlags").text = own
     t0, l0 = bounds(ddo)[:2]
     put(ddo, t0, l0, t0 + h, l0 + w)
+    row_top = bounds(part(ddo, "28"))[0]     # of the part itself, whose tabs may stand in two rows
     put(part(ddo, "28"), top, 0, h, w)
     put(row, 0, 0, h, w)
     row.find("objFlags").text = rowflags or row.findtext("objFlags")
     pt = {p.findtext("partID"): p for p in parts(row)}
-    low = bounds(pt["93"])[2] - 25           # the look's own overlap of tab and page
+    low = bounds(pt["93"])[2] - row_top      # the look's own overlap of tab and page
+    at = pt["99"].find("index")
+    if at is not None:
+        # the donor's own page, 3 or 7: past the last page LabVIEW 2026 never finished loading the VI (NI's Channel
+        # Basics Lesson 3.vi, 2 pages, 2026-12-29). None is the first; NI's 59 are all below the number of pages
+        pt["99"].remove(at)
     put(pt["92"], top - 25, front[0], top + low, front[1])
     pt["92"].find("textRec/text").text = '"%s"' % lvheap.lv_text(captions[selected])
     put(pt["90"], top - 25, front[0], top + low, front[1])
@@ -968,6 +1128,7 @@ def shape_one(c, obj, m):
             fit_box(inner)
     if m.group(8) is not None:
         put_label(obj, (int(m.group(8)), int(m.group(9))))
+    put_loose(obj, m)
     if label is not None and "." in (m.group(3) or "") and id(obj) not in getattr(c, "hidden_labels", ()) and not m.group(3).endswith("e"):
         f = flags(label)
         label.find("objFlags").text = str(f | HIDDEN if m.group(10) else f & ~HIDDEN)
@@ -1005,7 +1166,7 @@ def arrange(c, given, move):
         for item in a.get("at", "").split():
             m = GEOMETRY.fullmatch(item)
             if not m or (m.group(4) is None and not m.group(3)):
-                raise ValueError("place %r is not \"<uid>[.<field>]:<top>,<left>[,s<height>x<width>][,l<top>,<left>][,h]\"" % item)
+                raise ValueError("place %r is not \"<uid>[.<field>]:<top>,<left>[,s<height>x<width>][,l<top>,<left>][,h][,d<top>,<left>][,g<top>,<left>]\"" % item)
             if m.group(3):
                 continue                # done above
             o = (subs[int(m.group(2))] if int(m.group(2)) < len(subs) else None) if m.group(1) else fps.get(m.group(2))

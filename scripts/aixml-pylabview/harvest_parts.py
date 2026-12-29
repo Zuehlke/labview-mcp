@@ -26,6 +26,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's ._pth leaves it off
 import aixml2vi  # noqa: E402
 import lvheap  # noqa: E402
+import panel_objects  # noqa: E402
 
 
 def image_ids(el):
@@ -106,9 +107,9 @@ def graph_class(ddo):
 
 
 def look_class(ddo):
-    """`stdBool@21230` for a Boolean or ring whose annex style id is one of aixml2vi.CONTROL_LOOKS
+    """`stdBool@21230` for a Boolean, ring, slide or knob whose annex style id is one of aixml2vi.CONTROL_LOOKS
     (issue #186), else None. The look's id is the class's annex rsrcID, as a graph's kind is."""
-    if ddo is None or ddo.get("class") not in ("stdBool", "stdRing"):
+    if ddo is None or ddo.get("class") not in ("stdBool", "stdRing", "stdSlide", "stdKnob", "scrollbar"):
         return None
     pl = ddo.find("partsList")
     rid = next((p.findtext("rsrcID") for p in (pl if pl is not None else []) if p.get("class") == "annex"), None)
@@ -339,6 +340,22 @@ def type_xml(tree):
     return ET.tostring(lvheap.strip_label(tree), encoding="unicode")
 
 
+def font_styles(bundle, el):
+    """`1=font:2;2=bold`: what the donor's font table holds under the numbers this part names. The number alone means
+    another font in the VI the part goes into (2026-12-29: the labels of the classic Booleans came bold and cut off)."""
+    ids = {int(e.text) for e in el.iter("fontid") if (e.text or "0").isdigit()} - {0}
+    sec = bundle.main.find("FTAB/Section") if ids else None
+    if sec is None:
+        return ""
+    fonts, lead = [f for f in sec if f.tag == "Font"], int(sec.get("Prop3") or 0)
+    out = []
+    for i in sorted(ids):
+        run = ET.Element("fontRun")
+        ET.SubElement(run, "fontid").text = str(i)
+        out.append("%d=%s" % (i, panel_objects.style_of(fonts, lead, run)))
+    return ";".join(out)
+
+
 class Harvester:
     def __init__(self, parts_dir, replace=False, clean=False, only_props=False):
         self.dir = parts_dir
@@ -373,8 +390,11 @@ class Harvester:
         images = dsim_images(b, image_ids(el)) if b is not None else None
         strs = str_sections(b, variant_ids(el)) if b is not None else None
         piccs = picc_sections(b, picc_ids(el)) if b is not None else None
-        ET.ElementTree(part_xml(kind, key, source, el, types, extra, images, strs, piccs)).write(
-            path, encoding="utf-8", xml_declaration=True)
+        root = part_xml(kind, key, source, el, types, extra, images, strs, piccs)
+        fonts = font_styles(b, el) if b is not None else ""
+        if fonts:
+            root.set("fonts", fonts)
+        ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
         self.found.append(key)
 
     def array_elements(self, b, holder, where, source):

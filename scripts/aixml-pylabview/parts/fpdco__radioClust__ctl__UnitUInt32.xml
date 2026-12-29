@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/radioClust/ctl/UnitUInt32" source="&lt;labview&gt;\examples\control\fuzzy\Color Learner\FuzzyEx Color Learner.vi"><types><TypeDesc Type="UnitUInt32" Prop1="0" Format="inline" Label="Your opinion"><EnumLabel>Awesome</EnumLabel>
+<part kind="fpdco" key="fpdco/radioClust/ctl/UnitUInt32" source="&lt;labview&gt;\examples\control\fuzzy\Color Learner\FuzzyEx Color Learner.vi" fonts="3=font:2"><types><TypeDesc Type="UnitUInt32" Prop1="0" Format="inline" Label="Your opinion"><EnumLabel>Awesome</EnumLabel>
         <EnumLabel>Cool</EnumLabel>
         <EnumLabel>Indifferent</EnumLabel>
         <EnumLabel>Bad</EnumLabel>

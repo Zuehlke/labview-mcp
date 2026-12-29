@@ -1,0 +1,129 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="fpdco" key="fpdco/scrollbar@21111/ctl/NumInt32" source="&lt;labview&gt;\resource/dialog/NewProjectWizard/SearchPage.vi" fonts="1=font:2"><types><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="Scrollbar" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="Scrollbar" /></types><heap><SL__arrayElement class="fPDCO" uid="131">
+            <objFlags>64</objFlags>
+            <typeDesc>TypeID(24)</typeDesc>
+            <ddo class="scrollbar" uid="117">
+              <objFlags>8192</objFlags>
+              <bounds>(0, -1, 529, 16)</bounds>
+              <partsList elements="6">
+                <SL__arrayElement class="label" uid="123">
+                  <objFlags>1507662</objFlags>
+                  <partID>16</partID>
+                  <masterPart>8</masterPart>
+                  <howGrow>4096</howGrow>
+                  <bounds>(-18, 0, -1, 49)</bounds>
+                  <image class="Image">
+                    <ImageResID>-9</ImageResID>
+                    </image>
+                  <fgColor>01000000</fgColor>
+                  <bgColor>01000000</bgColor>
+                  <textRec class="textHair">
+                    <flags>1536</flags>
+                    <mode>17412</mode>
+                    <text>"Scrollbar"</text>
+                    <bgColor>01000000</bgColor>
+                    <fr elements="1">
+                      <SL__arrayElement class="fontRun">
+                        <fontid>1</fontid>
+                        <fontcolor>0100000C</fontcolor>
+                        </SL__arrayElement>
+                      </fr>
+                    </textRec>
+                  </SL__arrayElement>
+                <SL__arrayElement class="multiCosm" uid="6667">
+                  <objFlags>3378</objFlags>
+                  <partID>2</partID>
+                  <masterPart>8</masterPart>
+                  <howGrow>56</howGrow>
+                  <bounds>(512, 0, 529, 17)</bounds>
+                  <fgColor>0100000C</fgColor>
+                  <bgColor>01000016</bgColor>
+                  <table elements="4">
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-649</ImageResID>
+                      </SL__arrayElement>
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-653</ImageResID>
+                      </SL__arrayElement>
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-715</ImageResID>
+                      </SL__arrayElement>
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-835</ImageResID>
+                      </SL__arrayElement>
+                    </table>
+                  </SL__arrayElement>
+                <SL__arrayElement class="multiCosm" uid="6675">
+                  <objFlags>3378</objFlags>
+                  <partID>3</partID>
+                  <masterPart>8</masterPart>
+                  <howGrow>52</howGrow>
+                  <bounds>(0, 0, 17, 17)</bounds>
+                  <fgColor>0100000C</fgColor>
+                  <bgColor>01000016</bgColor>
+                  <table elements="4">
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-648</ImageResID>
+                      </SL__arrayElement>
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-652</ImageResID>
+                      </SL__arrayElement>
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-714</ImageResID>
+                      </SL__arrayElement>
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-834</ImageResID>
+                      </SL__arrayElement>
+                    </table>
+                  </SL__arrayElement>
+                <SL__arrayElement class="multiCosm" uid="6677">
+                  <objFlags>2356</objFlags>
+                  <partID>23</partID>
+                  <masterPart>8</masterPart>
+                  <howGrow>3120</howGrow>
+                  <bounds>(17, 0, 229, 17)</bounds>
+                  <table elements="4">
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-710</ImageResID>
+                      </SL__arrayElement>
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-711</ImageResID>
+                      </SL__arrayElement>
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-713</ImageResID>
+                      </SL__arrayElement>
+                    <SL__arrayElement class="Image">
+                      <ImageResID>-839</ImageResID>
+                      </SL__arrayElement>
+                    </table>
+                  </SL__arrayElement>
+                <SL__arrayElement class="cosm" uid="127">
+                  <objFlags>2326</objFlags>
+                  <partID>8</partID>
+                  <howGrow>192</howGrow>
+                  <bounds>(0, 0, 529, 17)</bounds>
+                  <image class="Image">
+                    <ImageResID>-646</ImageResID>
+                    <ImageInternalsResID>2</ImageInternalsResID>
+                    </image>
+                  <fgColor>01000016</fgColor>
+                  <bgColor>01000016</bgColor>
+                  </SL__arrayElement>
+                <SL__arrayElement class="annex" uid="128">
+                  <partID>66</partID>
+                  <refListLength>1</refListLength>
+                  <hGrowNodeListLength>5</hGrowNodeListLength>
+                  <rsrcID>21111</rsrcID>
+                  </SL__arrayElement>
+                </partsList>
+              <dsw>96</dsw>
+              <typeDesc>TypeID(25)</typeDesc>
+              <MouseWheelSupport>0</MouseWheelSupport>
+              <scrollbarMax>4035000000000000</scrollbarMax>
+              <scrollbarInc>3FF0000000000000</scrollbarInc>
+              <scrollbarVis>4022000000000000</scrollbarVis>
+              </ddo>
+            <conNum>-1</conNum>
+            <termListLength>6</termListLength>
+            </SL__arrayElement>
+          </heap><piccs><picc index="2">000C0000000000D401EF0000</picc></piccs></part>

@@ -61753,6 +61753,14 @@
     "source": "<labview>\\vi.lib\\Native 3D Graph\\xcontrol\\Facade.vi",
     "type": "<TypeDesc Type=\"Array\" Format=\"inline\"><Dimension Flags=\"0x00FF\" FixedSize=\"0xFFFFFF\" />\n        <Dimension Flags=\"0x00FF\" FixedSize=\"0xFFFFFF\" />\n        <TypeDesc Type=\"NumFloat32\" Prop1=\"0\" Format=\"inline\" /></TypeDesc>"
    },
+   "Position": {
+    "access": "r",
+    "code": 103983104,
+    "declaredBy": "LV.SceneGraphDisplay",
+    "label": "",
+    "source": "<labview>\\examples\\MATLAB Node\\Cell Phone Towers\\SubVIs\\Hit Detection.vi",
+    "type": "<TypeDesc Type=\"TypeDef\" Flag1=\"0x0\" Format=\"inline\"><TypeDesc Type=\"Cluster\" Nested=\"True\" Format=\"inline\" Label=\"Position\"><TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" Label=\"Left\" /><TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" Label=\"Top\" /></TypeDesc><Label Text=\"LVPositionTypeDef.ctl\" />\n        </TypeDesc>"
+   },
    "Projection Matrix": {
     "access": "r",
     "code": 1358066691,
@@ -78029,6 +78037,15 @@
     "source": "<labview>\\examples\\Mathematics\\Probability and Statistics\\Display Discrete Probability Distributions.vi",
     "type": "<TypeDesc Type=\"Refnum\" RefType=\"LVObjCtl\" CtlFlags=\"0x0026\" HasItem=\"0\" Format=\"inline\" />"
    },
+   "Cursor List": {
+    "access": "r",
+    "code": 104084507,
+    "declaredBy": "LV.XYGraph",
+    "heapName": "CrsrList",
+    "label": "",
+    "source": "<labview>\\examples\\control\\fuzzy\\User-Defined Membership Function\\FuzzyEx User-defined Membership Functions.vi",
+    "type": "<TypeDesc Type=\"TypeDef\" Flag1=\"0x0\" Format=\"inline\"><TypeDesc Type=\"Array\" Nested=\"True\" Format=\"inline\" Label=\"CrsrList\"><Dimension Flags=\"0x00FF\" FixedSize=\"0xFFFFFF\" />\n          <TypeDesc Type=\"Cluster\" Format=\"inline\"><TypeDesc Type=\"String\" Prop1=\"0xFFFFFFFF\" Format=\"inline\" Label=\"Name\" /><TypeDesc Type=\"NumUInt32\" Prop1=\"0\" Format=\"inline\" Label=\"Color\" /><TypeDesc Type=\"NumUInt8\" Prop1=\"0\" Format=\"inline\" Label=\"Style\" /><TypeDesc Type=\"NumUInt8\" Prop1=\"0\" Format=\"inline\" Label=\"Point Style\" /><TypeDesc Type=\"Boolean\" Format=\"inline\" Label=\"Name Visible\" /><TypeDesc Type=\"Boolean\" Format=\"inline\" Label=\"Allow Drag\" /><TypeDesc Type=\"NumUInt32\" Prop1=\"0\" Format=\"inline\" Label=\"Cursor Mode\" /><TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" Label=\"Plot\" /><TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" Label=\"Index\" /><TypeDesc Type=\"Cluster\" Format=\"inline\" Label=\"Position\"><TypeDesc Type=\"NumFloat64\" Prop1=\"0\" Format=\"inline\" Label=\"X\" /><TypeDesc Type=\"NumFloat64\" Prop1=\"0\" Format=\"inline\" Label=\"Y\" /></TypeDesc><TypeDesc Type=\"NumUInt32\" Prop1=\"0\" Format=\"inline\" Label=\"X Scale\" /><TypeDesc Type=\"NumUInt32\" Prop1=\"0\" Format=\"inline\" Label=\"Y Scale\" /><TypeDesc Type=\"Array\" Format=\"inline\" Label=\"Watch Plots\"><Dimension Flags=\"0x00FF\" FixedSize=\"0xFFFFFF\" />\n        <TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" /></TypeDesc><TypeDesc Type=\"Boolean\" Format=\"inline\" Label=\"Watch All Plots\" /><TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" Label=\"Plot Area\" /><TypeDesc Type=\"Cluster\" Format=\"inline\" Label=\"Label Offset\"><TypeDesc Type=\"NumFloat64\" Prop1=\"0\" Format=\"inline\" Label=\"X\" /><TypeDesc Type=\"NumFloat64\" Prop1=\"0\" Format=\"inline\" Label=\"Y\" /></TypeDesc></TypeDesc></TypeDesc><Label Text=\"LVCursorListTypeDef.ctl\" />\n        </TypeDesc>"
+   },
    "Disabled": {
     "access": "w",
     "code": 104013885,
@@ -78104,6 +78121,14 @@
     "label": "",
     "source": "<labview>\\vi.lib\\Math Plots\\2D Math Plots\\2D Feather\\2D Feather XCtrl\\Facade.vi",
     "type": "<TypeDesc Type=\"TypeDef\" Flag1=\"0x0\" Format=\"inline\"><TypeDesc Type=\"Cluster\" Nested=\"True\" Format=\"inline\" Label=\"Plot Bounds\"><TypeDesc Type=\"NumInt16\" Prop1=\"0\" Format=\"inline\" Label=\"left\" /><TypeDesc Type=\"NumInt16\" Prop1=\"0\" Format=\"inline\" Label=\"top\" /><TypeDesc Type=\"NumInt16\" Prop1=\"0\" Format=\"inline\" Label=\"right\" /><TypeDesc Type=\"NumInt16\" Prop1=\"0\" Format=\"inline\" Label=\"bottom\" /></TypeDesc><Label Text=\"LVRectTypeDef.ctl\" />\n        </TypeDesc>"
+   },
+   "Value": {
+    "access": "w",
+    "code": 104013837,
+    "declaredBy": "LV.XYGraph",
+    "label": "Value",
+    "source": "<labview>\\examples\\Mathematics\\Fitting\\support\\nonlinear spring constant objective function.vi",
+    "type": "<TypeDesc Type=\"LVVariant\" Format=\"inline\" />"
    },
    "Visible": {
     "access": "w",

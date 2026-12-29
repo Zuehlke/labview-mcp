@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/stdRing@21600/ctl/NumUInt16" source="Palette Looks (New VI Object).vi" clean="1"><types><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Ring 2" /><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Ring 2" /></types><heap><SL__arrayElement class="fPDCO" uid="226">
+<part kind="fpdco" key="fpdco/stdRing@21600/ctl/NumUInt16" source="Palette Looks (New VI Object).vi" clean="1" fonts="1=font:2"><types><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Ring 2" /><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Ring 2" /></types><heap><SL__arrayElement class="fPDCO" uid="226">
           <typeDesc>TypeID(1)</typeDesc>
           <ddo class="stdRing" uid="139">
             <objFlags>262144</objFlags>

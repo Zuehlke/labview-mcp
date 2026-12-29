@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="const" key="const/digitalTable/MeasureData.Digitaldata" source="&lt;labview&gt;\vi.lib\express\express signal manip\DigitalDataGroupingXNode\Ability VIs\AdaptToInputs.vi"><types><TypeDesc Type="MeasureData" Flavor="Digitaldata" Format="inline" Label="Digital Data" /><TypeDesc Type="MeasureData" Flavor="Digitaldata" Format="inline" Label="Digital Data" /></types><heap><SL__arrayElement class="term" uid="1618">
+<part kind="const" key="const/digitalTable/MeasureData.Digitaldata" source="&lt;labview&gt;\vi.lib\express\express signal manip\DigitalDataGroupingXNode\Ability VIs\AdaptToInputs.vi" fonts="2=font:1"><types><TypeDesc Type="MeasureData" Flavor="Digitaldata" Format="inline" Label="Digital Data" /><TypeDesc Type="MeasureData" Flavor="Digitaldata" Format="inline" Label="Digital Data" /></types><heap><SL__arrayElement class="term" uid="1618">
                                             <objFlags>131137</objFlags>
                                             <dco class="bDConstDCO" uid="1619">
                                               <typeDesc>TypeID(262)</typeDesc>

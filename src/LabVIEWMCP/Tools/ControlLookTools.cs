@@ -220,7 +220,7 @@ internal sealed class ControlLookTools
             if (look is not null && !string.IsNullOrWhiteSpace(look))
             {
                 if (PaletteLookReplace.Resolve(label, look) is not { } resolvedLook)
-                    return ([], [], $"replacementsJson[{i}]: look '{look}' is not a palette look - known: {ControlLooks.Known}.");
+                    return ([], [], $"replacementsJson[{i}]: look '{look}' is not a palette look of a Boolean or ring - known: {PaletteLookReplace.Known}.");
                 looks.Add(resolvedLook);
                 continue;
             }

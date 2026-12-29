@@ -171,6 +171,9 @@ looks of the control's own class).
 `lvai_replace_controls` takes `{"control": "<label>", "look": "<palette look>"}` in
 `replacementsJson` beside the `.ctl` entries, and a `route` parameter for those entries:
 
+- `look` is a Boolean's or a ring's. The slides and knobs the composer has since 2026-12-29 are refused here: replacing one was
+  not measured. The 35 Boolean looks added that day (classic, system) were replaced in one call from Push Buttons and LabVIEW
+  drew them right; their texts' fonts are looked up in the VI (`panel_objects.own_fonts`), as the composer does;
 - omitted: a Boolean goes to the FILE route (`pylv-replace-control.py`, then compiled code stripped,
   the VI rebuilt, the REBUILT file checked - the style asked for, block diagram and type table
   byte-identical - and only then copied over the VI, a backup first). A ring, a control that is not a

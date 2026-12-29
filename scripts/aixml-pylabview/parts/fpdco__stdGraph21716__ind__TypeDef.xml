@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/stdGraph21716/ind/TypeDef" source="Least Pth Norm Weighting Filter Design.vi"><types><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="Array" Nested="True" Format="inline" Label="Z-Plane"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+<part kind="fpdco" key="fpdco/stdGraph21716/ind/TypeDef" source="Least Pth Norm Weighting Filter Design.vi" fonts="2=font:1"><types><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="Array" Nested="True" Format="inline" Label="Z-Plane"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
           <TypeDesc Type="Cluster" Format="inline"><TypeDesc Type="Array" Format="inline"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
         <TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="Numeric" /></TypeDesc><TypeDesc Type="Array" Format="inline"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
         <TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="Numeric" /></TypeDesc></TypeDesc></TypeDesc><Label Text="NI_DigFilterLicensed.lvlib" />

@@ -1542,6 +1542,11 @@ internal static class AixmlCheck
                 findings.Add(new Finding(Severity.Error, "lookWrongType",
                     $"{tag} '{name}': look=\"{look}\" is a Boolean's look, on type {type} - the composer refuses "
                     + "the whole document.", uid));
+            else if (ControlLooks.Names[look].Class is "stdSlide" or "stdKnob" or "scrollbar"
+                     && !Regex.IsMatch(type, @"^(u?int(8|16|32|64)|single|double|extended)(\{|$)"))
+                findings.Add(new Finding(Severity.Error, "lookWrongType",
+                    $"{tag} '{name}': look=\"{look}\" is the look of a number, on type {type} - the composer refuses "
+                    + "the whole document.", uid));
             else if (ControlLooks.Names[look].Class == "stdRing" && (string?)el.Attribute("style") != "Ring"
                      && (el.Attribute("items") is null || type.Contains('{')))
                 findings.Add(new Finding(Severity.Error, "lookWrongType",
@@ -1620,6 +1625,23 @@ internal static class AixmlCheck
                 findings.Add(new Finding(Severity.Error, "buttonTextInvalid",
                     $"{el.Name.LocalName} '{name}': buttonText=\"{button}\": the text on a BOOLEAN - one, two (off,on) or "
                     + "four, a comma inside a text as \\2C. The composer refuses the whole document.", uid));
+            foreach (var way in new[] { FrontPanelState.ShowAttribute, FrontPanelState.HideAttribute })
+            {
+                var strange = ((string?)el.Attribute(way) ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                    .Where(i => !FrontPanelState.VisibleItems.Contains(Regex.Replace(i, @"^(Digital Display) \d+$", "$1"))).ToList();
+                if (strange.Count > 0)
+                    findings.Add(new Finding(Severity.Error, "visibleItemUnknown",
+                        $"{el.Name.LocalName} '{name}': {way}=\"{string.Join(',', strange)}\" is none of the visible items - the "
+                        + $"composer refuses the whole document. Known: {string.Join(", ", FrontPanelState.VisibleItems)}.", uid));
+            }
+            if ((string?)el.Attribute(FrontPanelState.LimitsAttribute) is { } limits
+                && FrontPanelState.LimitsProblem(limits, ((string?)el.Attribute("type") ?? "").Trim()) is { } badLimits)
+                findings.Add(new Finding(Severity.Error, "limitsInvalid",
+                    $"{el.Name.LocalName} '{name}': limits=\"{limits}\": {badLimits}. The composer refuses the whole document.", uid));
+            if ((string?)el.Attribute(FrontPanelState.ScaleAttribute) is { } scale
+                && FrontPanelState.ScaleProblem(scale, ControlLooks.Resolve((string?)el.Attribute("look"))) is { } badScale)
+                findings.Add(new Finding(Severity.Error, "scaleInvalid",
+                    $"{el.Name.LocalName} '{name}': scale=\"{scale}\": {badScale}. The composer refuses the whole document.", uid));
             if (caption is { Length: 0 })
                 findings.Add(new Finding(Severity.Error, "captionEmpty",
                     $"{el.Name.LocalName} '{name}': caption=\"\" - the composer refuses the whole document. A "

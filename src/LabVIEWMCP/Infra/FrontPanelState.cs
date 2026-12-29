@@ -43,6 +43,44 @@ internal static class FrontPanelState
     /// <summary>The text on a Boolean (2026-12-28, issue #325).</summary>
     internal const string ButtonTextAttribute = "buttonText";
 
+    /// <summary>LabVIEW's Visible Items a control shows or hides other than usual (2026-12-29, issue #325).</summary>
+    internal const string ShowAttribute = "show", HideAttribute = "hide";
+
+    /// <summary>panel_objects.VISIBLE_ITEMS - ShownNamesTests holds the two together.</summary>
+    internal static readonly string[] VisibleItems =
+        ["Digital Display", "Display Style", "Graph Palette", "Horizontal Scrollbar", "Index Display", "Plot Legend", "Radix",
+         "Scale", "Vertical Scrollbar", "X Scale", "X Scrollbar", "Y Scale"];
+
+    /// <summary>A number's data entry limits <c>min,max[,increment]</c>, and the scale of a slide or knob
+    /// <c>min,max[,major,minor][,log]</c> (2026-12-29, issue #325).</summary>
+    internal const string LimitsAttribute = "limits", ScaleAttribute = "scale";
+
+    /// <summary>What is wrong with a <c>limits=</c> on this type, or null.</summary>
+    internal static string? LimitsProblem(string text, string type)
+    {
+        if (!Regex.IsMatch(type, @"^(u?int(8|16|32|64)|single|double)(\{|$)")) return "it is for an integer, single or double";
+        var given = text.Split(',');
+        return given.Length is 2 or 3 && given.All(x => x.Trim().Length == 0 || Number(x, out _))
+            ? null : "write least,greatest or least,greatest,increment; an empty place is the type's own";
+    }
+
+    /// <summary>What is wrong with a <c>scale=</c>, or null; <paramref name="look"/> is the resolved look.</summary>
+    internal static string? ScaleProblem(string text, string? look)
+    {
+        // with no look= it may be a slide all the same: an fpclass trailer, a ctl=, a palette=
+        if (look is not null && ControlLooks.Names[look].Class is not ("stdSlide" or "stdKnob"))
+            return "it is for a number with the look= of a slide, tank, progress bar, knob or meter";
+        var given = text.Split(',').ToList();
+        var log = given[^1].Trim().Equals("log", StringComparison.OrdinalIgnoreCase);
+        if (log) given.RemoveAt(given.Count - 1);
+        var v = given.Select(x => Number(x, out var d) ? d : double.NaN).ToArray();
+        return v.Length is 2 or 4 && v.All(double.IsFinite) && v[0] != v[1] && v.Skip(2).All(x => x > 0) && !(log && Math.Min(v[0], v[1]) <= 0)
+            ? null : "write least,greatest or least,greatest,marks,small marks, `log` behind them for a logarithmic scale above 0";
+    }
+
+    private static bool Number(string text, out double value) =>
+        double.TryParse(text.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+
     /// <summary>The name a call, function or structure SHOWS on the diagram (2026-12-28, issue #325).</summary>
     internal const string NodeLabelAttribute = "nodeLabel";
 

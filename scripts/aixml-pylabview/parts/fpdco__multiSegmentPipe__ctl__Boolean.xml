@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/multiSegmentPipe/ctl/Boolean" source="All_Decorations.vi"><types><TypeDesc Type="Boolean" Format="inline" Label="Multi-Segment Pipe" /><TypeDesc Type="Boolean" Format="inline" Label="Multi-Segment Pipe" /></types><heap><SL__arrayElement class="fPDCO" uid="334">
+<part kind="fpdco" key="fpdco/multiSegmentPipe/ctl/Boolean" source="All_Decorations.vi" fonts="1=font:2"><types><TypeDesc Type="Boolean" Format="inline" Label="Multi-Segment Pipe" /><TypeDesc Type="Boolean" Format="inline" Label="Multi-Segment Pipe" /></types><heap><SL__arrayElement class="fPDCO" uid="334">
                     <typeDesc>TypeID(105)</typeDesc>
                     <ddo class="multiSegmentPipe" uid="311">
                       <bounds>(422, 171, 468, 237)</bounds>

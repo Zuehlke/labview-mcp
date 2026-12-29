@@ -169,7 +169,7 @@ public sealed class ReplaceLookFileRouteTests : IDisposable
     [Theory]
     [InlineData("""[{"control":"a","look":"Push Button","ctl":"x.ctl"}]""", "EITHER ctl OR look")]
     [InlineData("""[{"control":"a"}]""", "EITHER ctl OR look")]
-    [InlineData("""[{"control":"a","look":"Knob"}]""", "not a palette look")]
+    [InlineData("""[{"control":"a","look":"Knob"}]""", "not a palette look of a Boolean or ring")]
     [InlineData("""[{"control":"a","look":"Push Button"},{"control":"a","look":"Rocker"}]""", "twice")]
     public void A_look_entry_is_checked_before_anything_runs(string json, string fragment)
     {

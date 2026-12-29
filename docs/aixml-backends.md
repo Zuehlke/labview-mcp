@@ -4078,7 +4078,8 @@ placed the object:
   lines: a slide indicator cut at (283, 247) draws a tick at (317, 247..251);
 - a knob's `scaleCenter` (hex y, x) - in the frame of whatever held the donor's knob: Pulse
   Demo.vi's knob at (197, 42) in its container has its centre at (354, 110), the middle of its
-  body (part 1) once the container's (101, 4) is added.
+  body (part 1) once the container's (101, 4) is added. Corrected 2026-12-29: the body is part 8 - a gauge has no part 1, and
+  was drawn without scale and needle - and a meter's centre lies far BELOW its body, so it moves with the meter instead.
 
 **Fix.** `move_obj` moves scale ends and `scaleRect` with the object (`shift_scale_ends`; not on
 `internal_shift`'s compensating moves, which leave a cluster field where it is on the panel).
@@ -4091,7 +4092,7 @@ knobs, chart, XY graph and the 3500-series graphs drawn whole; the panel and gra
 (t107, t110, t129, t130, t140, t146, t161, t163, t166, t185, t186, t189, t200) pass on a fresh
 LabVIEW with no insanity logged.
 
-**Not fixed: a part draws its DONOR's scale range.** AIXML carries no scale range, so a knob cut
+**Fixed 2026-12-29 (`scale=`, `docs/aixml-reference.md`); until then: a part draws its DONOR's scale range.** A knob cut
 from a 0..1 control shows 0..1 with a value of 22 413 pegged at its end.
 
 ### The sweep after the CLFN, the Stacked Sequence and the VISA refusal (2026-11-08)
@@ -5439,8 +5440,9 @@ The reader's own export of an unedited NI example did not compose again, or lost
 
 An edit lost them without a word: 1347 free texts in 794 of NI's 1607 examples. They travel after `</VI>` with the controls'
 places among them (`docs/aixml-reference.md`, "What lies on the front panel beside the controls"). What is not carried is a line
-`panel not carried: ...` there and `panelNotCarried` in the export tools' answers. A tab control still comes back as its enum and
-is named; `AIXML2VI_TABS=1` composes it, which is for measurements only: LabVIEW ended twice while loading such a copy.
+`panel not carried: ...` there and `panelNotCarried` in the export tools' answers. A tab control is composed with its pages
+since 2026-12-29; this text said until then that it comes back as its enum, as LabVIEW had ended twice while loading one.
+
 ## Property and Invoke Nodes on the edit route (fixed 2026-12-24)
 
 The reader's own export of an unedited NI example did not compose again, or lost something, until this was fixed.
@@ -5725,13 +5727,12 @@ carried in attributes and trailers of our own (`docs/aixml-reference.md`: `ctlIn
 - **`palette=` beside `ctlInside=`** dropped the typedefs in silence until the test of the finished branch found it (NI's
   XY Multi Plot.vi, Test Boards_OBJECT.vi: `Silver Array` with a typedef in its cluster). Both are kept now, in all 34
   of NI's examples that have a `ctlInside=` and compose.
-- **How far `palette=` reaches:** of 3021 controls with such a look in NI's examples, 2638 have it again after export and
+- **How far `palette=` reached that day** (more since, below): of 3021 controls with such a look in NI's examples, 2638 have it again after export and
   generation. The other 383 come in LabVIEW's own look, with a `NOTE`: most Silver graphs and charts, arrays of two or
   more dimensions, some arrays of one, complex and extended numerics.
 - **An override made from the file** keeps its parent's terminal places, equal to NI's provider.
 - **Still refused, by name:** .NET Core and ActiveX nodes with callbacks, Web Browser, 3D scene and MATLAB, timed
-  structures, Shared Variable nodes, digital waveform and digital table, `graph21721`, XNodes, a tab control as anything but
-  its enum, Scrollbar properties, an event of a listbox kept as another control, a set or map inside an ARRAY.
+  structures, Shared Variable nodes, digital waveform and digital table, `graph21721`, XNodes, Scrollbar properties, an event of a listbox kept as another control, a set or map inside an ARRAY.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
@@ -6086,3 +6087,41 @@ compose again.
   Several elements of a 2D array are still refused.
 - **`Execution:Retain Wire Values`** of a VI (code 621, `Exec.PostExecutionProbes`), which every DQMH `Init
   Module.vi` of the examples writes, was not in the property table.
+
+### What NI's 1838 examples still lost, or were refused for (2026-12-29)
+
+Every VI under LabVIEW 2026's `examples` was read, composed and read again (`vi2aixml`, `aixml2vi`, `vi2aixml`), and the two
+exports compared. 1790 compose; the exports of 1450 are the
+same afterwards but for uids and the order of attributes, against 1106 before. 12 cannot be read (saved by LabVIEW 8.2) and
+36 are refused, 47 before. 7601 sizes on the panel come back as they were, some 80 do not.
+
+| Symptom | Cause | Now |
+|---|---|---|
+| a loop tunnel whose indexing had been switched off came back indexing (#321) | LabVIEW keeps the tunnel's inner object (`innerLpTunDCO`) when indexing goes off: 42 of 168 in a sample. The reader took the object for the setting | it indexes where the inner object's type differs from the outer's |
+| the element label of an array of a typedef was gone (#321) | the label belongs on the typedef's wrapped type | written there |
+| `?` for a field of an In Place Element (29 VIs, #321) | with the class file out of reach the name is only on the terminal's type, where the composer had not written it | written, and read |
+| a Silver or Fuse look became LabVIEW's own (#325) | the palette's object holds one type (double, 1D) and was taken only for that | limits of the new type written (extended, complex); index displays added for more dimensions; graphs, charts and listboxes retyped |
+| the text, window and pane of a VI without elements were gone (#325) | `<VI ... />` has no `</VI>`, behind which the composer looks (LUnit's Getting Started.vi) | the reader always writes the end tag, the composer takes both |
+| a tab control became its enum (#325) | switched off after two crashes | composed, `docs/aixml-reference.md` "Tab controls" |
+| an empty box above a graph (#325) | its plot legend, hidden in NI's file and shown in the composer's part: 75 of 97 graphs in 45 VIs | `hide="Plot Legend"` |
+| a slide or knob from 0 to 10 whatever its scale was (315 of 387), a horizontal slide standing up, a gauge without a needle (#325) | neither the scale nor the palette look was in the export, and a round scale kept the centre of its donor | `scale=`, `limits=`, 83 more `look=`s |
+| scroll bars, digital displays, a graph's palette gone (#325) | hidden bits nobody read | `show=`, `hide=` |
+| `VI Server Reference 'Time Stamp'` refused (#319) | no reference class for measurement data | 0x003C time stamp, 0x003D digital data, 0x002F waveform |
+| "Amplitud", "Tim" on every graph | the part's font number meant bold in the new VI | parts name their fonts |
+| `could not parse TypeDesc type=95` (#320) | the element of a fixed-point array kept a double's limits. A single numeric kept those of the part, <+/-,6,3>, whatever its word length | least and greatest integer of the word length, in as few bytes as hold it: `80000000`/`7FFFFFFF` for 32 bits, `00`/`00FF` for <+,8,8> |
+| `Insert Into Array: no template with terminals ... disabled index (row)` (#320) | the reader called the disabled index an output | read by the flags, `dimensions="2"`; rows as well as columns, run in LabVIEW |
+| `LV.SceneGraphDisplay` `Redraw`, `PickPoint`, `Position`; `LV.XYGraph` `Value` (#319) | not in the tables | cut from NI's examples |
+
+**A wide numeric in a palette's array has to be drawn from the palette's own element**: around LabVIEW's own complex numeric
+the panel did not load ("Could not load front panel", BLAS Examples), though the pylabview round trip was clean.
+
+**Refused still, by name** (36): .NET Core classes and callbacks, ActiveX callbacks, Web Browser, Shared Variable nodes,
+timed structures and what LabVIEW calls `xDataNode`, digital waveforms and tables, `graph21721`,
+Match Regular Expression as an XNode, MATLAB nodes, a listbox that a typedef holds (its events), and three VIs whose own code
+is incomplete. `Doc Max` of a scroll bar, `Cursor List` of an XY graph, `Start Drag` of a graph and a reference to a waveform
+control were on this list until later that day.
+
+**Different still, though composed:** the matrix typedefs of NI and some arrays snap to whole columns; the names in a plot legend;
+the turn of a knob's scale (8); a classic slide's arrow buttons; a level range slide's two pointers; Unbundle By Name of a
+class whose file is not found says `X` for `Parameters.X`; a group's members come back as single objects; the Error Ring and other Express XNodes come
+back as the frame they stand for; a sub panel's bounds; a cluster Boolean's switch or latch order in the `booleans` line.

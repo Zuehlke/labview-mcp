@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/stdRing/ind/NumUInt16" source="&lt;labview&gt;\examples\control\fuzzy\Pattern Recognition\FuzzyEx Pattern Recognition.vi"><types><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Identified Part" /><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Identified Part" /></types><heap><SL__arrayElement class="fPDCO" uid="948">
+<part kind="fpdco" key="fpdco/stdRing/ind/NumUInt16" source="&lt;labview&gt;\examples\control\fuzzy\Pattern Recognition\FuzzyEx Pattern Recognition.vi" fonts="3="><types><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Identified Part" /><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Identified Part" /></types><heap><SL__arrayElement class="fPDCO" uid="948">
           <objFlags>1</objFlags>
           <typeDesc>TypeID(98)</typeDesc>
           <ddo class="stdRing" uid="1891">

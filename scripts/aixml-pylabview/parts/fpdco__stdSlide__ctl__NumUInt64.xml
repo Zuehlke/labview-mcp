@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/stdSlide/ctl/NumUInt64" source="Read Images from File.vi"><types><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" Label="Selected Image Index" /><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" /><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" Label="Selected Image Index" /></types><heap><SL__arrayElement class="fPDCO" uid="1508">
+<part kind="fpdco" key="fpdco/stdSlide/ctl/NumUInt64" source="Read Images from File.vi" fonts="2=font:1"><types><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" Label="Selected Image Index" /><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" /><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" Label="Selected Image Index" /></types><heap><SL__arrayElement class="fPDCO" uid="1508">
           <typeDesc>TypeID(5)</typeDesc>
           <ddo class="stdSlide" uid="1456">
             <objFlags>295960576</objFlags>

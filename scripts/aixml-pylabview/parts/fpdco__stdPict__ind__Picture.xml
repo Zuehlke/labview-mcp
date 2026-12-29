@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/stdPict/ind/Picture" source="&lt;labview&gt;\examples\Mathematics\Differential Equations - ODE\DAE Simple Pendulum Simulation.vi"><types><TypeDesc Type="Picture" Prop1="0xFFFFFFFF" Format="inline" Label="pendulum" /><TypeDesc Type="Picture" Prop1="0xFFFFFFFF" Format="inline" Label="pendulum" /></types><heap><SL__arrayElement class="fPDCO" uid="606">
+<part kind="fpdco" key="fpdco/stdPict/ind/Picture" source="&lt;labview&gt;\examples\Mathematics\Differential Equations - ODE\DAE Simple Pendulum Simulation.vi" fonts="1="><types><TypeDesc Type="Picture" Prop1="0xFFFFFFFF" Format="inline" Label="pendulum" /><TypeDesc Type="Picture" Prop1="0xFFFFFFFF" Format="inline" Label="pendulum" /></types><heap><SL__arrayElement class="fPDCO" uid="606">
               <objFlags>1</objFlags>
               <typeDesc>TypeID(4)</typeDesc>
               <ddo class="stdPict" uid="193">

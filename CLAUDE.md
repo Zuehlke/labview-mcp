@@ -653,9 +653,11 @@ hidden - a caption part (partID 82) before the label part, a typedef holder grow
 so is a numeric's DISPLAY FORMAT: `format="%.2f"` (`%x`, `%.2p`, `%.1f VA`) is the number label's
 format string, from which LabVIEW derives Format and Precision - a STRICT `ctl=` typedef takes its
 `.ctl`'s on Replace (`formatKept: false`), a plain one keeps it;
-so is a Boolean's or ring's PALETTE LOOK (issue #186): `look="Stop Button"`,
-`"Menu Ring"`, `"Round LED"`, ... - the annex part's style id, from parts LabVIEW drew; a look
-outside the catalogue is named by the reader (`lookNotCarried`), never dropped in silence.
+so is a Boolean's, ring's, slide's or knob's PALETTE LOOK (issues #186, #325): `look="Stop Button"`,
+`"Menu Ring"`, `"Tank"`, `"Knob"`, ... - the annex part's style id, from parts LabVIEW drew; a look
+outside the catalogue is named by the reader (`lookNotCarried`), never dropped in silence;
+so are a number's limits and scale (`limits="0,100,5"`, `scale="0,100,20,5"`) and LabVIEW's Visible Items
+(`show="Digital Display"`, `hide="Plot Legend"`), `docs/aixml-reference.md` "What a control shows".
 The panel WINDOW too:
 `<?lvmcp window left= top= width= height= scrollBars="false"?>` beside `behavior=`, VI Server's
 Panel Bounds (the content area) - the composer writes origin, pBounds, the pane's bounds, flags and

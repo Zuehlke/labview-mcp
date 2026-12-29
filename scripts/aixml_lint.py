@@ -1855,6 +1855,52 @@ CONTROL_LOOKS = {
     "Vertical Slide Switch (modern)": ("stdBool", 21741), "OK Button (modern)": ("stdBool", 21738),
     "Cancel Button (modern)": ("stdBool", 21739), "Stop Button": ("stdBool", 21230),
     "Text Ring (modern)": ("stdRing", 21601), "Menu Ring (modern)": ("stdRing", 21600),
+    "Round Button": ("stdBool", 3100), "Square Button": ("stdBool", 3101),
+    "Flat Round Button": ("stdBool", 3102), "Flat Square Button": ("stdBool", 3103),
+    "Round Light": ("stdBool", 3104), "Square Light": ("stdBool", 3105),
+    "Round Radio Button": ("stdBool", 3106), "Square Radio Button": ("stdBool", 3107),
+    "Horizontal Switch": ("stdBool", 3108), "Vertical Switch": ("stdBool", 3109),
+    "Horizontal Toggle Switch (classic)": ("stdBool", 3110),
+    "Vertical Toggle Switch (classic)": ("stdBool", 3111), "Round Push Button (profile)": ("stdBool", 3112),
+    "Square Push Button (profile)": ("stdBool", 3113), "Horizontal Slide Switch": ("stdBool", 3114),
+    "Vertical Slide Switch (classic)": ("stdBool", 3115), "LED Button": ("stdBool", 3116),
+    "Checkbox (classic)": ("stdBool", 3117), "Round Push Button": ("stdBool", 3118),
+    "Square Push Button": ("stdBool", 3119), "Round LED (classic)": ("stdBool", 3120),
+    "Square LED (classic)": ("stdBool", 3121), "Labeled Round Button": ("stdBool", 3122),
+    "Labeled Square Button": ("stdBool", 3123), "Labeled Rectangular Button": ("stdBool", 3124),
+    "Labeled Oblong Button": ("stdBool", 3125), "Round Stop Button": ("stdBool", 3127),
+    "Rectangular Stop Button": ("stdBool", 3128), "OK Button (system)": ("stdBool", 3130),
+    "Cancel Button (system)": ("stdBool", 3131), "Checkbox (system)": ("stdBool", 3132),
+    "Radio Button (system)": ("stdBool", 3133), "Platform Flat Square Button": ("stdBool", 3134),
+    "Text Button": ("stdBool", 21015), "CheckBox (modern)": ("stdBool", 21924),
+    "Text Ring (classic)": ("stdRing", 3014), "Menu Ring (classic)": ("stdRing", 3018),
+ "Recessed Menu Ring": ("stdRing", 3019),
+    "Text Ring (system)": ("stdRing", 3060), "Pulldown Menu Ring": ("stdRing", 3061),
+    "Simple Vertical Slide": ("stdSlide", 3002), "Simple Horizontal Slide": ("stdSlide", 3003),
+    "Vertical Slide": ("stdSlide", 3004), "Knob (classic)": ("stdKnob", 3005),
+    "Vertical Pointer Slide (classic)": ("stdSlide", 3007),
+    "Vertical Fill Slide (classic)": ("stdSlide", 3009), "Horizontal Slide (classic)": ("stdSlide", 3010),
+    "Horizontal Pointer Slide (classic)": ("stdSlide", 3011),
+    "Horizontal Fill Slide (classic)": ("stdSlide", 3012), "Tank (classic)": ("stdSlide", 3020),
+    "Thermometer (classic)": ("stdSlide", 3021), "Meter (classic)": ("stdKnob", 3030),
+    "Gauge (classic)": ("stdKnob", 3040), "Dial (classic)": ("stdKnob", 3050),
+    "Atmospheric Tank (classic)": ("stdSlide", 3070), "Horizontal Tank": ("stdSlide", 3071),
+    "Open Tank (shaded classic)": ("stdSlide", 3074), "Pressure Tank (flat)": ("stdSlide", 3075),
+    "Knob (modern)": ("stdKnob", 21000), "Tank (modern)": ("stdSlide", 21006),
+    "Thermometer (modern)": ("stdSlide", 21007), "Meter (modern)": ("stdKnob", 21008),
+    "Gauge (modern)": ("stdKnob", 21009), "Vertical Fill Slide (modern)": ("stdSlide", 21014),
+    "Vertical Pointer Slide (modern)": ("stdSlide", 21017),
+    "Horizontal Fill Slide (modern)": ("stdSlide", 21100),
+    "Horizontal Pointer Slide (modern)": ("stdSlide", 21101),
+    "Horizontal Progress Bar (modern)": ("stdSlide", 21102),
+    "Vertical Progress Bar (modern)": ("stdSlide", 21104), "Horizontal Graduated Bar": ("stdSlide", 21106),
+    "Vertical Graduated Bar": ("stdSlide", 21107), "Dial (modern)": ("stdKnob", 21732),
+    "Atmospheric Tank (modern)": ("stdSlide", 21751), "Open Tank (flat classic)": ("stdSlide", 21752),
+    "Pressure Tank (shaded)": ("stdSlide", 21753), "Vertical Pointer Slide (system)": ("stdSlide", 21901),
+    "Horizontal Pointer Slide (system)": ("stdSlide", 21902), "Vertical Slide (system)": ("stdSlide", 21903),
+    "Horizontal Slide (system)": ("stdSlide", 21904), "Vertical Progress Bar (system)": ("stdSlide", 21909),
+    "Horizontal Progress Bar (system)": ("stdSlide", 21910),
+    "Horizontal Scrollbar": ("scrollbar", 21110), "Vertical Scrollbar": ("scrollbar", 21111),
 }
 
 
@@ -1864,6 +1910,39 @@ def resolve_look(value: str | None) -> str | None:
         return None
     k = value.strip().lower()
     return next((n for n in CONTROL_LOOKS if k in (n.lower(), n.lower().replace(" (modern)", ""))), None)
+
+
+VISIBLE_ITEMS = ("Digital Display", "Display Style", "Graph Palette", "Horizontal Scrollbar", "Index Display", "Plot Legend",
+                 "Radix", "Scale", "Vertical Scrollbar", "X Scale", "X Scrollbar", "Y Scale")
+
+
+def _number(text: str) -> float:
+    try:
+        return float(text)
+    except ValueError:
+        return float("nan")
+
+
+def _limits_problem(el) -> str | None:
+    if not re.match(r"(u?int(8|16|32|64)|single|double)(\{|$)", (el.get("type") or "").strip()):
+        return "it is for an integer, single or double"
+    given = [x.strip() for x in el.get("limits").split(",")]
+    if len(given) in (2, 3) and all(not x or _number(x) == _number(x) for x in given):
+        return None
+    return "write least,greatest or least,greatest,increment; an empty place is the type's own"
+
+
+def _scale_problem(el) -> str | None:
+    look = resolve_look(unescape(el.get("look") or ""))
+    if look is not None and CONTROL_LOOKS[look][0] not in ("stdSlide", "stdKnob"):
+        return "it is for a number with the look= of a slide, tank, progress bar, knob or meter"
+    given = [x.strip() for x in el.get("scale").split(",")]
+    log = given[-1].lower() == "log"
+    v = [_number(x) for x in (given[:-1] if log else given)]
+    if len(v) in (2, 4) and all(abs(x) < float("inf") for x in v) and v[0] != v[1] and all(x > 0 for x in v[2:]) \
+            and not (log and min(v[:2]) <= 0):
+        return None
+    return "write least,greatest or least,greatest,marks,small marks, `log` behind them for a logarithmic scale above 0"
 
 
 def check_look(elements: list[_El]) -> list[Finding]:
@@ -1893,6 +1972,10 @@ def check_look(elements: list[_El]) -> list[Finding]:
             findings.append(Finding(
                 "error", "look-wrong-type", e.uid, e.label(), e.path,
                 f'look="{look}" is a Boolean look, on type {t} - the composer refuses the whole document.'))
+        elif cls in ("stdSlide", "stdKnob", "scrollbar") and not re.fullmatch(r"u?int(8|16|32|64)|single|double|extended", t.split("{")[0]):
+            findings.append(Finding(
+                "error", "look-wrong-type", e.uid, e.label(), e.path,
+                f'look="{look}" is the look of a number, on type {t} - the composer refuses the whole document.'))
         elif cls == "stdRing" and e.el.get("style") != "Ring" and (e.el.get("items") is None or "{" in t):
             findings.append(Finding(
                 "error", "look-wrong-type", e.uid, e.label(), e.path,
@@ -1974,6 +2057,21 @@ def check_front_panel_state(elements: list[_El]) -> list[Finding]:
                 "error", "button-text-invalid", e.uid, e.label(), e.path,
                 f'buttonText="{button}": the text on a BOOLEAN - one, two (off,on) or four, a comma inside a text '
                 "as \\2C. The composer refuses the whole document."))
+        # show= / hide= (panel_objects.VISIBLE_ITEMS), limits=, scale= - kept equal to FrontPanelState
+        for way in ("show", "hide"):
+            strange = [i for i in (x.strip() for x in (e.el.get(way) or "").split(","))
+                       if i and re.sub(r"^(Digital Display) \d+$", r"\1", i) not in VISIBLE_ITEMS]
+            if strange:
+                findings.append(Finding(
+                    "error", "visible-item-unknown", e.uid, e.label(), e.path,
+                    f'{way}="{",".join(strange)}" is none of the visible items - the composer refuses the whole document. '
+                    f'Known: {", ".join(VISIBLE_ITEMS)}.'))
+        for key, wrong in (("limits", _limits_problem), ("scale", _scale_problem)):
+            why = wrong(e.el) if e.el.get(key) is not None else None
+            if why:
+                findings.append(Finding(
+                    "error", key + "-invalid", e.uid, e.label(), e.path,
+                    f'{key}="{e.el.get(key)}": {why}. The composer refuses the whole document.'))
         shown = e.el.get("labelVisible")
         if shown is not None and shown not in ("true", "false"):
             findings.append(Finding(

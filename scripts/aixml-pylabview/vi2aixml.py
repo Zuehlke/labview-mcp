@@ -1785,6 +1785,14 @@ class Reader:
         """{qualified typedef name: (drift | unresolved, detail)} over every type read so far."""
         return dict(self.typedef_links.findings) if self.typedef_links is not None else {}
 
+    def _tunnel_indexes(self, dco):
+        """Whether a loop tunnel's inner DCO is typed otherwise than its outside: an element of it."""
+        inner = dco.find("innerLpTunDCO")
+        if inner is None:
+            return False
+        out, within = (aixml_type(self.tid_tree(x)) for x in (dco, inner))
+        return out != within
+
     def tid_tree(self, el, snapshot=False):
         """The type of a heap object; `snapshot` as the file embeds it, which is what its saved
         DATA is flattened against, else with linked typedefs as their .ctl files define them."""
@@ -2223,7 +2231,8 @@ class Reader:
                 el.set("style", mechanical_action(int(ddo.findtext("objFlags") or 0)))
             elif cls == "stdRing" and t is not None and "{" not in t:
                 self._ring(el, ring, t)
-            if ddo.get("class") == "stdBool" or (ddo.get("class") == "stdRing" and el.get("style") == "Ring"):
+            if ddo.get("class") == "stdBool" or (ddo.get("class") == "stdRing" and el.get("style") == "Ring") \
+                    or (ddo.get("class") in ("stdSlide", "stdKnob", "scrollbar") and tree.get("Type") in aixml2vi.INT_RANGE | aixml2vi.FLOAT_RANGE):
                 self._look(el, ddo, "ind" if ind else "ctl")
             self._palette(el, ddo, ind)
             if cls == "tableControl":
@@ -2287,6 +2296,18 @@ class Reader:
             if own is not None and panel_objects.flags(own) & panel_objects.HIDDEN \
                     and (caption is None or caption_visible is not None):
                 el.set("labelVisible", "false")
+            for key, said in (("limits", aixml2vi.read_limits(ddo, tree)), ("scale", aixml2vi.read_scale(ddo))):
+                if said is not None:
+                    el.set(key, said)
+            # Visible Items (panel_objects.VISIBLE_ITEMS) that differ from what the composer shows by itself
+            usual = panel_objects.usual_items(ddo, el.get("palette"), aixml2vi._style_id(ddo) if el.get("look") else None)
+            differ = [(i, on) for i, on in panel_objects.shown_items(ddo).items() if on != (i in usual)]
+            for way in ("show", "hide"):
+                if any(on == (way == "show") for _, on in differ):
+                    el.set(way, ",".join(i for i, on in differ if on == (way == "show")))
+            plots = sum(p.findtext("partID") == "8001" for p in panel_objects.parts(ddo)) if ddo.get("class") == "stdGraph" else 0
+            if plots > 1 and "Digital Display" in el.get("show", ""):       # a chart's, one for each plot
+                el.set("show", el.get("show").replace("Digital Display", "Digital Display %d" % plots))
             # DISPLAY FORMAT, the number label's format string (aixml2vi.FORMAT_DEFAULTS): only on
             # a plain numeric, and only when it is not the composer's default; measured 2026-12-01
             fmt = aixml2vi.read_format(ddo, tree)
@@ -2705,7 +2726,7 @@ class Reader:
                 else "the palette object of style id %d" % rid
             self.notes.append("look not carried: %s %r is %s, which no look= names - composed again it is "
                               "the default %s" % (el.tag, label_text(ddo), what,
-                                                  "Boolean" if cls == "stdBool" else "Text Ring"))
+                                                  {"stdBool": "Boolean", "stdRing": "Text Ring"}.get(cls, "numeric")))
 
     @staticmethod
     def _ring(el, ring, t):
@@ -3651,7 +3672,10 @@ class Reader:
                     # a CONCATENATING output: no inner DCO, TunnelType 02 (the composer's own
                     # finding, NI's TDMS example) - read as indexing it broke t117's round trip
                     tun.set("mode", "concat")
-                elif d.find("innerLpTunDCO") is not None or tt:
+                elif tt or self._tunnel_indexes(d):
+                    # an inner DCO alone does not make it index: LabVIEW keeps one on a tunnel whose
+                    # indexing is off, typed as the outside and with no TunnelType (issue #321, 42 of
+                    # 168 inner DCOs in a sample of NI's 2026 examples)
                     tun.set("mode", "index")
                 self.term_owner[term.get("uid")] = (tun, "value", not out)
                 for t in inner_terms.get(d.get("uid"), []):
@@ -4410,7 +4434,11 @@ class Reader:
                     continue
                 # the field is <index> on the DCO (NI's Increase Count.vi: 5 and 4), absent for 0
                 i = int(d.findtext("index") or 0)
-                nm = labels[i] if i < len(labels) else "?"
+                nm = labels[i] if i < len(labels) else None
+                if nm is None:
+                    # a class whose file is not found: its field's terminal carries the name (Reader.nmux)
+                    tt = self.tid_tree(d)
+                    nm = (self._field_name(tt) if tt is not None else None) or "?"
                 if half is l:
                     fields.append(nm)
                 self.term_owner[t.get("uid")] = (owner, nm, not sink_outer)
@@ -4682,6 +4710,28 @@ class Reader:
             idx = sum(1 for nm in names if "index" in nm)
             if idx > 1:
                 el.set("dimensions", str(idx))
+        if cls == "aInsert":
+            # INSERT INTO ARRAY by the same DCO flags. The fixed names called a 2D node's disabled row index an OUTPUT, and
+            # the composer refused what the reader had written (NI's Excel - Write Table.vi, 2026-12-29, issue #320)
+            names = []
+            for t in terms:
+                f = int(t.findtext("dco/objFlags") or 0)
+                if self._is_out(t) and not f & 0x600000:
+                    nm = "output array"
+                elif f & 0x20000:
+                    nm = "array"
+                elif f & 0x40000:
+                    nm = "new element/subarray"
+                elif f & 0x600000 in (0, 0x600000):
+                    nm = "index"
+                else:
+                    nm = "index (row)" if f & 0x200000 else "index (col)"
+                names.append(("disabled " if f & 0x10000 and nm.startswith("index") else "") + nm)
+            idx = sum(1 for nm in names if "index" in nm)
+            if idx > 1:
+                el.set("dimensions", str(idx))
+                self.ordered_inputs[id(el)] = (el, [(t.get("uid"), nm) for t, nm in zip(terms, names)
+                                                   if nm != "output array"])
         if cls == "cABuild" and self._is_build_cluster_array(terms):
             # ONE heap class, two nodes: Index & Bundle Cluster Array bundles N ARRAYS into an
             # array of N-field clusters, Build Cluster Array N ELEMENTS into an array of one-field
@@ -4738,7 +4788,8 @@ class Reader:
         if names is None:
             self.notes.append("node %s: no template names its terminals" % TEMPLATE_CLASSES[cls])
             names = ["?"] * len(terms)
-        dirs = dirs or sinks_for(cls, len(terms)) or [False] * len(terms)
+        dirs = ([nm != "output array" for nm in names] if cls == "aInsert" else dirs) or \
+            sinks_for(cls, len(terms)) or [False] * len(terms)
         for t, nm, tsink in zip(terms, names, dirs):
             # a template names a repeated terminal value, value#1 ... - the #n is the composer's
             # own key, AIXML repeats the plain name
@@ -5777,7 +5828,9 @@ def main(argv):
         write_coercion_dots(reader, root, dots_json)
     escape_illegal_xml_chars(root)
     ET.indent(root, "  ")
-    text = ET.tostring(root, encoding="unicode")
+    # always with its end tag: a VI of nothing but panel texts (`<VI ... />`) lost all that follows - the composer and
+    # the server look for it behind </VI> (LUnit's Getting Started.vi, 2026-12-29, issue #325)
+    text = ET.tostring(root, encoding="unicode", short_empty_elements=len(root) > 0)
     for line in lost_typedefs:
         text += "\n<!-- vi2aixml: typedef not carried: %s -->" % html.escape(line, quote=False).replace("--", "- -")
     panel = panel_objects.Panel(reader.b.fp)

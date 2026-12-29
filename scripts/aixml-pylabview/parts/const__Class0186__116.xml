@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="const" key="const/Class0186/116" source="&lt;labview&gt;\examples\Collections\Map Collection - Comparing Test Results.vi"><types><TypeDesc Type="116" RefType="ByteStream" Format="inline" Label="empty map" /><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" /><TypeDesc Type="Array" Format="inline"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+<part kind="const" key="const/Class0186/116" source="&lt;labview&gt;\examples\Collections\Map Collection - Comparing Test Results.vi" fonts="1="><types><TypeDesc Type="116" RefType="ByteStream" Format="inline" Label="empty map" /><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" /><TypeDesc Type="Array" Format="inline"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
         <TypeDesc Type="Cluster" Format="inline"><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="name" /><TypeDesc Type="UnitFloat64" Prop1="0" Format="inline" Label="amount"><PhysUnit Val1="3" Val2="65533" />
         <PhysUnit Val1="4" Val2="1" />
         </TypeDesc></TypeDesc></TypeDesc><TypeDesc Type="Cluster" Format="inline"><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="name" /><TypeDesc Type="UnitFloat64" Prop1="0" Format="inline" Label="amount"><PhysUnit Val1="3" Val2="65533" />
