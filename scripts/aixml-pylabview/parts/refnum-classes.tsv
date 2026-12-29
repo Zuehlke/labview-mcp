@@ -73,6 +73,7 @@ LV.ProjectItemType	0x0060
 LV.LabVIEWClassControl	0x0066	udClassDDO
 LV.SceneNode	0x0068	
 LV.SceneObject	0x0069	
+LV.SceneClipPlane	0x006E	
 LV.SceneSphere	0x0075	
 LV.Diagram	0x4000	
 LV.Terminal	0x4001	

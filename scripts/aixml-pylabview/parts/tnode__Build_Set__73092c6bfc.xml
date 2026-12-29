@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="tnode" key="tnode/Build_Set/73092c6bfc" source="&lt;labview&gt;\vi.lib\Array\Remove Duplicates From 1D Array.vim" node="Build Set" ins="element" outs="set" mode="" nodeFlags="0"><types><TypeDesc Type="Set" Format="inline" File="Remove Duplicates From 1D Array_VCTP_td0007_0007.bin" HasLabel="1" Label="set"><TypeDesc Type="LVVariant" Format="inline" Label="Variant" /></TypeDesc><TypeDesc Type="LVVariant" Format="inline" Label="Variant" /></types><heap><SL__arrayElement class="Class0189" uid="496">
+                <termList elements="2">
+                  <SL__arrayElement class="term" uid="502" aixml="set">
+                    <objFlags>64</objFlags>
+                    <dco class="Class018A" uid="503">
+                      <objFlags>1</objFlags>
+                      <typeDesc>TypeID(11)</typeDesc>
+                      <termBounds>(0, 16, 9, 32)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="505" aixml="element">
+                    <objFlags>32832</objFlags>
+                    <dco class="Class018A" uid="506">
+                      <objFlags>128</objFlags>
+                      <typeDesc>TypeID(12)</typeDesc>
+                      <termBounds>(0, 0, 8, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  </termList>
+                <bounds>(46, 66, 55, 98)</bounds>
+                <shortCount>4</shortCount>
+                <dcoList elements="1">
+                  <SL__arrayElement uid="506" />
+                  </dcoList>
+                <dcoAgg uid="503" />
+                </SL__arrayElement>
+              </heap></part>

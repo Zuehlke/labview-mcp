@@ -179,4 +179,15 @@ public sealed class InlineAuditTests : IDisposable
     {
         Assert.Null(InlineAudit.Annotate(answer, DateTime.UtcNow));
     }
+
+    /// <summary>A fault the file had before the call is not this call's to fix (issue #330); a new one still is.</summary>
+    [Fact]
+    public void A_fault_from_before_the_call_is_left_out()
+    {
+        var vi = Copy("Main.vi", "audit", "ATM Grafted.vi");
+        var before = InlineAudit.Before([vi]);
+        Assert.Single(before);
+        Assert.Null(InlineAudit.Annotate(Answer(new { ok = true, viPath = vi }), DateTime.UtcNow.AddSeconds(-1), before));
+        Assert.NotNull(InlineAudit.Annotate(Answer(new { ok = true, viPath = vi }), DateTime.UtcNow.AddSeconds(-1), InlineAudit.Before([Path.Combine(_dir, "none.vi")])));
+    }
 }

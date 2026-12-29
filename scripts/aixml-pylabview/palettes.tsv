@@ -1,0 +1,166 @@
+# print	palette name	file below vi.lib - written by palettes.py
+c49089ef2aaf	Silver Array - Numeric	silver_ctls\ArrayMatrixCluster\Array - Numeric NI_Silver.ctl
+c49089ef2aaf	Silver Array - String	silver_ctls\ArrayMatrixCluster\Array - String NI_Silver.ctl
+c49089ef2aaf	Silver Array	silver_ctls\ArrayMatrixCluster\Array NI_Silver.ctl
+842e7b69db32	Silver Cluster	silver_ctls\ArrayMatrixCluster\Cluster NI_Silver.ctl
+c49089ef2aaf	Silver Complex Matrix	silver_ctls\ArrayMatrixCluster\Complex Matrix NI_Silver.ctl
+842e7b69db32	Silver Error In	silver_ctls\ArrayMatrixCluster\Error In NI_Silver.ctl
+842e7b69db32	Silver Error Out	silver_ctls\ArrayMatrixCluster\Error Out NI_Silver.ctl
+c49089ef2aaf	Silver Real Matrix	silver_ctls\ArrayMatrixCluster\Real Matrix NI_Silver.ctl
+b266c80d7bcd	Silver Add Button	silver_ctls\Boolean\Add Button NI_Silver.ctl
+79a32d6365da	Silver Blank Button	silver_ctls\Boolean\Blank Button NI_Silver.ctl
+c03f4eb038e0	Silver Bottom Button	silver_ctls\Boolean\Bottom Button NI_Silver.ctl
+ea5d628f8109	Silver Cancel Button	silver_ctls\Boolean\Cancel Button NI_Silver.ctl
+7afb4acd5c1d	Silver Copy Button	silver_ctls\Boolean\Copy Button  NI_Silver.ctl
+7e423e8ac9c2	Silver Down Button	silver_ctls\Boolean\Down Button NI_Silver.ctl
+1285fd6224de	Silver Eject Button	silver_ctls\Boolean\Eject Button NI_Silver.ctl
+7f6f69901bc1	Silver First Button	silver_ctls\Boolean\First Button NI_Silver.ctl
+def209b17a50	Silver Help Button	silver_ctls\Boolean\Help Button NI_Silver.ctl
+34b89d3d70e6	Silver Home Button	silver_ctls\Boolean\Home Button NI_Silver.ctl
+1822589b6c6a	Silver Jump Button	silver_ctls\Boolean\Jump Button NI_Silver.ctl
+47870b3c2caf	Silver LED	silver_ctls\Boolean\LED NI_Silver.ctl
+1ff8dceaab0c	Silver Last Button	silver_ctls\Boolean\Last Button NI_Silver.ctl
+0b52047f7242	Silver Lock Button	silver_ctls\Boolean\Lock Button NI_Silver.ctl
+f3465dceabd8	Silver Mail Button	silver_ctls\Boolean\Mail Button NI_Silver.ctl
+c980853c4828	Silver Media Stop Button	silver_ctls\Boolean\Media Stop Button NI_Silver.ctl
+302082418d0e	Silver New Button	silver_ctls\Boolean\New Button NI_Silver.ctl
+b20f96e055c1	Silver Next Button	silver_ctls\Boolean\Next Button NI_Silver.ctl
+03746a13baae	Silver OK Button	silver_ctls\Boolean\OK Button NI_Silver.ctl
+5ad7447242fc	Silver Open Button	silver_ctls\Boolean\Open Button NI_Silver.ctl
+b5cb9cdf51f6	Silver Paste Button	silver_ctls\Boolean\Paste Button NI_Silver.ctl
+5117cef3fb6d	Silver Pause Button	silver_ctls\Boolean\Pause Button NI_Silver.ctl
+343bb4db4bb5	Silver Play Button	silver_ctls\Boolean\Play Button NI_Silver.ctl
+341be3e331e6	Silver Preferences Button	silver_ctls\Boolean\Preferences Button NI_Silver.ctl
+6c14e2f0b1fd	Silver Previous Button	silver_ctls\Boolean\Previous Button NI_Silver.ctl
+48393abe434c	Silver Print Button	silver_ctls\Boolean\Print Button NI_Silver.ctl
+1bd31511ae1b	Silver Process Stop Button	silver_ctls\Boolean\Process Stop Button NI_Silver.ctl
+4afd555be937	Silver Push Button	silver_ctls\Boolean\Push Button NI_Silver.ctl
+838a6a6514de	Silver Record Button	silver_ctls\Boolean\Record Button NI_Silver.ctl
+fe9859890dbc	Silver Refresh Button	silver_ctls\Boolean\Refresh Button NI_Silver.ctl
+5a30ebad1819	Silver Remove Button	silver_ctls\Boolean\Remove Button NI_Silver.ctl
+a871c257b446	Silver Save As Button	silver_ctls\Boolean\Save As Button NI_Silver.ctl
+1335c55e1839	Silver Save Button	silver_ctls\Boolean\Save Button NI_Silver.ctl
+db774bc09ab5	Silver Search Button	silver_ctls\Boolean\Search Button NI_Silver.ctl
+90f1480cbda4	Silver Seek Back Button	silver_ctls\Boolean\Seek Back Button NI_Silver.ctl
+e81169a735fe	Silver Seek Forward Button	silver_ctls\Boolean\Seek Forward Button NI_Silver.ctl
+f0cecdca27af	Silver Settings Button	silver_ctls\Boolean\Settings Button NI_Silver.ctl
+effdf3813ec2	Silver Skip Back Button	silver_ctls\Boolean\Skip Back Button NI_Silver.ctl
+6533bc7adc8a	Silver Skip Forward Button	silver_ctls\Boolean\Skip Forward Button NI_Silver.ctl
+bac13522024d	Silver Stop Button	silver_ctls\Boolean\Stop Button NI_Silver.ctl
+952d186336b7	Silver Top Button	silver_ctls\Boolean\Top Button NI_Silver.ctl
+13ee320ac76d	Silver Up Button	silver_ctls\Boolean\Up Button NI_Silver.ctl
+69e2624e49d1	Silver Digital Waveform Graph	silver_ctls\Graph\Digital Waveform Graph NI_Silver.ctl
+7d676f541bfb	Silver Intensity Chart	silver_ctls\Graph\Intensity Chart NI_Silver.ctl
+e2e9ff37cb3f	Silver Intensity Graph	silver_ctls\Graph\Intensity Graph NI_Silver.ctl
+27b25e191c0a	Silver Mixed Signal Graph	silver_ctls\Graph\Mixed Signal Graph NI_Silver.ctl
+d61cb4194f94	Silver Waveform Chart	silver_ctls\Graph\Waveform Chart NI_Silver.ctl
+2f425ed0d8d4	Silver Waveform Graph	silver_ctls\Graph\Waveform Graph NI_Silver.ctl
+33e311648268	Silver XY Graph	silver_ctls\Graph\XY Graph NI_Silver.ctl
+876d9de1e2f6	Silver DAQmx Device Name	silver_ctls\IO\DAQmx Device Name NI_Silver.ctl
+998205dd7bfd	Silver DAQmx Global Channel	silver_ctls\IO\DAQmx Global Channel NI_Silver.ctl
+b3b0d4714071	Silver DAQmx Physical Channel	silver_ctls\IO\DAQmx Physical Channel NI_Silver.ctl
+4fa5c39d9bfc	Silver DAQmx Scale Name	silver_ctls\IO\DAQmx Scale Name NI_Silver.ctl
+3f1709e27363	Silver DAQmx Switch	silver_ctls\IO\DAQmx Switch NI_Silver.ctl
+730b4b142cf0	Silver DAQmx Task Name	silver_ctls\IO\DAQmx Task Name NI_Silver.ctl
+4de0f97ef6e7	Silver DAQmx Terminal	silver_ctls\IO\DAQmx Terminal NI_Silver.ctl
+1cc190360ca7	Silver Digital Data	silver_ctls\IO\Digital Data NI_Silver.ctl
+8a60838108f5	Silver Digital Waveform	silver_ctls\IO\Digital Waveform NI_Silver.ctl
+97a70e5eb045	Silver FieldPoint IO Point	silver_ctls\IO\FieldPoint IO Point NI_Silver.ctl
+59241b2fbfa6	Silver IVI Logical Name	silver_ctls\IO\IVI Logical Name NI_Silver.ctl
+19580cb487d1	Silver Motion Resource	silver_ctls\IO\Motion Resource NI_Silver.ctl
+760225bed98c	Silver Shared Variable Control	silver_ctls\IO\Shared Variable Control NI_Silver.ctl
+90c8939c6efd	Silver Traditional DAQ Channel	silver_ctls\IO\Traditional DAQ Channel NI_Silver.ctl
+60a62eb59bad	Silver VISA Resource Name	silver_ctls\IO\VISA Resource Name NI_Silver.ctl
+5bc61b8a8b06	Silver Waveform	silver_ctls\IO\Waveform NI_Silver.ctl
+19a22aeb542a	Silver Listbox	silver_ctls\ListTableTree\Listbox NI_Silver.ctl
+bf5c53aa647c	Silver Multicolumn Listbox	silver_ctls\ListTableTree\Multicolumn Listbox NI_Silver.ctl
+2eb5c077f2b0	Silver Table	silver_ctls\ListTableTree\Table NI_Silver.ctl
+641d6b3e1944	Silver Tree	silver_ctls\ListTableTree\Tree NI_Silver.ctl
+19fdb87c9d7e	Silver Color Box	silver_ctls\Numeric\Color Box NI_Silver.ctl
+e87f256899e2	Silver Dial	silver_ctls\Numeric\Dial NI_Silver.ctl
+dcb7694a3f27	Silver Gauge	silver_ctls\Numeric\Gauge NI_Silver.ctl
+fd0d1388d26e	Silver Horizontal Fill Slide	silver_ctls\Numeric\Horizontal Fill Slide NI_Silver.ctl
+3f7678a2dba4	Silver Horizontal Gradiated Bar	silver_ctls\Numeric\Horizontal Gradiated Bar NI_Silver.ctl
+bbd23a745115	Silver Horizontal Pointer Slide	silver_ctls\Numeric\Horizontal Pointer Slide NI_Silver.ctl
+91f9daa0fc24	Silver Horizontal Progress Bar	silver_ctls\Numeric\Horizontal Progress Bar NI_Silver.ctl
+2f22c5eadcde	Silver Knob	silver_ctls\Numeric\Knob NI_Silver.ctl
+96cada2e9457	Silver Meter	silver_ctls\Numeric\Meter NI_Silver.ctl
+2305ccb33240	Silver Numeric - Frameless	silver_ctls\Numeric\Numeric - Frameless NI_Silver.ctl
+2a1e92fb6971	Silver Numeric Control	silver_ctls\Numeric\Numeric Control NI_Silver.ctl
+2a1e92fb6971	Silver Numeric Indicator	silver_ctls\Numeric\Numeric Indicator NI_Silver.ctl
+3add2de9afe7	Silver Round Color Box	silver_ctls\Numeric\Round Color Box NI_Silver.ctl
+b19cc33ca53b	Silver Tank	silver_ctls\Numeric\Tank NI_Silver.ctl
+a1f96421ab8e	Silver Thermometer	silver_ctls\Numeric\Thermometer NI_Silver.ctl
+db6139d108c9	Silver Time Stamp Control	silver_ctls\Numeric\Time Stamp Control NI_Silver.ctl
+592650247e90	Silver Vertical Fill Slide	silver_ctls\Numeric\Vertical Fill Slide NI_Silver.ctl
+6967f98af3e3	Silver Vertical Gradiated Bar	silver_ctls\Numeric\Vertical Gradiated Bar NI_Silver.ctl
+9223faab911e	Silver Vertical Pointer Slide	silver_ctls\Numeric\Vertical Pointer Slide NI_Silver.ctl
+ffede885da29	Silver Vertical Progress Bar	silver_ctls\Numeric\Vertical Progress Bar NI_Silver.ctl
+987f0a304f47	Silver Enum	silver_ctls\RingEnum\Enum NI_Silver.ctl
+301fa4708287	Silver Menu Ring	silver_ctls\RingEnum\Menu Ring NI_Silver.ctl
+201a8df42b3b	Silver Pict Ring	silver_ctls\RingEnum\Pict Ring NI_Silver.ctl
+9fd39f0082a2	Silver Text & Pict Ring	silver_ctls\RingEnum\Text & Pict Ring NI_Silver.ctl
+d76df0b8370c	Silver Text Ring	silver_ctls\RingEnum\Text Ring NI_Silver.ctl
+beded398aab0	Silver Combo Box	silver_ctls\String\Combo Box NI_Silver.ctl
+9f43a643e043	Silver File Path Control	silver_ctls\String\File Path Control NI_Silver.ctl
+7decdf80a5b9	Silver String Control - Frameless	silver_ctls\String\String Control - Frameless NI_Silver.ctl
+2106a0a97d4c	Silver String Control	silver_ctls\String\String Control NI_Silver.ctl
+7decdf80a5b9	Silver String Indicator - Frameless	silver_ctls\String\String Indicator - Frameless NI_Silver.ctl
+2106a0a97d4c	Silver String Indicator	silver_ctls\String\String Indicator NI_Silver.ctl
+c62539398ae3	Fuse Array - Numeric	NXG_controls\ArrayMatrixCluster\Array - Numeric NI_NXG.ctl
+c62539398ae3	Fuse Array - String	NXG_controls\ArrayMatrixCluster\Array - String NI_NXG.ctl
+c62539398ae3	Fuse Array	NXG_controls\ArrayMatrixCluster\Array NI_NXG.ctl
+6f16a93636dc	Fuse Cluster	NXG_controls\ArrayMatrixCluster\Cluster NI_NXG.ctl
+6f16a93636dc	Fuse Error In	NXG_controls\ArrayMatrixCluster\Error In NI_NXG.ctl
+6f16a93636dc	Fuse Error Out	NXG_controls\ArrayMatrixCluster\Error Out NI_NXG.ctl
+c94ce8e6dffd	Fuse Checkbox	NXG_controls\Boolean\Checkbox NI_NXG.ctl
+d30a9c1f8e64	Fuse Horizontal Slide Switch	NXG_controls\Boolean\Horizontal Slide Switch NI_NXG.ctl
+5b063c2430ef	Fuse LED	NXG_controls\Boolean\LED NI_NXG.ctl
+b243ea94d6c1	Fuse Push Button	NXG_controls\Boolean\Push Button NI_NXG.ctl
+8e6c51c92d83	Fuse Radio Buttons	NXG_controls\Boolean\Radio Buttons NI_NXG.ctl
+b243ea94d6c1	Fuse Stop Button	NXG_controls\Boolean\Stop Button NI_NXG.ctl
+e1881f17a559	Fuse Vertical Slide Switch	NXG_controls\Boolean\Vertical Slide Switch NI_NXG.ctl
+14cfc84e538e	Fuse ActiveX Container	NXG_controls\DotNet And ActiveX\ActiveX Container NI_NXG.ctl
+94c233693eb0	Fuse DotNet Container	NXG_controls\DotNet And ActiveX\DotNet Container NI_NXG.ctl
+f37b60169737	Fuse Digital Waveform Graph	NXG_controls\Graph\Digital Waveform Graph NI_NXG.ctl
+40dcfa17c691	Fuse Intensity Chart	NXG_controls\Graph\Intensity Chart NI_NXG.ctl
+461779d0d8c6	Fuse Intensity Graph	NXG_controls\Graph\Intensity Graph NI_NXG.ctl
+39c1d1671a66	Fuse Waveform Chart	NXG_controls\Graph\Waveform Chart NI_NXG.ctl
+99d4ddd17caa	Fuse Waveform Graph	NXG_controls\Graph\Waveform Graph NI_NXG.ctl
+2d4c34843841	Fuse XY Graph	NXG_controls\Graph\XY Graph NI_NXG.ctl
+af4287c82a8d	Fuse DAQmx Device Name	NXG_controls\IO\DAQmx Device Name NI_NXG.ctl
+6546122f9505	Fuse DAQmx Global Channel	NXG_controls\IO\DAQmx Global Channel NI_NXG.ctl
+e38b6bbce3a0	Fuse DAQmx Physical Channel	NXG_controls\IO\DAQmx Physical Channel NI_NXG.ctl
+5756d6c836f6	Fuse DAQmx Scale Name	NXG_controls\IO\DAQmx Scale Name NI_NXG.ctl
+4284ad5532df	Fuse DAQmx Switch	NXG_controls\IO\DAQmx Switch NI_NXG.ctl
+9a369d0d4700	Fuse DAQmx Task Name	NXG_controls\IO\DAQmx Task Name NI_NXG.ctl
+75ee9a71281f	Fuse DAQmx Terminal	NXG_controls\IO\DAQmx Terminal NI_NXG.ctl
+edba3111c366	Fuse Digital Data	NXG_controls\IO\Digital Data NI_NXG.ctl
+93be29a68aab	Fuse Digital Waveform	NXG_controls\IO\Digital Waveform NI_NXG.ctl
+127219c81acd	Fuse IVI Logical Name	NXG_controls\IO\IVI Logical Name NI_NXG.ctl
+6da103cfe091	Fuse Shared Variable Control	NXG_controls\IO\Shared Variable Control NI_NXG.ctl
+9854748985ff	Fuse VISA resource name	NXG_controls\IO\VISA resource name NI_NXG.ctl
+be360a1ac5ef	Fuse Waveform	NXG_controls\IO\Waveform NI_NXG.ctl
+d31dd6e50ffe	Fuse Listbox	NXG_controls\ListTableTree\Listbox NI_NXG.ctl
+cbf83d5a64aa	Fuse Multicolumn Listbox	NXG_controls\ListTableTree\Multicolumn Listbox NI_NXG.ctl
+9bbc59be9b3d	Fuse Table	NXG_controls\ListTableTree\Table NI_NXG.ctl
+da5cfec5d7b6	Fuse Tree	NXG_controls\ListTableTree\Tree NI_NXG.ctl
+32011509b053	Fuse Color Box	NXG_controls\Numeric\Color Box NI_NXG.ctl
+a1aff6a27167	Fuse Gauge	NXG_controls\Numeric\Gauge NI_NXG.ctl
+ae960450a394	Fuse Horizontal Pointer Slide	NXG_controls\Numeric\Horizontal Pointer Slide NI_NXG.ctl
+5e7e4053d815	Fuse Knob	NXG_controls\Numeric\Knob NI_NXG.ctl
+a1aff6a27167	Fuse Meter	NXG_controls\Numeric\Meter NI_NXG.ctl
+ce1022520051	Fuse Numeric Control	NXG_controls\Numeric\Numeric Control NI_NXG.ctl
+ce1022520051	Fuse Numeric Indicator	NXG_controls\Numeric\Numeric Indicator NI_NXG.ctl
+e6ddac08b717	Fuse Tank	NXG_controls\Numeric\Tank NI_NXG.ctl
+85609a16c571	Fuse Time Stamp Control	NXG_controls\Numeric\Time Stamp Control NI_NXG.ctl
+2ee591b168b3	Fuse Vertical Pointer Slide	NXG_controls\Numeric\Vertical Pointer Slide NI_NXG.ctl
+141f3236809f	Fuse Picture	NXG_controls\Picture NI_NXG.ctl
+de92fc7cd888	Fuse Enum	NXG_controls\RingEnum\Enum NI_NXG.ctl
+4ecc30a38180	Fuse Pict Ring	NXG_controls\RingEnum\Pict Ring NI_NXG.ctl
+46e13a8d08be	Fuse Text Ring	NXG_controls\RingEnum\Text Ring NI_NXG.ctl
+adf3d4252db0	Fuse Combo Box	NXG_controls\String\Combo Box NI_NXG.ctl
+07925a38616c	Fuse File Path Control	NXG_controls\String\File Path Control NI_NXG.ctl
+07925a38616c	Fuse File Path Indicator	NXG_controls\String\File Path Indicator NI_NXG.ctl
+208247d088b4	Fuse String Control	NXG_controls\String\String Control NI_NXG.ctl
+208247d088b4	Fuse String Indicator	NXG_controls\String\String Indicator NI_NXG.ctl

@@ -36,7 +36,7 @@ internal static class InlineAudit
     private const int MaxFiles = 400;
 
     /// <summary>The answer with an `audit` field added, or null when there is nothing to report.</summary>
-    internal static string? Annotate(string answer, DateTime startUtc)
+    internal static string? Annotate(string answer, DateTime startUtc, IReadOnlySet<(string Path, string Rule)>? before = null)
     {
         if (string.IsNullOrWhiteSpace(answer) || answer.TrimStart()[0] != '{') return null;
         JsonObject root;
@@ -46,7 +46,8 @@ internal static class InlineAudit
         // A collected answer: its files were written by the job, before this call began.
         if (ResumableCall.JobStartedUtc(root) is { } jobStart && jobStart < startUtc) startUtc = jobStart;
 
-        var findings = Findings(Written(root, startUtc - Slack));
+        var findings = Findings(Written(root, startUtc - Slack))
+            .Where(f => before?.Contains((f.Path.ToUpperInvariant(), f.Rule)) != true).ToList();
         if (findings.Count == 0) return null;
 
         root["audit"] = new JsonObject
@@ -63,6 +64,23 @@ internal static class InlineAudit
         };
         return root.ToJsonString(Json.Answer);
     }
+
+    /// <summary>
+    /// The faults the files a call NAMES have before it runs: they are not this call's, and "fix it now" on a small edit
+    /// asked an agent to change what nobody had asked for (issue #330). lvai_audit_files reports them on demand. At most
+    /// <see cref="MaxNamed"/> files are read, a few milliseconds each. Never throws.
+    /// </summary>
+    internal static IReadOnlySet<(string Path, string Rule)> Before(IEnumerable<string> named)
+    {
+        try
+        {
+            return Findings([.. named.Where(p => LooksLikeFile(p, out _)).Select(Path.GetFullPath).Take(MaxNamed)])
+                .Select(f => (f.Path.ToUpperInvariant(), f.Rule)).ToHashSet();
+        }
+        catch (Exception) { return new HashSet<(string, string)>(); }
+    }
+
+    private const int MaxNamed = 40;
 
     internal static List<LvFileAudit.Finding> Findings(IReadOnlyCollection<string> written)
     {

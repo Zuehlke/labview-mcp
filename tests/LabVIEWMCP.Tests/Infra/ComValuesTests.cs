@@ -464,4 +464,12 @@ public sealed class ComValuesTests
         Assert.Null(ComValues.FromLabviewXml(xml, $"array{{{element}}}", out var problem));
         Assert.Contains("does not fit", problem);
     }
+
+    /// <summary>The element type keeps the label the export gives it: refused until 2026-12-28 (issue #330).</summary>
+    [Fact]
+    public void An_array_whose_element_has_a_label_takes_a_literal()
+    {
+        Assert.Equal(new[] { 2.0, 2.5, 1.0 }, Convert("[2,2.5,1]", "array{double.Numeric}"));
+        Assert.Equal(new[] { "a", "b" }, Convert("[a,b]", "array{string.String}"));
+    }
 }

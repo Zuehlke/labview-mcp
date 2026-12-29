@@ -30,6 +30,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's .
 import aixml2vi  # noqa: E402
 import linkcache  # noqa: E402
 import lvheap  # noqa: E402
+import conditions  # noqa: E402
+import palettes  # noqa: E402
+import panel_objects  # noqa: E402
+import resolve  # noqa: E402
 
 TYPE_TO_AIXML = {v[0]: k for k, v in aixml2vi.SCALARS.items()}
 TYPE_TO_AIXML["MeasureData.TimeStamp"] = "timestamp"
@@ -65,6 +69,12 @@ def ref_class_name(flags):
     return _REF_BY_FLAGS.get((flags or "").upper())
 
 
+def escape_braces(s):
+    """A brace in a NAME inside a type literal: braces are the literal's structure, so a raw one
+    in an enum item or a field label ended the type early (2026-12-25)."""
+    return s.replace("{", "\\7B").replace("}", "\\7D")
+
+
 def _sub(tree):
     """A nested type as NI writes it inside a compound one: the type, then .label if labelled."""
     t = aixml_type(tree)
@@ -77,7 +87,7 @@ def _sub(tree):
         # `uint16{Left,Center,Right}.Horizontal`, which NI's export keeps and the wrapper lost)
         inner = next((c for c in inner if c.tag == "TypeDesc"), None)
         lab = inner.get("Label") if inner is not None else None
-    return t + ("." + lab.replace(",", "\\2C") if lab else "")
+    return t + ("." + escape_braces(lab.replace(",", "\\2C")) if lab else "")
 
 
 def class_names(tree):
@@ -250,7 +260,7 @@ def aixml_type(tree):
             return "%s{%s}" % (base, spelt) if spelt else None
         labels = [e.text or "" for e in tree.findall("EnumLabel")]
         if labels:
-            return "%s{%s}" % (base, ",".join(escape_value(l) for l in labels))
+            return "%s{%s}" % (base, ",".join(escape_braces(escape_value(l)) for l in labels))
         return base
     return TYPE_TO_AIXML.get(k)
 
@@ -472,6 +482,21 @@ def _flat_decode(tree, b, pos):
         # a TIMESTAMP in a cluster: 16 bytes, written EMPTY by NI as on its own (`[0,Doe,John,]`,
         # the Channels sorting examples, 2026-11-06); a non-zero one as the composer's literal
         return timestamp_text(b[pos:pos + 16]), pos + 16
+    if t == "MeasureData" and tree.get("Flavor") in aixml2vi.WAVEFORM_Y:
+        # a WAVEFORM: aixml2vi.waveform_hex's literal, "" for the empty one. One with an error or
+        # with attributes has no literal and stays undecoded
+        t0, pos = timestamp_text(b[pos:pos + 16]), pos + 16
+        dt, pos = struct.unpack(">d", b[pos:pos + 8])[0], pos + 8
+        count, pos = struct.unpack(">i", b[pos:pos + 4])[0], pos + 4
+        y = ET.Element("TypeDesc", {"Type": aixml2vi.SCALARS[aixml2vi.WAVEFORM_Y[tree.get("Flavor")]][0]})
+        ys = []
+        for _ in range(count):
+            v, pos = _flat_decode(y, b, pos)
+            ys.append(v)
+        if any(b[pos:pos + 9]) or b[pos + 13:pos + 29] != EMPTY_VARIANT_TAIL:
+            raise ValueError("a waveform with an error or attributes")
+        return ("" if not t0 and dt == 1 and not ys else
+                "[%s,%s,[%s]]" % (t0, fmt_float(dt), ",".join(ys))), pos + 29
     if t == "LVVariant":
         if b[pos + 4:pos + 20] == EMPTY_VARIANT_TAIL:
             return "", pos + 20
@@ -587,6 +612,8 @@ def _decode_value(tree, hexstr):
         # LVVariant on its own: an EMPTY variant, as inside a cluster - 21 of 21 sampled in the
         # 139 VIs of the vi.lib sweep that noted one (2026-11-08); one holding data still raises
         return _flat_decode(tree, bytes.fromhex(hexstr) if hexstr else b"", 0)[0]
+    if tree.get("Type") == "MeasureData" and tree.get("Flavor") in aixml2vi.WAVEFORM_Y:
+        return _flat_decode(tree, bytes.fromhex(hexstr), 0)[0] if hexstr else ""
     if tree.get("Type") == "MeasureData" and lvheap.type_key(tree) == "MeasureData.TimeStamp":
         # a TIMESTAMP constant: NI writes it empty, the ZERO time. Any other is written as the
         # composer's literal since 2026-11-29 (timestamp_text; it stayed undecoded until then)
@@ -614,6 +641,10 @@ def _decode_value(tree, hexstr):
         return fmt_float(struct.unpack(">f", b)[0]) if b else "0"
     if t in INT_FMT:
         return str(struct.unpack(INT_FMT[t], b)[0]) if b else "0"
+    if t == "FixedPoint":
+        # decoded inside a cluster only until 2026-12-25: alone, a control's default was lost in silence
+        # and composed as 0 (the five of NI's Fixed-Point Cast.vi)
+        return aixml2vi.fixed_text(tree, b, 0)[0] if b else "0"
     if t == "Boolean":
         return "true" if b and b[0] else "false"
     if t in ("String", "Tag"):
@@ -748,6 +779,17 @@ def _path_components(b):
 
 _RESOLVER = None
 _CALLEE_SLOTS = {}
+
+
+def installed_file(comps):
+    """An anchored link's path as it is SPELLED on this machine - through an .llb container, where
+    link_file answers the member extracted to a temporary folder - or None."""
+    global _RESOLVER
+    import resolve
+    if _RESOLVER is None:
+        _RESOLVER = resolve.Resolver()
+    return next((p for p in (os.path.join(d, *comps[1:]) for a, d in _RESOLVER.roots if a == comps[0])
+                 if resolve.exists(p)), None)
 
 
 def link_file(path, caller_file):
@@ -994,6 +1036,13 @@ def _ctl_typedef(path, chain=()):
     return result
 
 
+def fixed_role(dco):
+    """The role bits of a node's fixed terminal (hGrowCItem) - without 0x4, 0x8 and 0x100, which LabVIEW sets on a
+    few that nothing is wired to: compared whole, such a terminal was not read (2026-12-25: 5 of NI's
+    examples lost `reference:` or `event registration refnum:`)."""
+    return int(dco.findtext("objFlags") or 0) & ~0x10C
+
+
 def typedef_name(tree):
     """The qualified name of the linked typedef a type IS, else None."""
     if tree is None or tree.get("Type") != "TypeDef":
@@ -1043,10 +1092,15 @@ def typedef_links_by_uid(main, vi_file):
             comps = [s.text or "" for s in pref.findall("String")]
             kind = int(pref.get("TpVal") or 0)
             path = link_target_text((kind, comps), vi_file)
-            if not path.lower().endswith(".ctl"):
-                continue
             if kind == 0 and len(comps) > 1 and len(comps[0]) == 1:
                 path = comps[0] + ":\\" + "\\".join(comps[1:])
+            if kind == 0 and comps and comps[0].startswith("<"):
+                # a typedef of the INSTALLATION, `<vilib>|_xctls|Container State.ctl`: the anchor was taken
+                # for a folder, the file not found, and the binding dropped with no word - which no
+                # round trip shows, since both sides are read alike (2026-12-25)
+                # - one inside an .llb the same, which LabVIEW 2026 ships as FOLDERS: 171 links in 124 of
+                # NI's examples (2026-12-25)
+                path = installed_file(comps) or path
             if not os.path.isfile(path):
                 path = ctl_beside(path, vi_file) or path
             for off in tdcc.findall("LinkOffsetList/Offset"):
@@ -1072,26 +1126,105 @@ def array_element_owners(*heaps):
     return out
 
 
-def set_typedef_ctls(root, main, vi_file, heaps=()):
+def set_ctl_inside(exported, links, bundle):
+    """`ctlInside=` on every exported element that holds typedef instances inside a PLAIN cluster, array or refnum
+    (issue #322): about 70 of NI's examples lost them on an edit. Answers the uids named so. What lies in another
+    typedef comes with that one's .ctl."""
+    named = set()
+
+    def holders(rec, tree, place, out):
+        kids = [c for c in tree if c.tag == "TypeDesc"]
+        if tree.get("Type") == "Cluster":
+            z = rec.find("paneHierarchy/zPlaneList")
+            by_uid = {c.get("uid"): c for c in (z if z is not None else [])}
+            recs = [by_uid.get(e.get("uid")) for e in (rec.find("ddoList") if rec.find("ddoList") is not None else [])]
+        else:
+            recs = [rec.find("ddo")] if tree.get("Type") in ("Array", "Refnum") else []
+        if len(recs) != len(kids):
+            return
+        for i, (r, t) in enumerate(zip(recs, kids)):
+            if r is None:
+                continue
+            step = place + [aixml2vi.inside_step(tree, i)]
+            if r.get("class") == "typeDef":
+                if t.get("Type") == "TypeDef":
+                    out.append((r, step))
+            elif t.get("Type") in ("Cluster", "Array", "Refnum"):
+                holders(r, t, step, out)
+
+    for heap in (bundle.fp, bundle.bd):
+        for rec in (heap.iter() if heap is not None else ()):
+            el = exported.get(rec.get("uid"))
+            if el is None or rec.get("class") == "typeDef" or rec.find("typeDesc") is None \
+                    or rec.get("class") not in ("stdClust", "indArr", "stdRefNum"):
+                continue
+            tid = lvheap.TYPEID_RE.fullmatch((rec.findtext("typeDesc") or "").strip())
+            tree = bundle.heap_type_tree(int(tid.group(1))) if tid else None
+            if tree is None or not aixml2vi.holds_typedef(tree):
+                continue
+            found = []
+            holders(rec, tree, [], found)
+            if [s for _, s in found] == [["[]"]]:
+                continue                # an array OF a typedef is ctl='s
+            good = [(r, s) for r, s in found if os.path.isfile(links.get(r.get("uid"), ""))]
+            if good:
+                el.set("ctlInside", "|".join("%s=%s" % (".".join(s), links[r.get("uid")].replace("\\", "\\5C").replace("=", "\\3D"))
+                                             for r, s in good))
+                named.update(e.get("uid") for r, _ in good for e in r.iter() if e.get("class") == "typeDef")
+    return named
+
+
+def set_typedef_ctls(root, bundle, vi_file):
     """`ctl=` on every exported Control, Indicator and labelled Constant that is a typedef
     instance in the file, so export -> edit -> lvai_generate_vi binds it again (controlLook)
     instead of composing an unbound copy (request of 2026-11-28, point 9: "drops typedef
-    bindings on panes"), and only where the .ctl exists. Constants SHARING a label are named too
-    since 2026-12-25: the composer binds each on its own element. Until then they were left out,
-    because LabVIEW's Replace finds a constant by its label, and an edit de-linked them in silence."""
-    links = typedef_links_by_uid(main, vi_file)
+    bindings on panes"). Answers a line for each binding of an exported element it could NOT name,
+    with the reason - until 2026-12-25 they were left out without a word, 1 in 3 of NI's examples'."""
+    links = typedef_links_by_uid(bundle.main, vi_file)
     if not links:
-        return
-    for elem, arr in array_element_owners(*heaps).items():
+        return []
+    import resolve
+    itself = set(links)             # an array here IS the instance; the owners added below hold one
+    for elem, arr in array_element_owners(bundle.fp, bundle.bd).items():
         if elem in links:
             links.setdefault(arr, links[elem])
-    for el in root.iter():
-        if el.tag not in ("Control", "Indicator", "Constant") or el.get("ctl"):
+    tags = ("Control", "Indicator", "Constant")
+    exported = {e.get("uid"): e for e in root.iter() if e.tag in tags}
+    lost, unbound = [], []
+    carried = set_ctl_inside(exported, links, bundle)
+    for uid, path in links.items():
+        if uid in carried:
             continue
-        path = links.get(el.get("uid") or "")
-        if not path or not el.get("_name") or not os.path.isfile(path):
+        el = exported.get(uid)
+        if el is None:
+            unbound.append(uid)
             continue
-        el.set("ctl", path.replace("\\", "\\5C"))
+        if el.get("ctl") or el.get("arrayctl"):
+            continue
+        what = "%s %s is an instance of %s" % (el.tag, "'%s'" % el.get("_name") if el.get("_name") else "uid " + uid, path)
+        if not os.path.isfile(path):
+            lost.append(what + (", which is inside an .llb container file" if resolve.exists(path) else ", which is not there"))
+        elif not el.get("_name") and el.tag != "Constant":
+            # a CONSTANT needs no label of its own: the composer binds it by element (2026-12-25; until then
+            # 299 constants of NI's examples were named only as lost, for sharing one)
+            lost.append(what + ", and has no label to find it by")
+        elif (el.get("type") or "").startswith("array") and uid in itself:
+            # NI's RealMatrix.ctl: ctl= on an array names its ELEMENT's typedef, and lvai_generate_vi
+            # put a whole matrix in the place of one element (`typeKept: false`, 2026-12-25)
+            el.set("arrayctl", path.replace("\\", "\\5C"))
+        else:
+            el.set("ctl", path.replace("\\", "\\5C"))
+    # a typedef INSIDE a control or constant: a bound one carries it in its .ctl, a plain cluster cannot
+    parents = {c: p for heap in (bundle.fp, bundle.bd) if heap is not None and unbound for p in heap.iter() for c in p}
+    at = {e.get("uid"): e for e in parents if e.get("class") == "typeDef"}
+    for uid in unbound:
+        e = parents.get(at.get(uid))
+        while e is not None and e.get("uid") not in exported:
+            e = parents.get(e)
+        if e is not None and not (exported[e.get("uid")].get("ctl") or exported[e.get("uid")].get("arrayctl")):
+            el = exported[e.get("uid")]
+            lost.append("%s '%s' holds an instance of %s" % (el.tag, el.get("_name") or "uid " + el.get("uid"), links[uid]))
+    return list(dict.fromkeys(lost))
 
 
 def read_files_at_once(files, read):
@@ -1374,7 +1507,7 @@ def window_behavior(flags12):
 
 
 EXEC_KEPT = ("IsReentrant", "PooledReentrancy", "IsSubroutine", "Priority", "PrefExecSyst", "SaveParallel")
-INTERNAL_TERMS = {"#cond", "#count", "#maxin", "#maxout", "#selectin", "#selectout", "#timeoutin"}
+INTERNAL_TERMS = {"#cond", "#count", "#maxin", "#maxout", "#selectin", "#selectout", "#timeoutin", "#workersin", "#workersout"}
 IGNORED, MISSING = object(), object()     # term_owner sentinels: an end AIXML has no terminal for
 
 
@@ -1490,6 +1623,8 @@ TEMPLATE_CLASSES = {"aDelete": "Delete From Array", "aInit": "Initialize Array",
                     "cpdArith": "Compound Arithmetic", "interLeave": "Interleave 1D Arrays",
                     "mergeErrors": "Merge Errors", "printf": "Format Into String", "scanf": "Scan From String",
                     "subset": "Array Subset"}
+# a control reference always shows its control's name, and the composer writes it so
+SHOWN_BY_DEFAULT = ("ctlRefConst",)
 NODE_READERS = {"nMux": "nmux", "mux": "mux", "demux": "demux", "aIndx": "aindx", "aBuild": "abuild",
                 "propNode": "propnode", "invokeNode": "invokenode", "eventDataNode": "eventdata",
                 "statVIRef": "statvi", "ctlRefConst": "ctlref", "gRef": "gref", "hiddenFBNode": "feedback",
@@ -1499,7 +1634,7 @@ NODE_READERS = {"nMux": "nmux", "mux": "mux", "demux": "demux", "aIndx": "aindx"
                 "decimate": "decimate", "xNode": "xnode", "extFunc": "extfunc", "Class0183": "pythonnode",
                 "Class0193": "matlabnode", "mergeSignal": "mergesignals",
                 "sharedVariable": "sharedvariable", "constructorNode": "constructornode",
-                "eventRegCallback": "eventregcallback", "Class018B": "buildmap",
+                "eventRegCallback": "eventregcallback", "Class018B": "buildmap", "Class0189": "buildset",
                 "xDataNode": "xdatanode"}
 CA_OPS ={0: "Add", 1: "Multiply", 2: "AND", 3: "OR", 4: "XOR"}
 # a bDFixed constant's `cnst` code -> its AIXML FixedConst name (the composer's own table, reversed)
@@ -1581,11 +1716,12 @@ class Reader:
 
     def __init__(self, main_xml, vi_path=None):
         self.b = lvheap.Bundle(main_xml, collections=True)
+        self.line_pictures = panel_objects.line_pictures(self.b)
         # the VI's own file: a callee linked RELATIVE to it is found from here, to name a call's
         # terminals its link carries no labels for
         self.vi_path = vi_path
         self.call_paths = {}
-        _, self.term_names = aixml2vi.load_names()
+        prim_ids, self.term_names = aixml2vi.load_names()
         self.prim_name = {}
         import csv, html
         with open(os.path.join(aixml2vi.TABLES, "primitive-names.tsv"), encoding="utf-8") as f:
@@ -1596,6 +1732,13 @@ class Reader:
         if os.path.exists(extra):
             for row in aixml2vi._tsv(extra):
                 self.prim_name.setdefault(row[0], aixml2vi.unescape(html.unescape(row[1])))
+        # LabVIEW's own name table, read by the composer and not here: 148 primitives composed and came
+        # back as `?primResID 9107` (2026-12-24). Only a name the composer maps to the SAME primitive -
+        # NI has two called Flatten To String, and the other one's name would swap the node
+        for row in aixml2vi._tsv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "primitive-names-labview.tsv")):
+            name = aixml2vi.unescape(html.unescape(row[1]))
+            if prim_ids.get(name) == row[0]:
+                self.prim_name.setdefault(row[0], name)
         self.out = ET.Element("VI")
         self.term_owner = _Owners()    # heap term uid -> (aixml element, terminal name, is_sink)
         self.soft_inputs = set()       # the SOFT_SINK terminals that are inputs by their DCO
@@ -1627,6 +1770,7 @@ class Reader:
                                        if f and newer_than(f, vi_path) and _file_key(f) not in _CALLEE_PANES}),
                                callee_pane)
         self.express_ids, self.express_calls = {}, {}
+        self.vim_types = {}
         self.instance_names = self._express_instances()
         self.prop_items = {}     # property node uid -> its items' code paths, in field order
         self.diags = []         # every diagram walked, for wiring
@@ -1669,6 +1813,38 @@ class Reader:
         self.notes.append("%s: its saved value belongs to an older version of a linked typedef "
                           "(see the typedef notes) - written as the new type's empty value" % what)
         return empty_value(tree)
+
+    def owner_links(self):
+        """{file name: path components} of each class or library FILE this VI links relatively and a search
+        by name would not find first: AIXML names a class only, and the composer looks near the VI and in
+        the installation (2026-12-25, 6 of NI's examples refused though their classes were there)."""
+        import resolve
+        global _RESOLVER
+        found = {}
+        for sec in ("LIvi", "LIfp", "LIbd"):
+            s = self.b.main.find(sec + "/Section")
+            if s is None:
+                continue
+            if s.get("Format") == "bin" and s.get("File"):
+                data = open(os.path.join(self.b.dir, s.get("File")), "rb").read()
+                paths = [path for _, _, _, _, path in binary_link_records(data)]
+            else:
+                paths = [(int(p.get("TpVal") or 0), [x.text or "" for x in p.findall("String")])
+                         for p in s.iter("LinkSavePathRef")]
+            for path in paths:
+                if path and path[0] == 1 and path[1] and path[1][-1].lower().endswith(resolve.OWNER_EXT):
+                    found.setdefault(path[1][-1], path[1])
+        if not found or not self.vi_path:
+            return {}
+        _RESOLVER = _RESOLVER or resolve.Resolver()
+        resolve.Resolver.linked_owners = {}      # a worker's last composed document is not this VI's
+        r, vi, out = _RESOLVER, os.path.abspath(self.vi_path), {}
+        for name, comps in sorted(found.items()):
+            f = r.linked_file("1", comps, [vi])
+            first = next(iter(r._owner_files(name, [os.path.dirname(vi)])), None)
+            if f and (first is None or os.path.normcase(os.path.abspath(first)) != os.path.normcase(f)):
+                out[name] = comps
+        return out
 
     def _call_targets(self):
         """node uid -> {link record tag: qualified name} from the diagram's link records: IUVI
@@ -2002,6 +2178,9 @@ class Reader:
             text = text.rstrip(" \t\r\n")
             if text:
                 el.set("description", escape_description(text))
+            elif (t or "").replace(" ", "") == aixml2vi.Composer.ERROR_CLUSTER_TYPE:
+                # said, or the composer's error cluster brings NI's palette text (2026-12-25)
+                el.set("description", "")
             # the TIP STRIP, the same object's second string (lvheap.set_help) - our extension, NI's
             # export has none; until 2026-12-24 an export dropped it and an edit lost it
             tip = tip.rstrip(" \t\r\n")
@@ -2046,6 +2225,7 @@ class Reader:
                 self._ring(el, ring, t)
             if ddo.get("class") == "stdBool" or (ddo.get("class") == "stdRing" and el.get("style") == "Ring"):
                 self._look(el, ddo, "ind" if ind else "ctl")
+            self._palette(el, ddo, ind)
             if cls == "tableControl":
                 el.set("style", "Table")
             elif cls == "stdComboBox":
@@ -2085,6 +2265,15 @@ class Reader:
                 el.set("visible", visible)
             if disabled is not None:
                 el.set("disabled", disabled)
+            # the text ON a Boolean where it is not its palette object's own (issue #325); a look the export cannot
+            # name comes back as the default one, which shows none
+            if ddo.get("class") == "stdBool":
+                texts = aixml2vi.read_button_text(ddo)
+                usual = aixml2vi.BUTTON_TEXT.get(aixml2vi._style_id(ddo))
+                if texts is None:
+                    self.notes.append("button text not carried: %s %r" % (el.tag, label_text(ddo)))
+                elif texts != ([usual] if usual else []):
+                    el.set("buttonText", ",".join(escape(heap_text('"%s"' % x)).replace(",", "\\2C") for x in texts))
             # CAPTION, from the record's caption part (aixml2vi.CAPTION_PART_ID): a shown one as
             # caption=, a hidden one only when its text is not the label's (VI Server leaves hidden
             # copies of the label behind) as caption= captionVisible="false"; measured 2026-12-01
@@ -2093,11 +2282,20 @@ class Reader:
                 el.set("caption", escape_description(caption))
             if caption_visible is not None:
                 el.set("captionVisible", caption_visible)
+            # a HIDDEN LABEL; a shown caption says it already
+            own = panel_objects.part(ddo, "16")
+            if own is not None and panel_objects.flags(own) & panel_objects.HIDDEN \
+                    and (caption is None or caption_visible is not None):
+                el.set("labelVisible", "false")
             # DISPLAY FORMAT, the number label's format string (aixml2vi.FORMAT_DEFAULTS): only on
             # a plain numeric, and only when it is not the composer's default; measured 2026-12-01
             fmt = aixml2vi.read_format(ddo, tree)
             if fmt is not None:
                 el.set("format", escape_description(fmt))
+            unit = aixml2vi.read_unit(ddo, tree)
+            if unit is not None:
+                el.set("unit", escape_description(unit))
+            self._name_inner_units(el, ddo, tree)
             el.set("uid", ddo.get("uid"))
             el.set("uid_parent", "?")
             dd = fpdco.findtext("DefaultData")
@@ -2128,8 +2326,16 @@ class Reader:
         root = b.bd.find("root")
         self.walk(root, "root", self.out)
         is_control_file = name.lower().endswith((".ctl", ".ctt"))
+        # a GLOBAL VI has no terminals at all: its variables, in the ddoList order its callers bind by
+        self.is_global = (self.b.main.find("LVSR/Section/Instrument") is not None
+                          and self.b.main.find("LVSR/Section/Instrument").get("Type") == "Global" and not self.fp_placed)
+        if self.is_global:
+            order = [e.get("uid") for e in self.b.fp.find("root/ddoList")]
+            for uid, el in sorted(self.fp_by_uid.items(), key=lambda x: order.index(x[0]) if x[0] in order else len(order)):
+                el.set("uid_parent", "root")
+                self.out.append(el)
         for uid, el in self.fp_by_uid.items():
-            if uid not in self.fp_placed:
+            if uid not in self.fp_placed and not self.is_global:
                 if is_control_file:
                     # a .ctl whose control has NO terminal on its diagram - the usual case for one
                     # LabVIEW saved: NI's export writes no element for it (18 of 46 compared,
@@ -2307,6 +2513,18 @@ class Reader:
                             d.find("ddo") is not None and d.find("ddo").get("class") == "bDFixed":
                         code = d.find("ddo").findtext("cnst") or "00"
                         name = FIXED_BY_CODE.get(code.upper(), "?fixed " + code)
+                        if name == "0STR" and label_text(d.find("ddo")):
+                            # a LABELLED empty string constant: FixedConst has no place for the label, which
+                            # names the user event created from it (NI's Pre Launch Init.vi, 2026-12-25)
+                            c = ET.Element("Constant", {"_name": name_attr(label_text(d.find("ddo"))), "type": "string",
+                                                        "uid": d.find("ddo").get("uid"), "uid_parent": parent_uid, "value": ""})
+                            shown = next((p for p in d.find("ddo/partsList") if p.get("class") == "label"
+                                          and p.findtext("partID") == "16"), None)
+                            if shown is not None and not int(shown.findtext("objFlags") or 0) & 8:
+                                c.set("labelVisible", "true")
+                            self.term_owner[term.get("uid")] = (c, "value", False)
+                            container.append(c)
+                            continue
                         c = ET.Element("FixedConst", {"_name": name, "uid": d.find("ddo").get("uid"), "uid_parent": parent_uid})
                         self.term_owner[term.get("uid")] = (c, "value", False)
                         container.append(c)
@@ -2356,6 +2574,10 @@ class Reader:
             else:
                 self.notes.append("diagram node of class %s (uid %s) not read" % (cls, node.get("uid")))
             if el is not None:
+                # the name a node SHOWS (aixml2vi.write_node_labels, issue #325)
+                shown = aixml2vi.shown_node_label(node) if el.tag in ("Call", "Node", "Structure") else None
+                if shown is not None and cls not in SHOWN_BY_DEFAULT:
+                    el.set("nodeLabel", escape_description(heap_text(shown)))
                 container.append(el)
         self.comments(diag, parent_uid, container)
 
@@ -2390,9 +2612,10 @@ class Reader:
             a = o.find("attachment")
             att = self.attachments.get(a.get("uid")) if a is not None else None
             owner = att.find("attachedObject") if att is not None else None
-            if owner is not None and owner.get("uid"):
-                self.anchored.setdefault(owner.get("uid"), text)
+            if owner is not None and owner.get("uid") and owner.get("uid") not in self.anchored:
+                self.anchored[owner.get("uid")] = text
                 continue
+            # (a SECOND comment anchored to one object has no attribute left: kept as a free one)
             container.append(ET.Element("FreeLabel", {"comment": escape_description(text),
                                                       "uid": o.get("uid"), "uid_parent": parent_uid}))
 
@@ -2413,7 +2636,11 @@ class Reader:
             else:
                 out.extend(raw[i].encode("mac_roman"))
                 i += 1
-        return self.stored_value(tree, snap, out.hex(), what) or ""
+        v = self.stored_value(tree, snap, out.hex(), what)
+        if v is None and any(out):
+            # said, as a constant's is: the copy starts with the type's empty value (2026-12-25)
+            self.notes.append("%s: default value of type %s not decoded" % (what, lvheap.type_key(tree)))
+        return v or ""
 
     @staticmethod
     def _combo_box(el, ddo):
@@ -2446,6 +2673,16 @@ class Reader:
         21602: "Pict Ring (modern)", 21603: "Text & Pict Ring (modern)", 21924: "CheckBox (modern)",
         21925: "Pict Ring (system)",
     }
+
+    def _palette(self, el, ddo, ind):
+        """`palette=`: the object of NI's Silver or Fuse palette this control is (palettes.py, issue #325)."""
+        if ddo.get("class") in ("typeDef", "radioClust", "xControl", "tabControl"):
+            return
+        self.palette_images = getattr(self, "palette_images", {})
+        name = palettes.named(ddo, self.b, self.palette_images, bool(ind))
+        if name is not None:
+            el.set("palette", escape(name))
+            self.notes[:] = [n for n in self.notes if not n.startswith("look not carried: %s %r is " % (el.tag, label_text(ddo)))]
 
     def _look(self, el, ddo, direction):
         """A Boolean's or ring's LOOK (issue #186): its annex rsrcID is the palette object's style
@@ -2525,6 +2762,10 @@ class Reader:
                       and p.findtext("partID") == "16"), None) if ddo.find("partsList") is not None else None
         if name and shown is not None and not int(shown.findtext("objFlags") or 0) & 8:
             el.set("labelVisible", "true")
+        unit = aixml2vi.read_unit(ddo, tree, constant=True)
+        if unit is not None:
+            el.set("unit", escape_description(unit))
+        self._name_inner_units(el, ddo, tree)
         # a plain ring constant only: a TYPEDEF'd one is written as its number in NI's export (59
         # of 59 over the shipping examples), unlike a typedef'd ring CONTROL
         if ddo.get("class") == "stdRing" and t is not None and "{" not in t:
@@ -2635,6 +2876,15 @@ class Reader:
             else:
                 self.term_owner[t.get("uid")] = (el, "key" if k % 2 == 0 else "value", True)
                 k += 1
+        return el
+
+    def buildset(self, node, parent_uid):
+        """BUILD SET (Class0189): out `set`, one `element` per input (Remove Duplicates From 1D
+        Array.vim, 2026-12-24)."""
+        el = self._node_el(node, parent_uid, "Build Set")
+        for t in node.find("termList"):
+            out = self._is_out(t)
+            self.term_owner[t.get("uid")] = (el, "set" if out else "element", not out)
         return el
 
     def eventregcallback(self, node, parent_uid):
@@ -3276,6 +3526,10 @@ class Reader:
             terms.append((i, name, bool(out), bool(int(term.findtext("objFlags") or 0) & 0x40000),
                           inner is not None and inner.get("Type") == "LVVariant", sink_td))
             self.term_owner[term.get("uid")] = (el, name, not out)
+            if out and target.lower().endswith(".vim") and not class_names(tree):
+                st = aixml_type(tree)
+                if st and st != "cluster{bool.status,int32.code,string.source}":
+                    self.vim_types.setdefault(node.get("uid"), []).append((el, name, st))
         if disk is not None:
             add_gained(None)
             if changes:
@@ -3422,6 +3676,11 @@ class Reader:
                 self.term_owner[term.get("uid")] = (el, "#maxin", True)
                 for t in inner_terms.get(d.get("uid"), []):
                     self.term_owner[t.get("uid")] = (el, "#maxout", False)
+            elif dc == "parForWorkers":
+                # P of a parallel For Loop, how many instances to run: `workersin="<net>"`
+                self.term_owner[term.get("uid")] = (el, "#workersin", True)
+                for t in inner_terms.get(d.get("uid"), []):
+                    self.term_owner[t.get("uid")] = (el, "#workersout", False)
             elif dc == "rSR":
                 sr.append((term, d))
         by_dco = {t.find("dco").get("uid"): t for t in node.find("termList") if t.find("dco") is not None}
@@ -3558,7 +3817,9 @@ class Reader:
             return self.subpanels()[ddo.get("uid")][0]
         if any(e.get("uid") == ddo.get("uid") and e.get("class") == "pane" for e in self.b.fp.iter()):
             return self.panes_by_ddo().get(ddo.get("uid"), "Pane")
-        return None
+        # an element INSIDE a cluster, by its path as an event source is named: without a link= the
+        # node read as one on a wired reference, and its copy was broken (2026-12-24)
+        return self.nested_by_ddo().get(ddo.get("uid"))
 
     def subpanels(self):
         """uid -> (label, bounds) of every SUB PANEL of the front panel: a stdSubPanel object in
@@ -3779,13 +4040,16 @@ class Reader:
             sel_tree = sel_tree.find("TypeDesc")
         st = (sel_tree.get("Type") if sel_tree is not None else "") or ""
         labels = [e.text or "" for e in sel_tree.findall("EnumLabel")] if sel_tree is not None else []
-        ranges = node.findall("SelectRangeArray32/SL__arrayElement")
+        # a 64-bit selector keeps its ranges in a list of its own, and an unsigned one stores the
+        # signed number of the value's bits (LabVIEW's own save, 2026-12-24)
+        ranges = node.findall("SelectRangeArray32/SL__arrayElement") or node.findall("SelectRangeArray64/SL__arrayElement")
+        wrap = {"NumUInt32": 1 << 32, "UnitUInt32": 1 << 32, "NumUInt64": 1 << 64}.get(st, 0)
         # an ERROR case has two encodings (error_case_survey.py over 73 VIs, no exception): on the
         # STATUS - ranges 0 and 1, "No Error" / "Error" - and on the CODE, marked by INT_MIN or
         # INT_MAX somewhere: "No Error" is INT_MIN..INT_MIN, "Error .." INT_MIN..INT_MAX open at
         # both ends, "Error 1..5" a closed range, "Error 6, 10, 20" three single codes with the
         # prefix written ONCE (Case Structure - Selector Data Types.vi)
-        on_code = any(int(r.findtext(k) or 0) in (INT_MIN, INT_MAX) for r in ranges for k in ("start", "end"))
+        on_code = any(int(r.findtext(k) or 0) not in (0, 1) for r in ranges for k in ("start", "end"))
         code_items = {}
         for r in ranges:
             di = int(r.findtext("diagramIdx") or 0)
@@ -3809,7 +4073,7 @@ class Reader:
                     if labels:
                         # QUOTED, as NI's exporter writes an enum item (`"State 1"`, t97)
                         return '"%s"' % esc_case_text(labels[v]) if 0 <= v < len(labels) else str(v)
-                    return str(v)
+                    return str(v + wrap if v < 0 else v)
                 if stt == 0 and ett == 0:
                     txt = val(s)
                 elif stt != 3 and ett != 3 and e == s + 1:
@@ -3848,6 +4112,10 @@ class Reader:
             # NI's Simple Dual Mode Thermometer Facade.vi has none, NI's export calls its frame 0
             # "Default", and read as "no default" the string case composed without one and broke
             # the VI (2026-10-11)
+            dflt = "00"
+        elif dflt is None and st == "Cluster" and on_code and not items.get(0):
+            # an ERROR case the same way, where frame 0 has no code of its own: `Default`, `Error 62,
+            # 64, 66` in NI's Simple TCP - Client.vi read as an empty selector (2026-12-24)
             dflt = "00"
         if dflt:
             try:
@@ -4051,8 +4319,10 @@ class Reader:
     def _inplace_named_pair(self, el, node, l, r, outer, poser_class):
         """One of INPLACE_NAMED: the left node (no _id) and the right naming it in _id, each term
         registered on the structure's OUTER terminal where its DCO reaches the edge, else on the
-        node's own. Variant To / From Element names by TYPE instead: the variant `Variant`, the error
-        cluster `error out`, the left's other outer input `type`, an inner end `data`."""
+        node's own. Variant To / From Element names by the half's own POINTERS to its DCOs, and by
+        type only where one is missing: by type alone an element that IS an error cluster (or a
+        variant) had its `type` and `data` read as `error out` (`Variant`), and the export did not
+        compose again (2026-12-24)."""
         name, lnames, rnames = self.INPLACE_NAMED[poser_class]
         left = ET.SubElement(el, "Node", {"_name": name, "uid": l.get("uid"), "uid_parent": node.get("uid")})
         right = ET.Element("Node", {"_id": l.get("uid"), "_name": name, "uid": r.get("uid"),
@@ -4060,12 +4330,17 @@ class Reader:
         split = poser_class == "arraySplitPoserInterface"
         for half, owner, names, sink_outer in ((l, left, lnames, True), (r, right, rnames, False)):
             ports = {"inputs": [], "outputs": []}
+            roles = {half.find(tag).get("uid"): role for tag, role in
+                     (("staticState", "Variant"), ("funcName", "data"), ("mFilePath", "type"), ("errOut", "error out"))
+                     if names is None and half.find(tag) is not None}
             for i, t in enumerate(half.find("termList")):
                 d = t.find("dco")
                 if d is None:
                     continue
                 o = outer.get(d.get("uid"))
-                if names is None:
+                if d.get("uid") in roles:
+                    nm = roles[d.get("uid")]
+                elif names is None:
                     tree = self.tid_tree(t)
                     typ = tree.get("Type") if tree is not None else None
                     nm = ("Variant" if typ == "LVVariant" else "error out" if typ == "Cluster"
@@ -4248,15 +4523,18 @@ class Reader:
             expr = info.find("activeDiag")
             strs = [lvheap.value_text(bytes.fromhex(x.text)) if x.text else ""
                     for x in (expr.findall("Tag0000/SL__arrayElement") if expr is not None else [])]
-            root_plot = (expr.findtext("activeDiag/SL__arrayElement/activePlot") if expr is not None else None) or ""
-            op = "!=" if root_plot.upper() == "FE" else "=="
-            if len(strs) > 2:
-                # a COMPOUND condition (`A==B||C==D`, NI's Conditional Disable Structure.vi: four
-                # clauses) - not decoded; written as Default it gave the structure two Default
-                # frames, `multiple cases with same expression` (2026-11-06). Said, so the
-                # composer refuses it as lost structure rather than build a different VI
-                self.notes.append("Conditional Disable %s frame %d: condition not read" % (node.get("uid"), len(conds)))
-            conds.append("%s%s%s" % (strs[0], op, strs[1]) if len(strs) == 2 else "Default")
+            cond = "Default"
+            if strs:
+                rows = [[(n.findtext(t) or z).strip() for t, z in (("Tag0000", "00"), ("activeDiag", "00"), ("activeMarker", "0"),
+                                                                   ("activePlot", "00"))]
+                        for n in expr.findall("activeDiag/SL__arrayElement")]
+                try:
+                    cond = conditions.text(conditions.from_table(strs, rows))
+                except ValueError:
+                    # written as Default it gave the structure two Default frames, `multiple cases with same
+                    # expression` (2026-11-06): said, so the composer refuses it rather than build a different VI
+                    self.notes.append("Conditional Disable %s frame %d: condition not read" % (node.get("uid"), len(conds)))
+            conds.append(cond)
         d_els = []
         for i, fr in enumerate(frames):
             if diagram:
@@ -4597,7 +4875,9 @@ class Reader:
         at = self.tid_tree(src)
         # a TYPEDEF'd array counts its own dimensions (interpolate_color.vi's 2D colour table)
         at = aixml2vi.typedef_inner(at) if at is not None else None
-        n = len(at.findall("Dimension")) if at is not None and at.get("Type") == "Array" else 1
+        # an array fed by a node that hands on a SUB-ARRAY is typed so: read as 1D, its two indices were
+        # `index` and `disabled index` (TDMS Advanced Ring Buffer.vi, 2026-12-25)
+        n = len(at.findall("Dimension")) if at is not None and at.get("Type") in ("Array", "SubArray") else 1
         if n > 1:
             el.set("dimensions", str(n))
         self.term_owner[src.get("uid")] = (el, "array", True)
@@ -4722,7 +5002,7 @@ class Reader:
         node_name = (node.findtext("nodeName") or "").strip('"')
         for t in node.find("termList"):
             d = t.find("dco")
-            if d is not None and d.get("class") == "hGrowCItem" and int(d.findtext("objFlags") or 0) == 0x10000:
+            if d is not None and d.get("class") == "hGrowCItem" and fixed_role(d) == 0x10000:
                 tree = self.tid_tree(t)
                 # a TYPEDEF'd refnum names its class on the type it wraps: an IMAQdx session's
                 # reference input is the driver's `IMAQdx Session` typedef, and the node read `{?}`
@@ -4813,6 +5093,12 @@ class Reader:
         names = by_code.get((klass, code), set())
         return next(iter(names)) if len(names) == 1 else name
 
+    def _name_inner_units(self, el, ddo, tree):
+        for field, unit in dict.fromkeys(aixml2vi.inner_units(ddo, tree)):
+            self.notes.append("unit not carried: %s %r shows a number inside it%s in %s - composed again it is shown "
+                              "in the base units of its type; the values stay the same"
+                              % (el.tag, label_text(ddo) or el.get("uid"), " (%s)" % field if field else "", unit))
+
     def propnode(self, node, parent_uid):
         cls = self._vi_server_class(node) or "?"
         el = self._node_el(node, parent_uid, "Property Node")
@@ -4822,9 +5108,12 @@ class Reader:
             if d is None:
                 continue
             if d.get("class") == "hGrowCItem":
-                role = self.HGROW.get(int(d.findtext("objFlags") or 0))
+                role = self.HGROW.get(fixed_role(d))
                 if role:
                     self.term_owner[t.get("uid")] = (el, self._hgrow_name(t, role[0]), role[1])
+                    if role == ("reference", True) and cls == "UDClassInst":
+                        self.class_nodes = getattr(self, "class_nodes", [])
+                        self.class_nodes.append((el, class_names(self.tid_tree(t))))
             elif d.get("class") == "propItem":
                 infos = d.findall("propList/SL__arrayElement")
                 name = ".".join(unquote(i.findtext("PropItemName") or "") for i in infos)
@@ -4876,7 +5165,7 @@ class Reader:
             if d is None:
                 continue
             if d.get("class") == "hGrowCItem":
-                role = roles.get(int(d.findtext("objFlags") or 0))
+                role = roles.get(fixed_role(d))
                 if role:
                     self.term_owner[t.get("uid")] = (el, role[0], role[1])
                     if role[1]:
@@ -4902,7 +5191,7 @@ class Reader:
             if d is None:
                 continue
             if d.get("class") == "hGrowCItem":
-                role = self.HGROW.get(int(d.findtext("objFlags") or 0))
+                role = self.HGROW.get(fixed_role(d))
                 if role:
                     self.term_owner[t.get("uid")] = (el, self._hgrow_name(t, role[0]), role[1])
             elif d.get("class") == "invokeItem":
@@ -5081,6 +5370,9 @@ class Reader:
                     init = self.fb_inits.get(d.get("uid"))
                     if init is not None:
                         self.term_owner[init.get("uid")] = (el, "initializer", True)
+                elif d is not None and d.get("class") == "conditionalFeedbackDCO":
+                    # the Enable Terminal, shown on request: False keeps the value of the last call
+                    self.term_owner[t.get("uid")] = (el, "enable", True)
         return el
 
     def expr(self, node, parent_uid):
@@ -5115,14 +5407,25 @@ class Reader:
         name = {"01": "Start Asynchronous Call", "02": "Wait On Asynchronous Call"}.get(style, "Call By Reference")
         el = self._node_el(node, parent_uid, name, type=aixml_type(pane) or "")
         slots = [c for c in pane if c.tag == "TypeDesc"] if pane is not None else []
+        inside = []
+        for i, slot in enumerate(slots):
+            if aixml2vi.is_channel(slot):           # the pane's type= spells it as a bare queue
+                inst = [l.get("Text") for l in slot.findall("Label")]
+                path = resolve.Resolver().linked_file("0", ["<extravilib>", "ChannelInstances",
+                                                            os.path.splitext(inst[0])[0], inst[-1]], [])
+                if path and os.path.isfile(path):
+                    inside.append("%s=%s" % (aixml2vi.inside_step(pane, i), path.replace("\\", "\\5C").replace("=", "\\3D")))
+        if inside:
+            el.set("ctlInside", "|".join(inside))
         for t in node.find("termList"):
             d = t.find("dco")
-            f = int(d.findtext("objFlags") or 0)
             if d.get("class") == "hGrowCItem":
-                nm, sink = self.CBR_OWN.get(f, ("?", not self._is_out(t)))
+                nm, sink = self.CBR_OWN.get(fixed_role(d), ("?", not self._is_out(t)))
             else:
                 i = int(d.findtext("paramIdx") or 0)
-                nm = (slots[i].get("Label") if i < len(slots) else None) or "?"
+                # a typedef'd slot is labelled on the type it wraps: read `?`, the terminal was left out
+                # unwired, and a wired one refused the document (Bubble Sort Person Array Using Refnum.vi)
+                nm = (self._field_name(slots[i]) if i < len(slots) else None) or "?"
                 sink = not self._is_out(t)
             self.term_owner[t.get("uid")] = (el, nm, sink)
         return el
@@ -5179,6 +5482,12 @@ class Reader:
         return el
 
     # ---- wiring --------------------------------------------------------------------------------
+    def _joins_channel(self, sig):
+        """Whether a wire is a channel's: a terminal on it carries an instance's `)Channel.ctl`."""
+        uids = {t.get("uid") for t in sig.find("termList")}
+        return any(aixml2vi.is_channel(self.tid_tree(t)) for t in self.b.bd.iter("SL__arrayElement")
+                   if t.get("class") == "term" and t.get("uid") in uids and t.find("dco") is not None)
+
     def wire(self, diag):
         sl = diag.find("signalList")
         for sig in (sl if sl is not None else []):
@@ -5218,13 +5527,21 @@ class Reader:
                 self._sourceless = getattr(self, "_sourceless", [])
                 self._sourceless.append((sig, ends))
                 continue
+            if len(srcs) > 1 and self._joins_channel(sig):
+                # a CHANNEL several writers join: one net, named by each of them (issue #319)
+                for el, term, _ in srcs[1:]:
+                    self._joined = getattr(self, "_joined", [])
+                    self._joined.append((el, term, srcs[0]))
+                srcs = srcs[:1]
             if len(srcs) != 1:
                 self.notes.append("signal %s has %d sources" % (sig.get("uid"), len(srcs)))
                 continue
             src_el, src_term, _ = srcs[0]
             if src_term in INTERNAL_TERMS:
                 net = "%s.value" % src_el.get("uid")
-                if net in (src_el.get("count"), src_el.get("maxout")):
+                if src_term == "#workersout":
+                    net = "%s.P" % src_el.get("uid")
+                elif net in (src_el.get("count"), src_el.get("maxout")):
                     # a For Loop whose `i` AND inner `N` are both wired: one name for both nets fed
                     # every reader of `i` the count - NI's 3D Scatter Graph.vi plotted N/N instead of
                     # i/N once edited, executable and silent (12 of 697 examples, 2026-12-24)
@@ -5233,8 +5550,8 @@ class Reader:
                     src_el.set("count", net)
                 elif src_term == "#maxout":
                     src_el.set("maxout", net)
-                elif src_term == "#selectout":
-                    src_el.set("selectout", net)
+                elif src_term in ("#selectout", "#workersout"):
+                    src_el.set(src_term[1:], net)
             else:
                 net = "%s.%s" % (src_el.get("uid"), escape(src_term))
                 # two outputs of one name (Index Array's element, element) must not share a net
@@ -5246,6 +5563,9 @@ class Reader:
                     k += 1
                 self.used_nets.add(net)
                 self._add(src_el, "outputs", src_term, net)
+                for el, term, first in getattr(self, "_joined", []):
+                    if first is srcs[0]:
+                        self._add(el, "outputs", term, net)
             for tu in sig.find("termList"):
                 self.term_net[tu.get("uid")] = net
                 if tu.get("uid") in self.dyn_frame_terms:
@@ -5261,8 +5581,8 @@ class Reader:
                         el.set("maxin", net)
                     elif term == "#selectin":
                         el.set("selectin", net)
-                    elif term == "#timeoutin":
-                        el.set("timeoutin", net)
+                    elif term in ("#timeoutin", "#workersin"):
+                        el.set(term[1:], net)
                     elif term == "#cond":
                         el.set("cond", net)
                     else:
@@ -5288,8 +5608,8 @@ class Reader:
             for el, term, sink in ends:
                 if term == "#selectin":
                     el.set("selectin", net)
-                elif term == "#timeoutin":
-                    el.set("timeoutin", net)
+                elif term in ("#timeoutin", "#workersin"):
+                    el.set(term[1:], net)
                 elif term == "#maxin":
                     el.set("maxin", net)
                 elif term == "#cond":
@@ -5447,16 +5767,30 @@ def main(argv):
     try:
         reader = Reader(main_xml, vi_path=None if src.lower().endswith(".xml") else os.path.abspath(src))
         root = reader.read()
+        # read here: a link block pylabview leaves binary is a FILE of the folder removed below
+        owner_links = reader.owner_links()
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
-    if not src.lower().endswith(".xml"):
-        set_typedef_ctls(root, reader.b.main, os.path.abspath(src), (reader.b.fp, reader.b.bd))
+    lost_typedefs = [] if src.lower().endswith(".xml") else set_typedef_ctls(root, reader.b, os.path.abspath(src))
     if dots_json:
         write_coercion_dots(reader, root, dots_json)
     escape_illegal_xml_chars(root)
     ET.indent(root, "  ")
     text = ET.tostring(root, encoding="unicode")
+    for line in lost_typedefs:
+        text += "\n<!-- vi2aixml: typedef not carried: %s -->" % html.escape(line, quote=False).replace("--", "- -")
+    panel = panel_objects.Panel(reader.b.fp)
+    names = {it.el.get("uid"): label_text(it.el) for it in panel.items if it.kind in ("control", "tab")}
+    lines, carried = panel_objects.trailers(
+        panel, reader.b.main, reader.line_pictures, {e.get("uid") for e in root.iter() if e.tag in ("Control", "Indicator")},
+        list(reader.subpanels()), {k.split("@")[1].split("/")[0] for k in aixml2vi.Parts(lvheap.own_parts()).keys(
+            "fpdco__%s@" % panel_objects.TAB_CLASS)})
+    text += "".join("\n" + line for line in lines)
+    for line in panel_objects.not_carried(panel, names, carried):
+        # what the front panel shows beside its controls and AIXML has no element for: until
+        # 2026-12-25 an edit lost it without a word
+        text += "\n<!-- vi2aixml: panel not carried: %s -->" % html.escape(line, quote=False).replace("--", "- -")
     pane = getattr(reader, "pane_id", None)
     if pane is not None:
         # the connector pane PATTERN, which AIXML has no attribute for: it is part of a subVI's
@@ -5465,6 +5799,12 @@ def main(argv):
         # 4815 recomposed as 4833 - the XControl sweep, 2026-10-22). AFTER </VI>, the one place
         # NI's service ignores (docs/aixml-frontpanel-extension.md); the composer reads it.
         text += '\n<?lvmcp pane="%d"?>' % pane
+        # and how it is TURNED or mirrored (Rotate / Flip Connector Pane): the same binding, so a
+        # subVI recomposed upright broke every caller (NI's Get Row and Column.vi, 2026-12-24)
+        turn = int((reader.b.fp.find("root/conPane/permutation").text or "0")
+                   if reader.b.fp.find("root/conPane/permutation") is not None else "0", 16) & 7
+        if turn:
+            text += '\n<?lvmcp paneturn="%d"?>' % turn
     acts = getattr(reader, "bool_actions", [])
     if acts:
         # which boolean controls LATCH and which are switches, cluster elements as
@@ -5509,6 +5849,8 @@ def main(argv):
         # a POLYMORPHIC VI is no more than its instances in order, and AIXML does not say that it IS one:
         # composed again it was an ordinary VI with loose calls (2026-12-25; aixml2vi.write_polymorphic)
         text += "\n" + polymorph_trailer(reader.b, reader.selector_names)
+    if reader.is_global:
+        text += "\n<?lvmcp global?>"
     if exe is not None:
         keep = [(k, exe.get(k)) for k in EXEC_KEPT if exe.get(k) is not None]
         if ins is not None and ins.get("InStBit4") is not None:
@@ -5529,7 +5871,11 @@ def main(argv):
                                  window_behavior(reader.b.main.find("LVSR/Section/Flags12")))
     if wt:
         text += "\n" + wt
-    for el, names in getattr(reader, "class_refs", []):
+    # a class property node with nothing wired to its reference: no wire says the class, its type does
+    # (a DQMH VI that holds the node only to be found by scripting, 2026-12-25)
+    alone = [(el, names) for el, names in getattr(reader, "class_nodes", [])
+             if any(names) and "reference:" in (el.get("inputs") or "").split(",")]
+    for el, names in getattr(reader, "class_refs", []) + alone:
         # the CLASS of each ref{UDClassInst} in that element's type, in the order the type writes
         # them - AIXML names none, and without it no class-typed terminal could be composed
         if el.get("uid"):
@@ -5547,6 +5893,8 @@ def main(argv):
         # document: named by the file that holds it and by its content. Without this the copy called
         # the unconfigured template - a logarithmic scaling came back as "linear, times 1" (2026-12-24)
         text += '\n<?lvmcp express uid="%s" id="%s" from="%s"?>' % (uid, digest, html.escape(os.path.abspath(reader.vi_path or ""), quote=True))
+    for name, comps in owner_links.items():
+        text += '\n<?lvmcp ownerlink name="%s" path="%s"?>' % (html.escape(name, quote=True), html.escape("|".join(comps), quote=True))
     if getattr(reader, "xcontrol_fp", None):
         # which XControl each xControl object is: the front panel's XCXI link names its objects
         xctl_of = {}
@@ -5573,6 +5921,13 @@ def main(argv):
                 el.get("uid"), cls, ' rsrc="%s"' % rsrc if rsrc else "",
                 ' strings="%s"' % html.escape(json.dumps(strs), quote=True)
                 if strs and (strs[1] or strs[2]) else "")
+    for uid, outs in getattr(reader, "vim_types", {}).items():
+        # what a MALLEABLE VI's outputs carry in this caller: its file types them for one caller only -
+        # JSONtext's From JSON Text.vim answers a variant there and the wired cluster here
+        wired = {k for k, n in aixml2vi.pairs(outs[0][0].get("outputs")) if n}
+        types = ["%s:%s" % (escape(name), st) for _, name, st in outs if name in wired]
+        if types:
+            text += '\n<?lvmcp vimtypes uid="%s" types="%s"?>' % (uid, html.escape(",".join(types), quote=True))
     for el, st, names in getattr(reader, "sr_types", []):
         # a shift register's or a Feedback Node's type, used by the composer only where nothing
         # initializes it
@@ -5594,6 +5949,17 @@ def main(argv):
         # on - a re-registration, as in every DQMH API tester
         text += '\n<?lvmcp dynframe uid="%s" in="%s" out="%s"?>' % (
             uid, *(html.escape(nets.get(k, ""), quote=True) for k in ("in", "out")))
+    import wire_labels
+    for sig in reader.b.bd.iter() if reader.b.bd is not None else ():
+        # the label a wire SHOWS; LabVIEW saves a hidden one on many more
+        shown = wire_labels.text_of(sig) if sig.get("class") == "signal" else None
+        if shown and shown.strip():
+            net = next((n for n in (reader.term_net.get(t.get("uid")) for t in sig.find("termList")) if n), None)
+            if net:
+                text += '\n<?lvmcp wirelabel net="%s" text="%s"?>' % (html.escape(net, quote=True), html.escape(shown, quote=True))
+            else:
+                text += "\n<!-- vi2aixml: wire label not carried: %s - its wire is in no net of this export -->" % (
+                    html.escape(shown.replace("--", "- -")))
     for el, types in getattr(reader, "script_types", []):
         # a script node's OUTPUT types, which its code does not declare
         if el.get("uid"):

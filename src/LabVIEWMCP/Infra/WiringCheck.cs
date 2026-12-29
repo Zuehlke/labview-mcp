@@ -34,7 +34,7 @@ namespace LabVIEWMcp.Infra;
 internal static class WiringCheck
 {
     /// <summary>Attributes that hold ONE net, beside the <c>inputs</c> list.</summary>
-    private static readonly string[] SingleNetAttributes = ["selectin", "cond", "count", "maxin", "timeoutin"];
+    private static readonly string[] SingleNetAttributes = ["selectin", "cond", "count", "maxin", "timeoutin", "workersin"];
 
     /// <summary>Elements that carry no wire and decide nothing about one.</summary>
     private static readonly HashSet<string> Skipped = new(StringComparer.Ordinal) { "FreeLabel" };

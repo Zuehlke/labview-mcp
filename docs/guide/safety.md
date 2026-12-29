@@ -74,8 +74,8 @@ loose on it.** Nothing here is covered by any warranty — see [LICENSE](../../L
 
 ## Caveats
 
-- **There is no surgical edit.** An edit of an existing VI is a full regeneration through AIXML,
-  except the in-place edits listed in [`docs/in-place-edits.md`](../in-place-edits.md).
+- **`lvai_edit_vi` writes an edit into the original file, with a backup, and regenerates the VI where it cannot** -
+  `regenerate: false` forbids that. A regeneration loses layout and panel look. The other in-place edits are listed in [`docs/in-place-edits.md`](../in-place-edits.md).
 - **A modal dialog in LabVIEW stops every scripted call** over ActiveX until somebody dismisses
   it; the tools check from the files first what could raise one.
 

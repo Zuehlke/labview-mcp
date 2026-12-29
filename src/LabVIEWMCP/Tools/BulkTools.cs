@@ -194,7 +194,7 @@ internal sealed class BulkTools
         {
             answer = AixmlTools.WithBackend(await GenerateViCoreAsync(
                 looked, viPath, openVI, measurePane, panePattern, timeoutSeconds, measureDiagram,
-                cleanDiagram, cleanUpPanel ?? cleanDiagram, ct, look, keptPattern), choice);
+                cleanDiagram, cleanUpPanel ?? cleanDiagram, ct, look, keptPattern, cleanUpPanel == true), choice);
         }
         finally
         {
@@ -741,6 +741,14 @@ internal sealed class BulkTools
     internal static bool AsksForWindowGeometry(string aixml) => WindowTrailerKeys(aixml)
         .Any(k => k is "left" or "top" or "width" or "height");
 
+    /// <summary>Does the AIXML say where its controls stand (<c>&lt;?lvmcp place at="uid:top,left..."?&gt;</c>, as every export
+    /// since 2026-12-28)? Then the panel was arranged by somebody, and the clean-up would undo it.</summary>
+    internal static bool AuthorsPlaces(string aixml)
+    {
+        var end = aixml.LastIndexOf("</VI>", StringComparison.Ordinal);
+        return end >= 0 && System.Text.RegularExpressions.Regex.IsMatch(aixml[end..], @"<\?lvmcp\s+place\s[^?]*\bat=""\d");
+    }
+
     private static IEnumerable<string> WindowTrailerKeys(string aixml)
     {
         var end = aixml.LastIndexOf("</VI>", StringComparison.Ordinal);
@@ -760,7 +768,8 @@ internal sealed class BulkTools
     private async Task<string> GenerateViCoreAsync(
         string aiXmlFilePath, string viPath, bool openVI, bool measurePane, int? panePattern,
         int timeoutSeconds, bool measureDiagram, bool cleanUp,
-        bool cleanUpPanel, CancellationToken ct, ControlLook.Plan? look = null, int? keptPattern = null) =>
+        bool cleanUpPanel, CancellationToken ct, ControlLook.Plan? look = null, int? keptPattern = null,
+        bool panelAsked = false) =>
         await Rpc.GuardAsync(async () =>
         {
             var total = Stopwatch.StartNew();
@@ -1085,6 +1094,18 @@ internal sealed class BulkTools
                     ["note"] = "The AIXML authors the panel window's place or size (<?lvmcp window?>), and " +
                                "LabVIEW's Clean Up Panel would move and resize that window to fit the " +
                                "controls - so the panel was left as composed.",
+                });
+            }
+            else if (cleanUpPanel && !panelAsked && !openVI && savingStepsAllowed && AuthorsPlaces(ReadTextOrEmpty(sourceAixml)))
+            {
+                steps.Add(new JsonObject
+                {
+                    ["step"] = "cleanUpPanel",
+                    ["ok"] = true,
+                    ["skipped"] = true,
+                    ["reason"] = "placesAuthored",
+                    ["note"] = "The AIXML says where its controls stand (<?lvmcp place at?>), so the panel was left as " +
+                               "composed. cleanUpPanel: true arranges it all the same.",
                 });
             }
             else if (cleanUpPanel && !openVI && savingStepsAllowed)

@@ -408,14 +408,14 @@ public sealed class ComposerSingleCaseTests : IDisposable
 
     /// <summary>
     /// A CHANNEL call composes against the instance the original linked (the reader's calllink,
-    /// `<extravilib>\ChannelInstances\Stream-i32\Write.vi`) where it exists on this machine; a VI with a
-    /// channel endpoint ON ITS PANEL is refused by name - that endpoint is the instance's
-    /// )Channel.ctl typedef, which AIXML writes as a bare queue refnum (2026-11-07).
+    /// `<extravilib>\ChannelInstances\Stream-i32\Write.vi`) where it exists on this machine, and so does a
+    /// VI with a channel endpoint ON ITS PANEL: refused until 2026-12-28, when ctl= came to name the
+    /// instance's )Channel.ctl typedef there.
     /// </summary>
     [Theory]
-    [InlineData(@"Channels\Basics\Channel Basics Lesson 1.vi", true)]
-    [InlineData(@"Channels\Basics\subVIs\Add Big Noise.vi", false)]
-    public async Task A_channel_call_composes_against_the_linked_instance(string example, bool composes)
+    [InlineData(@"Channels\Basics\Channel Basics Lesson 1.vi")]
+    [InlineData(@"Channels\Basics\subVIs\Add Big Noise.vi")]
+    public async Task A_channel_call_composes_against_the_linked_instance(string example)
     {
         var setup = AixmlComposer.Locate(out _);
         var vi = ExampleVi(example);
@@ -427,13 +427,7 @@ public sealed class ComposerSingleCaseTests : IDisposable
         Assert.True(read.Written, read.Message);
         var result = await AixmlComposer.ComposeAsync(setup, xml, Path.Combine(_dir, "Channel.vi"), [], 300, default);
 
-        if (composes)
-            Assert.True(result.Written, result.Message);
-        else
-        {
-            Assert.True(result.Refused, result.Message);
-            Assert.Contains("channel endpoint on the panel", result.Message);
-        }
+        Assert.True(result.Written, result.Message);
     }
 
     /// <summary>

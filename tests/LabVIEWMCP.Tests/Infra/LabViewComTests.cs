@@ -123,4 +123,35 @@ public sealed class LabViewComTests
         place?.Dispose();
         return refusal;
     }
+
+    /// <summary>A LabVIEW that ends while a call waits for its turn is not started again by that call (issue #329).</summary>
+    [Fact]
+    public async Task A_call_that_waited_asks_again_whether_LabVIEW_runs()
+    {
+        var gone = false;
+        var ran = false;
+        using var barrier = new ManualResetEventSlim(false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        LabViewCom.FakeApplication.Value = new object();
+        LabViewCom.FakeGone.Value = () => gone ? "LabVIEW is not running." : null;
+        try
+        {
+            var first = LabViewCom.WithLabViewAsync(_ => { entered.TrySetResult(); barrier.Wait(); return 1; }, 30, default);
+            await entered.Task;
+            var waiting = LabViewCom.WithLabViewAsync(_ => { ran = true; return 2; }, 30, default);
+            gone = true;
+            barrier.Set();
+            await first;
+            Assert.Equal("labviewNotRunning", (await Assert.ThrowsAsync<LabViewCom.ComException>(() => waiting)).Kind);
+            Assert.False(ran);
+            gone = false;       // and the refused call gave its turn back
+            Assert.Equal(3, await LabViewCom.WithLabViewAsync(_ => 3, 10, default));
+        }
+        finally
+        {
+            barrier.Set();
+            LabViewCom.FakeApplication.Value = null;
+            LabViewCom.FakeGone.Value = null;
+        }
+    }
 }

@@ -748,7 +748,9 @@ field they all have with different types becomes the common class's plain refnum
 Variant (OldVal, NewVal) or a plain u32 (Type), and a user-event reference with differing payloads
 disappears - checked against LabVIEW's own save of two probes, 18 frames, every one identical, and
 run: one frame took Value Change from two controls, another two user events. A static event's
-CtlRef is the control's STRICT refnum, a latched Boolean's plain. FINDINGS §7a, "Frames that
+CtlRef is the control's STRICT refnum, a latched Boolean's plain - an ARRAY's (`0x000E`) and a
+CLUSTER's (`0x001E`) too, with the data type inside; reading those two was refused until 2026-12-24,
+when 7 frames came out as LabVIEW saves them. FINDINGS §7a, "Frames that
 handle several events".
 
 **STATIC MOUSE EVENTS compose** - Mouse Down, Up, Move and Wheel on any control the composer builds -
@@ -1170,6 +1172,14 @@ the load-time repairs went **19 -> 0**, LabVIEW's save keeping all 9 changed tab
   by agents the same day (`C:\temp\UserHints1`, a producer/consumer with a user event and a
   timeout) then composed with no generic wire, and its five VIs loaded with **23 -> 0** repairs
   against the tables of the morning, LabVIEW's save keeping all 6 changed tables.
+- **Constants and nodes the tables did not know** (2026-12-24, mixed programs of
+  `experiments/semantic-oracle` composed, loaded and saved as copies by LabVIEW 2026, each repaired
+  fan-out read back). An array, enum, time stamp, map or set constant starts its wire at the middle
+  of its value part (107 wires, none elsewhere); sequence tunnels (`seqTun`), map and set nodes, the
+  In Place nodes, Interleave, Decimate and Insert Into Array sit on the base rule. The same 29
+  VIs, 3 072 wires, hold 153 three-ended placeholder tables composed before and 31 after. Still
+  generic: a fan-out with a sink left of its source, and `Scan From String`, whose terminals were
+  measured at two offsets. `ComposerFanoutHotpointTests`.
 - The layout step of `lvai_generate_vi` runs `CleanUpWire` on every wire and saves, so the tables
   in a DELIVERED VI are LabVIEW's; what the router changes there is what LabVIEW meets when it
   loads the composed file before the layout - repairs, and the risk that comes with them.
@@ -1972,8 +1982,10 @@ Measured over every cached NI export holding a comment, 658 VIs:
 | free comments missed | 4, inside constructs the reader does not read |
 
 Free comments survive a compose: reader -> composer -> reader kept 1/1, 1/1, 2/2 and 9/9 on four
-examples. Anchored ones do NOT - the composer reports and skips `comment=` on a node ("comments are
-not composed yet"), so they are read and not yet written back.
+examples. Anchored ones survive since 2026-12-24: the composer writes the label, the `attachment` with
+its `attachedObject` and the arrow (a PICC line). Until then it reported and skipped `comment=`, so
+every edit lost them. The text of a comment on a tunnel or shift register, which is no object of the
+diagram, becomes a free comment, and so does a SECOND comment anchored to one object.
 
 ## The run route's panel read is cached, and a VI can be held (2026-10-16)
 
@@ -2939,7 +2951,7 @@ each over the census only for the VI it was found in:
   Structure.vi, four clauses): the reader wrote it as `Default`, and the structure got two Default
   frames (`multiple cases with same expression`). The reader notes it now
   (`Conditional Disable <uid> frame <n>: condition not read`) and the composer refuses that note as
-  lost structure;
+  lost structure. **Read and composed since 2026-12-28** (see "The rest of #309 to #330");
 - an event only a Web Browser control (`htmlControl`) carries - `Load Finished`, `URL Navigation?`
   (Notify and Filter Events.vi): no part creates that control, it is composed as its plain string,
   and the frame was left with no event (`One or more event cases have no events defined`);
@@ -5008,11 +5020,43 @@ wire on load, so the VI ran; what the composer built NEXT was typed from it, or 
 one wins, any integer with a single is a single, and at EQUAL WIDTH the UNSIGNED type wins (int32 +
 uint32 is uint32). `NUM_RANK` had the signed one winning. `Divide` of any two integers is a double.
 
+**The numeric primitives followed the same day** (`ops_numerics.py`): a comparison of clusters
+answers a cluster of Booleans (it was ONE Boolean, and Cluster To Array behind it was refused);
+conversions go through clusters; Split Number is two unsigned halves and Join Numbers the unsigned
+double of the WIDER input; a time stamp stays one through Add/Subtract (time stamp minus time stamp
+is a double) and a waveform stays a waveform. A complex result's precision is the widest FLOAT:
+`complexsingle + double` is complexdouble, `complexsingle + int64` stays complexsingle, two integers
+make complexdouble; the magnitude and the parts of a complex number are real at its precision.
+
+The trigonometric, logarithm and power functions answer a double for an integer input, and the
+Round variants and Sign keep their input's representation.
+
+`... String To Number` answers its `default`'s type in the shape of the string; with `default` unwired
+that is uint32 for hexadecimal and octal, int32 for decimal (clipped) and double for the fractional
+ones. `offset past ...` is an int32, Number To ... String one string per number, and `queue out` the
+queue that went in, whatever element was wired beside it.
+
+`Initialize Array` grows to any number of dimension sizes (refused beyond two until 2026-12-24;
+`Index Array` still takes a 1D or 2D array only).
+
+**A conversion of an ENUM answers the plain number.** `To Long Integer` on an enum wire kept the
+donor's int32 array until later that day, and a case behind it was refused as `an integer case on a
+Array wire`.
+
 **A double may select an integer case.** LabVIEW coerces it to int32, rounding to the nearest even:
 1.5 and 2.5 take `2`, 0.5 takes `0`, 1e12 takes `2147483647`; the selector inside the frame is that
 int32. It was refused as `an integer case on a NumFloat64 wire`. **The caseSel TERMINAL must be
 typed int32**: with the double on it and a range among the frames (`1..3`, `8..`) LabVIEW dies on
 load - `Fatal insanities(0x00020000)`, DAbort 0x1A7102DF, `fpsane.cpp(560)`.
+## Give a wire of two classes their nearest common ancestor (2026-12-24)
+
+## A wire of two classes (fixed 2026-12-25)
+
+A Case Structure's output tunnel, Build Array and Select fed by objects of different classes give
+their nearest common ANCESTOR, `LabVIEW Object` when they share no other. Measured in LabVIEW 2026
+on siblings B and C of A: a method of B behind each of the three is `Wire: Class conflict`, one of A
+runs, and LabVIEW's own save types all three A. The composer gave the wire the class of the first
+object it saw, so a node typed by that wire was built on the wrong class.
 
 **Merged with the operand rules of 2026-12-25** (2026-12-27): a comparison stays with `compared_type`,
 which knows clusters, and an enum or a typedef among the operands with `adapt_operands`; only an integer
@@ -5191,6 +5235,503 @@ opened in LabVIEW 2026 (32-bit).
   same, only the simulated temperature differs (39.92 and 39.83). Not measured: the other two modules running.
 - The left terminals of a stacked shift register lay on top of each other in every laid-out VI, values right. The layout
   did it, not the composer: `docs/diagram-layout.md` 8zc.
+## Error case frames for single error codes (fixed 2026-12-24)
+
+- **An error case with frames for single codes** (`Error 62, 64, 66`, `Error 1..5`) was refused as an enum case on a
+  cluster. The selector table holds the codes as they are - a code, a closed range, an open end - beside `No Error`,
+  read off three of NI's examples. Run in LabVIEW with 13 codes, both ends of every range, and a code without
+  `status`, which takes `No Error`. A frame for every error (`Error`) beside such frames is refused: write `Default`.
+
+## An error case whose Default comes first (2026-12-24)
+
+- **An error case whose Default is frame 0** read as `selector=""` there: LabVIEW never writes `SelectDefaultCase` 00, and
+  the rule "absent means frame 0" left error clusters out. Single codes without a `No Error` frame are recognised as
+  codes, too. NI's Simple TCP client and server came out broken by it.
+## A control counted a terminal that does not exist (fixed 2026-12-24)
+
+- **A control could count a terminal that does not exist, and LabVIEW ended while loading the VI.** Seven front-panel
+  parts kept the `termListLength` (2 to 5) of the VI they were cut from: the `int16` and `int32` slides, an array of
+  extended complex numbers, a colour indicator, an array of VISA refnums, one ternary and one XControl part. The copy
+  of `User Event Generation.vi` took LabVIEW down on 2026-12-24 ("Insane CrossList ... n=3: ..., ..., null",
+  `DAbort` in `fpsane.cpp`). The count is 1 now until a local adds to it; that copy and four probes load executable.
+  A LEAD, not tried: arrays of VISA sessions are refused because they "killed LabVIEW on load" (2026-11-08), and
+  their part is one of the seven. Their element also lacks the `stdTag` inside its `stdRefNum`, so lifting the
+  refusal needs that first, and a load on its own.
+## Read a bracket or brace in an enum item, ring item or field name as part of the name (2026-12-24)
+
+## A bracket in an enum item or a field name (fixed 2026-12-25)
+
+A `]` in a name is written `\5D` and a `[` raw, NI's spelling, and the composer counted brackets as structure:
+`uint16{Volts [V\5D,Amps [A\5D}` composed as an enum of ONE item, a ring likewise, and
+`cluster{double.Speed [m/s\5D,bool.On}` lost the second field - exit 0 each time. Items split at every raw comma
+now, a type's fields at the commas outside braces only, and the reader writes a brace in a name as `\7B` and
+`\7D`. The run tool (`ComValues`) splits the same way, so such an item is found by name. Found through NI's
+`Continuous Serial Write and Read.vi`, whose enum has the items `[`, `{`, `|` and `}`.
+## Refuse a control's default its type cannot hold, as a constant's is (2026-12-24)
+
+  control's or indicator's DEFAULT is refused the same way since 2026-12-25, naming control, type and
+  literal (`Control 'Setting' of type double: its default value 'abc' does not fit ...`); it was only
+  reported, with exit 0, and the control kept its type's default. No export needed that: of about
+  23 000 values in 4 100 documents read from NI's examples, `vi.lib`, DQMH and this repository, none fails.
+## The root class `LabVIEW Object` (fixed 2026-12-24)
+
+The reader's own export of an unedited NI example did not compose again, or lost something, until this was fixed.
+
+- **`LabVIEW Object` on a front panel.** The root class is built in: it has no `.lvclass`, LabVIEW writes no link
+  record for it, and its type has `MultiItem="0"` (read off NI's `Rotating Tool.lvclass:Turn.vi`). The composer
+  looked for a class file.
+- **`LabVIEW Object` as a constant** (a queue of objects) was refused. It has no `.lvclass` and no link record; its
+  value is five zero bytes. Its object also needs `objFlags` bit `0x200000`, on the panel as well: the front-panel
+  case composed since the entry above, but LabVIEW loaded that VI BROKEN until the bit was set. Constant, control
+  and indicator run now. A class that IS named but not found near the VI is now reported as that.
+- **An array or cluster constant holding `LabVIEW Object`** looked for a `LabVIEW Object.lvclass` and was refused; the
+  root class needs no link record there either.
+
+## A cluster of two classes (fixed 2026-12-25)
+
+A control, indicator or constant whose cluster holds objects of DIFFERENT classes had each object linked
+to the other one's class: the link names a panel object, and the objects were taken in z-order, which
+runs newest first, not in the cluster's (`ddoList`). The VI loaded with `Wire: Class conflict` on the
+Unbundle behind it. Found by a class whose private data holds two objects.
+## The parts of a complex waveform (2026-12-24)
+
+- **Complex To Re/Im and To Polar of a waveform** answer waveforms of doubles; typing them from their input as a plain
+  number stopped the composer with `KeyError: 'MeasureData'`.
+
+## Scan String For Tokens (2026-12-24)
+
+- **`offset past token` of Scan String For Tokens** is one int32; its operator list, an array, made it an array of them
+  and broke NI's Parse Postfix (RPN) String.vi.
+## Count a common interface for a wire of two classes, as LabVIEW does (2026-12-24)
+
+A common class wins over a common INTERFACE; an interface counts when it is the only nearest one they
+share, and with several and no common class the document is refused, because LabVIEW breaks the VI
+(NI's `Basic Interfaces\2. Class and Interface Coercion Rules.vi`, whose three pairs the test repeats).
+
+## Index Array on three and more dimensions (2026-12-24)
+
+- **`Index Array` on an array of three or more dimensions** was refused. The terminals run as on a 2D array; the index
+  flags are `0x200000` for the first dimension, `0x400000` for the last, neither between. Cell, line, column, depth and
+  page of a 3D and two cuts of a 4D array ran right. Two silent errors went with it: `index (col)` written before
+  `index (row)` read the transposed cell, and an index declared other than it is wired ran with another value - LabVIEW
+  enables an index by its WIRE, a group with none wired repeats the group before it. The second is refused by name.
+## A condition on every loop output tunnel mode (fixed 2026-12-24)
+
+`cond=` on a loop's output tunnel is composed on a concatenating (`mode="concat"`) and a last-value tunnel (no
+`mode`) too, not only on an indexing one. LabVIEW ran the programs composed with it and answered the expected values.
+## In Place Element Structure pairs refused or read back wrong (fixed 2026-12-24)
+
+Composed with each fix below, LabVIEW ran the programs and answered the expected values.
+
+- **A piece of an In Place array split is a sub-array**, and counts as an array in a nested `Array Index / Replace
+  Elements` pair and in a collecting or concatenating loop tunnel (refused, or an array of arrays until then).
+- **The right half of an In Place pair waits for its left half.** Fed from a constant it was ready first and refused as
+  `no left Variant To / From Element`.
+- **Reader: `Variant To / From Element` of an error cluster** was exported with `error out` for `type` and `data`: the
+  terminals were named by type. They are now named by the node's own pointers (`staticState` the variant, `mFilePath`
+  the type, `funcName` the data, `errOut` the error).
+
+## Several elements in one in-place array pair (fixed 2026-12-24)
+
+- **Several elements in one `Array Index / Replace Elements` pair** (swap two elements in place) of a 1D array. Per
+  further element both halves get an element and an index terminal, 8 px a row. Run in LabVIEW with three elements.
+  Several elements of a 2D array are still refused.
+
+## Error-cluster logic, maps and variants refused or mistyped (fixed 2026-12-24)
+
+Each document below was refused, or its wire carried a wrong type; composed with the fix, LabVIEW ran the programs and answered the expected values.
+
+- **`Not`, `And`, `Or` of an error cluster** answer its status, a boolean. The wire kept the cluster's type, so the
+  tunnel or register built behind it was typed as a cluster.
+- **`Build Map`** kept its donor's `map{string.name,double.amount}`: `no field 'key' (has name, amount)`. The type now
+  follows the wired pairs; the entry's fields are labelled after the constants or controls of the first pair (as in
+  NI's Map Collection - Comparing Test Results.vi), `key` and `value` where the wire comes from something else.
+- **`Look In Map`, `Remove From Map`, `Read Map Max & Min Keys`, `Read Set Max & Min`**: their value, key and element
+  outputs follow the wired collection. `value` was a variant or a double, and `Unbundle By Name` on it was refused.
+- **`Get Variant Attribute`** has two forms on one part: with `name` wired it answers `value` (the default's type, a
+  variant without one) and `found`, without it `values` and `names`. `value` was no known terminal.
+
+## A queue of arrays (2026-12-24)
+
+- **A queue of ARRAYS** handed its elements out of `Flush Queue`, `Release Queue` and `Get Queue Status` as an array of
+  arrays, which LabVIEW does not have; they come in one-field clusters. Run in LabVIEW.
+## Build Set (2026-12-24)
+
+- **`Build Set`** had no part and the reader did not read it (`Class0189`). Its template comes from `vi.lib\Array\Remove
+  Duplicates From 1D Array.vim` and grows like Build Map. Run in LabVIEW with one to five elements of nine types.
+## Bundle of a typedef from a subVI (2026-12-24)
+
+- **A `Bundle` without a cluster, fed by a subVI output that is a typedef**, was refused as `no field 'element'`: the type
+  inside the typedef kept the terminal's name, and it was taken for the field's. The element is unnamed now.
+
+## Maths on a waveform (2026-12-24)
+
+- **Sine and other maths on a WAVEFORM** composed a VI LabVIEW called broken: "Polymorphic terminal cannot accept this
+  data type". Trigonometric, hyperbolic and inverse functions, `Sinc`, `Power Of X`, `Logarithm Base X`, `Not`,
+  `Max & Min` and `Quotient & Remainder` take none; the orderings and `Compound Arithmetic` take one beside a number,
+  not two. They are refused by name now (`NO_WAVEFORM`, `ONE_WAVEFORM`). Exponential, the one-input logarithms, Square
+  Root and rounding do take one. Open: `Equal?` on an ARRAY of waveforms and a number is broken and not refused.
+
+## Refuse the operands LabVIEW does not take together, by name (2026-12-25)
+
+**The error terminals exist only for waveform with waveform** (2026-12-25; until then a waveform and a number with the error
+wired composed a broken VI). Execution state on LabVIEW 2026, the same for all four operations and both orders:
+
+| operands | error unwired | `error in` or `error out` wired |
+|---|---|---|
+| waveform or array of waveforms, both | runs | runs |
+| any pair with a number or an array of numbers | runs | broken, refused by name |
+
+Comparisons, measured the same way, all six (`Greater?` and kin refuse two waveforms, see `ONE_WAVEFORM`): an array of
+waveforms with a single number is broken, with an array of numbers it runs. With `aggregate="true"` an array against a single
+value and waveforms against an array of numbers are broken. `refuse_operands` names each.
+## Diagrams over 32767 px (2026-12-24)
+
+- **A diagram wider or higher than 32767 px** ended in `OverflowError: int too big to convert` out of the rebuild; it is
+  refused with its width and height now. A chain of 1200 nodes ended in a `RecursionError` before that and composes
+  (the top level wraps into bands). Three diagrams of up to 30420 px ran in LabVIEW.
+## Rings, listboxes and tables on the edit route (fixed 2026-12-24)
+
+The reader's own export of an unedited NI example did not compose again, or lost something, until this was fixed.
+
+- **A ring CONSTANT lost its item names and became a plain number**, value kept, nothing said: 36 of 1607 examples,
+  and every ring constant in a newly written document. The parts were there and never asked for. A type without a
+  ring part (`int8`, 64 bit, floating point) still comes out a number, and the composer's report says so now.
+- **A reference to a listbox was typed as a numeric's** (`{LV.Digital}` in the next export, with `Item Names` on it).
+  LabVIEW repaired it on load - the VI ran before the fix too - so this only corrects the file and its export. The
+  multicolumn listbox's class id comes from the class table; its data type is assumed, not measured.
+- **A table's `Edit Position` was written as `Old Edit Position`**: the property catalogue gave both names the code
+  of the old one. The code of the new one is NI's own (`104038449`, FFT and Power Spectrum Units.vi).
+- **A ring without `values` came back with one** (`[0,1,2]`): the composer wrote the sequential list out, where
+  LabVIEW writes none. Same values, but a change on every edit of such a VI.
+## Graphs and charts of a type no part was cut for (fixed 2026-12-24)
+
+- **A graph or chart of a type no part was cut for** became a plain numeric, cluster or array: an `int32` chart, a
+  chart of two bundled doubles, an XY graph with `int32` X. 78 of 1607 examples - 66 lost the graph with only a line
+  in the composer's report, 12 were refused for a property node bound to it. The data type stands in a graph twice
+  and in a chart also in its history buffer (`histTD`); a clean part of the same kind is retyped in those places.
+  Ten types loaded and ran in LabVIEW, two charts through 2000 updates (the buffer holds 1024). A type the graph
+  cannot show (a string array) still comes out plain, as before.
+## Name the installation's typedefs in an export (2026-12-24)
+
+- **`ctl=` for a typedef of the installation** (`<vilib>|...|Message Priority.ctl`): the reader took the anchor for a folder
+  and dropped the binding with no word - 75 of them in 56 of 1431 examples, 18 times the Actor Framework's Message Priority.
+  No round trip shows such a loss, both sides are read alike. An ARRAY that is itself the instance (RealMatrix.ctl) gets no
+  `ctl=`, which would name its element's typedef; the export ends with `<!-- vi2aixml: typedef not carried: ... -->`. A
+  typedef inside an `.llb` is still dropped.
+
+## Name a typedef inside an .llb, and every binding an export cannot carry (2026-12-24)
+
+- **A typedef inside an `.llb` is named with `ctl=`**, and every binding of an exported control or constant that cannot be is
+  a line `typedef not carried: ... ` after `</VI>`, with the reason. LabVIEW 2026 ships its `.llb`s as FOLDERS, so the files are
+  there: 171 links in 124 of the 1607 examples were dropped without a word. 92 VIs name one, 87 of them compose, and all 87
+  load executable with the original's default values. The other lines: a constant sharing its label with another
+  (`lvai_generate_vi` finds a constant by its label), one with no label, an array typedef, a typedef inside a plain
+  cluster, a file that is not there, inside an `.llb` container FILE (none in the examples) or not named `.ctl`.
+
+## Tell the caller which typedefs an export did not carry (2026-12-24)
+
+- **`typedefNotCarried`** in the answer of `lvai_convert_vi_to_aixml` (and per row of `lvai_convert_vis_to_aixml`) lists the
+  typedef instances the export does not name, with `typedefNote` saying what to do; until then they stood only in a comment
+  of the file. Absent when there is none. NI's own exports served from the cache carry no such comment.
+
+## Free texts, lines and boxes of a front panel are carried (2026-12-25)
+
+An edit lost them without a word: 1347 free texts in 794 of NI's 1607 examples. They travel after `</VI>` with the controls'
+places among them (`docs/aixml-reference.md`, "What lies on the front panel beside the controls"). What is not carried is a line
+`panel not carried: ...` there and `panelNotCarried` in the export tools' answers. A tab control still comes back as its enum and
+is named; `AIXML2VI_TABS=1` composes it, which is for measurements only: LabVIEW ended twice while loading such a copy.
+## Property and Invoke Nodes on the edit route (fixed 2026-12-24)
+
+The reader's own export of an unedited NI example did not compose again, or lost something, until this was fixed.
+
+- **`Execution:Retain Wire Values`** of a VI (code 621, `Exec.PostExecutionProbes`), which every DQMH `Init
+  Module.vi` of the examples writes, was not in the property table.
+- **One property named several times in one Property Node** (`Active Plot`, `Plot.Color`, `Active Plot`,
+  `Plot.Color`; an accessor of a class likewise): 8 examples. The n-th row is the n-th terminal of that name in
+  `inputs` or `outputs`. Every row used to land on the last one of its name - refused where two were wired, and
+  IN SILENCE where only one was. A document that names fewer terminals than rows is refused now. Run in LabVIEW:
+  two plot names written by one node and read back in the other order by a second.
+- **`Reinit To Default` bound to a plain control** was refused: NI's catalogue calls the method `Reinit To Dflt`,
+  its exports `Reinit To Default`. Run in LabVIEW on a string and a numeric.
+## A class constant's label, a picture constant, an Expression Node on an array (fixed 2026-12-24)
+
+The reader's own export of an unedited NI example did not compose again, or lost something, until this was fixed.
+
+- **A class constant's shown label.** `labelVisible="true"` was ignored for a class constant: its part comes with
+  a hidden label. It is shown now, and the constant grows to hold it, as LabVIEW draws one.
+- **An Expression Node on an array** of numbers (`3*A`), which computes element by element: 7 examples. Run in
+  LabVIEW: `[1,2,5]` gives `[3,6,15]`.
+- **A picture constant** had no encoding although the reader wrote its bytes: 10 examples. Length-prefixed like a
+  string.
+## A library member found by the file the original call linked (fixed 2026-12-24)
+
+- **A library member beyond the caller's surroundings.** A `calllink` was followed for a bare name only. For a
+  member the owner is now looked for beside the linked file and up to five folders above it, and taken only when
+  it resolves to that same file.
+## The outputs of a malleable VI (2026-12-24)
+
+- **A malleable VI's output** has in each caller the type that caller makes of it, and its file only one: JSONtext's From
+  JSON Text.vim answers a variant there, so an Unbundle By Name behind it was refused. The reader names the types after
+  `</VI>` (`<?lvmcp vimtypes uid= types=?>`).
+## Delete a column from a 2D array (2026-12-24)
+
+- **Delete From Array of a COLUMN** is composed (it was refused), and without a length the portion is a row or column: it
+  was typed as one element.
+
+## Give Format Into File and Scan From File any number of values (2026-12-24)
+
+- **Format Into File and Scan From File** take any number of values, as their string siblings do; three or five were refused
+  or put on a five-value template with two left over.
+## Type arithmetic on clusters field by field (2026-12-24)
+
+**Eight more small refusals and one silent loss** (2026-12-25), from NI's shipping examples:
+- **Arithmetic on clusters** is typed field by field - with a scalar, another cluster, or an array of clusters - where a
+  node with a cluster operand was refused for its result type. Measured in LabVIEW 2026.
+
+## Turn a cluster of numbers into a cluster of strings (2026-12-24)
+
+- **A number-to-string node on a cluster** answers a cluster of strings.
+## Register a user event under the name its Event Structure uses (2026-12-24)
+
+- **A user event a SubVI hands out** is registered under that terminal's name where the Event Structure names it so
+  (`Logging Event`, whose payload is called LogRecord), also when the registration goes straight to the dynamic terminal.
+## Take an unnamed user event as the registration's only one (2026-12-24)
+
+- **An unnamed user event** (` User Event `) is the registration's only one.
+## Compose a parent class's method on the subclass (2026-12-24)
+
+- **A method harvested on a parent class** composes on the subclass: `Get Image` on an XY graph has the methCode every
+  graph has. Measured: a 24 bit image, no error.
+## Compose the XML parser's methods (2026-12-24)
+
+- **The XML parser's methods** (`GenClass.XML_Document`, `_Element`, `_Node`: DUXCreateElement, DUXAppendChild,
+  DUXCreateTextNode, DUXGetXML, DUXLoadString, DUXLoadFile, DUXSaveFile, DUXElementGetElementsByTagName) are composed. Their
+  reference terminal carries the name of what is wired in. Measured: `<Data>Data</Data>` built in memory.
+## Compose the constant e (2026-12-24)
+
+- **The constant e** (`<FixedConst _name="E"/>`, value index 0A) is composed; it read back 2.718281828.
+## Allow a quote in a combo box item (2026-12-24)
+
+- **A combo box item may hold a quote**: the refusal was a precaution, the item comes back whole.
+## Type TDMS List Contents by its group name input (2026-12-24)
+
+- **TDMS List Contents with `group name` wired** answers a 1D array of channel names and a string; it was typed as the 2D
+  array of the unwired node, and an Index Array behind it refused.
+## Compose Append String on a string indicator (2026-12-24)
+
+- **Append String** on a string control or indicator is composed, by link and by reference. It is newer than the method
+  catalogue, which refused it on a plain string; a harvested part now counts as proof. Measured: `a` + `bc` reads `abc`.
+## Unregister an event with Not A Refnum (2026-12-24)
+
+- **Not A Refnum into Register For Events** unregisters that event of the registration wired in; it was refused for its type,
+  and so was every wire from the constant to a node that does not name its own refnum type. Measured: the event fired
+  afterwards does not arrive and the Event Structure times out, with the event wired instead it does.
+## Compose a registration refnum of clusters of user events (2026-12-24)
+
+- **A registration refnum of clusters of user events** is composed on a panel, with the code of a single user event.
+## Find a class again by the link of the original VI (2026-12-25)
+
+- **A class or library the VI links by a relative path is found again** (2026-12-25): AIXML names a class only, and the composer looks
+  near the VI and in the installation. 6 of NI's examples (Coffee Shop, Actors and Interfaces) were refused though the class was in the
+  same project. The reader writes `<?lvmcp ownerlink name= path=?>` after `</VI>` where the search by name would not come to that file
+  first - also where another of the same name lies nearer. A document written by hand still needs `projectPath` or `class=`.
+## Read unwired terminals whatever else their flags say (2026-12-25)
+
+- **An unwired fixed terminal is read whatever else its flags say** (2026-12-25): LabVIEW sets 0x4 or 0x8 beside the role bits on some,
+  and `reference:` or `event registration refnum:` was missing from the export of 5 of NI's examples. A Call By Reference slot bound
+  to a typedef is named by the label inside it: read `?`, it was left out unwired (2 examples) and refused the document wired (1).
+## Refuse an attribute a structure does not have (2026-12-24)
+
+- **An attribute a structure does not have is refused**, with the ones it takes, as a node's unknown mode is: on
+  `<Structure>`, `<CaseFrame>`, `<Diagram>`, `<Tunnel>`, `<ShiftReg>`, `<Left>`, `<Right>` and `<Condition>`. `timeout=` for
+  `timeoutin=` composed an Event Structure that waits for ever, `indexing=` for `mode=` a plain tunnel, without a word. An
+  EMPTY unknown attribute (`iter=""`) asks for nothing and passes. No export of the 1607 examples nor of 844 cached ones is refused.
+
+## A Feedback Node's enable terminal and P of a parallel loop (2026-12-24)
+
+- **A Feedback Node's Enable Terminal and P of a parallel For Loop are read and composed** (2026-12-25): `enable:` among the
+  node's inputs, `workersin=` / `workersout=` on the loop. Three of NI's examples were refused for them ("touches an unread
+  terminal"). Run in LabVIEW 2026: with `enable` False from the fourth iteration on, 100, 102, 104, 106 stays 106 where the
+  node without it goes on to 110; P wired to 3 answers 3 instances. `error in` of a property node was missing from one export
+  as well (a third flag bit, 0x100, beside its role).
+## Name the class of a property node whose reference is unwired (2026-12-24)
+
+- **A class's Property Node with nothing wired to `reference`** (2026-12-25): no wire says the class, so the export names it
+  (`<?lvmcp classes uid=... names="Motor.lvclass"?>`), read from the terminal's type. The DQMH VI that showed it
+  (`Delacor_lib_QMH_Property Node (DQMH Error Debug).vi`) is still refused, now by the class's name: its node names
+  `Message Queue.lvclass`, which that library no longer has under this name, and LabVIEW calls the original broken too.
+## Pass an event registration through a structure that handles none of its events (2026-12-24)
+
+- **An event registration wired THROUGH an Event Structure that handles none of its events** (2026-12-25): the right dynamic
+  event terminal had no type (`Tunnel 569: the type of '569.value' is not known`) and then no source, because both were set
+  only for a structure with a frame for a dynamic event. A DQMH API tester (`Test TestStand Manager_DQMH API.vi`) round trips
+  unchanged; an own program with such a structure ran in LabVIEW 2026: timeout taken, no error after Unregister For Events.
+## A turned or mirrored connector pane (fixed 2026-12-24)
+
+- **A turned or mirrored connector pane** (Rotate, Flip) came back upright, silently: conPane `permutation` and the low
+  three bits of the pane code are part of what a caller is linked against, so every caller of the copy was broken
+  (`Bad linkage to subVI`). The reader writes `<?lvmcp paneturn="2"?>` after `</VI>`, the composer both fields.
+## A property node bound to a cluster element (fixed 2026-12-24)
+
+- **A property node bound to an element inside a cluster** lost its `link=` in the reader: it read as a node on a wired
+  reference, and the copy was broken (`Contains unwired or bad terminal`). It is `link="Cluster.Element"` now, the path
+  an event source has, and the composer binds it.
+## Unwired XNode terminals (fixed 2026-12-24)
+
+- **Unwired terminals of a VI's XNodes were wired to each other**: an absent net was written as the text `None`, one
+  net for all of them, so an unwired input hung on an unwired output of another XNode. This was
+  silent. An unwired input has no tunnel now, and its reader is unwired too.
+## A member of a library in a subfolder (2026-12-24)
+
+- **A library member whose `.lvlib` lies in a subfolder** was written as a loose VI, silently but for a NOTE, and its
+  callers lost it (`SubVI is missing`). It stays a member where an item of the library names this very file; LabVIEW
+  counts an item's URL from the library FILE, so `../X.vi` lies beside it.
+## The description of a control (2026-12-24)
+
+- **A control without a description got its part donor's**: every knob "Amplitude of the noise to be added ...", every
+  single-precision slide "Temperature at the upper boundary of the plate.", waveform arrays and datalog refnums likewise.
+  A shipped part's own description is emptied when it is read; an error cluster keeps NI's palette text.
+
+## The visibility of a control (2026-12-24)
+
+- **A visible graph of dynamic data came back HIDDEN**: its part was cut from a hidden one (so were two waveform
+  controls'), and nothing cleared the donor's state. `visible` and `disabled` come from the document alone now.
+## Keep the name of a constant whose part has no label (2026-12-24)
+
+**A constant whose part has no label part keeps its name** (2026-12-25): a set, or an array of refnums, was cut from an
+unlabelled constant, and its `_name` was dropped in silence (NI's Set Collection - Word Counting.vi). It now gets the
+labelled set constant's label part, hidden unless `labelVisible="true"`.
+## Keep the label of an empty string constant (2026-12-24)
+
+- **A labelled empty string constant** is exported as `<Constant type="string" value="">` with its name, which a
+  `<FixedConst>` cannot carry; Create User Event names the event by it and was refused.
+## Keep Build Array's concatenate mode (2026-12-24)
+
+- **Build Array changed its mode in an edit.** The composer marked the first input as `concat="true"` whenever it was an
+  array and never when it was an element, so `array, element` came back with the attribute and `element, array` lost it.
+## Take either spelling of the tag methods' IsPersistent (2026-12-24)
+
+- **`IsPersistent` of the tag methods** is `IsPersistant` in VIs of older LabVIEW versions, and the parts were cut from both.
+  The document's spelling is written; the other one, wired, had been connected to the method's return value in silence.
+## Keep the typedef of constants that share a label or have none (2026-12-24)
+
+- **Typedef constants that share a label, or have none, keep their typedef** (2026-12-25): the export left their `ctl=` out,
+  because LabVIEW's helper finds a constant by its label, though the composer binds each by element. 55 of NI's examples, state
+  machines mostly: 340 constants named where 37 were, 338 bound in the copy, 46 of 46 that compose load executable in LabVIEW
+  2026. `lvai_generate_vi` refuses two alike no longer; one the composer leaves unbound fails the `controlLook` step by name.
+## The marks of a dynamic dispatch call (fixed 2026-12-24)
+
+- **A dynamic dispatch call** was written without the marks LabVIEW saves: 0x80 on the node and 0x1000 on each terminal
+  the callee's pane has dynamic, in all 48 such calls read from NI's examples. The VI loaded executable, but LabVIEW
+  logged `Did not find dynamic input terminal` and repaired it.
+## Keep the unit a number is shown in (2026-12-25)
+
+- **The unit a number is shown in is carried as `unit=`** (2026-12-25, `docs/aixml-reference.md` "Unit"): after an edit `ft` read `m`
+  and `degC` read `K`, and a constant's unit was hidden, in 13 of NI's 16 examples with units, without a word. A new indicator of
+  `double{Cdeg}` took the display format `%.2f` of the part it was cut from (5 examples); it gets the default now.
+
+## Name the unit of a number inside a map, cluster or array (2026-12-24)
+
+- **The unit of a number INSIDE a map, cluster or array is named, not carried** (2026-12-25): `unit=` speaks of a number of its
+  own. Two of NI's examples show one (`ug /l`, `degC`) and came back in base units without a word; the export says so now
+  (`unit not carried: ...`). The values are right either way.
+## Keep the default value of a fixed-point control (2026-12-25)
+
+- **A control's FIXED-POINT default is read** (2026-12-25): it was decoded inside a cluster only, so NI's Fixed-Point Cast.vi came
+  back with 0 for its five values and no export said so. A default of a type the reader cannot decode (digital data, digital
+  waveform) is now named in a note, as a constant's was.
+
+## A typedef of a whole array is named and bound (2026-12-24)
+
+- **A typedef of a whole ARRAY is named and bound** (2026-12-25): `arrayctl="<.ctl path>"` on a Control, Indicator or Constant,
+  because `ctl=` on an array names its element's. 16 instances in 7 of NI's examples (`RealMatrix.ctl` and kin) came back
+  unbound with a note; one inside a bound cluster kept the whole cluster from being bound (2 examples). The composer binds it
+  in the file or refuses - LabVIEW's Replace would put a matrix in the place of one element. All 8 load executable in LabVIEW
+  2026 with the originals' 75 values.
+## Compose a ring control bound to its typedef (2026-12-25)
+
+- **A ring control bound to a typedef is composed bound** (2026-12-25, 14 controls in 6 of NI's examples):
+  its holder and body are NI's own shape. A slide of `uint8` no longer shows the caption "File Progress" of the part it was cut from.
+## Keep a comment on the tunnel, shift register or in-place node it is attached to (2026-12-25)
+
+- **A comment attached to a shift register, a tunnel or a node of an In Place Element Structure stays attached** (2026-12-25, 5 of
+  NI's examples): it came back as a free label. The object named is the DCO on the structure's border, as in NI's files.
+## Give Delete From Array both indices on a 2D array (2026-12-25)
+
+- **Delete From Array on ROWS of a 2D array has both index terminals** (2026-12-25), as NI's Customizing Shortcut Menus.vi: row
+  0x200000, disabled column 0x410000. It kept the 1D template's one index, which loaded but was read back as a 1D node.
+  An Index Array whose input is typed `SubArray` (fed by a node that hands one on) is read with its dimensions.
+
+## Keep the terminal names that come from a type's label (2026-12-25)
+
+- **Terminal names that come from a type's label are written with it** (2026-12-25): an Unbundle whose fields the document calls
+  `element` types its input without field names, and the reference terminals of an XML parser node carry the document's name
+  (`DOM document out`) where they said `reference` or the name in the part. 5 of NI's examples; only names differed.
+## Give an error cluster no description the original does not have (2026-12-25)
+
+- **An error cluster with no description says `description=""`** (2026-12-25), and the composer then takes off the text its palette
+  part brings (NI's Trivial One Page Web Server.vi). Without the attribute the palette's text stays, as before.
+
+## What the open findings #319 to #323 turned out to be (2026-12-28)
+
+Measured on LabVIEW 2026 (32-bit): NI's file and ours were loaded one after the other and the lines
+`Insane ... {graphics}` in LabVIEW's log compared. NI's files gave none.
+
+| Symptom | Cause | Rule read off NI's files |
+|---|---|---|
+| `Insane Type Definition` for a bound array on the panel (Unflatten From JSON, Matrix to a Power, Numeric Functions) | the label moves out into the typedef's holder and the array's parts move up with it, but the ELEMENT, which is no part, stayed 15 px lower; the holder also kept the donor's spare width | the element lies on the grid of the cell (part 28); the holder ends with the frame or the label |
+| `Insane Array Constant` in a waveform constant (Resampling a Waveform) | the waveform's inner cluster kept its donor's place | first field at the negated place of the cluster on the diagram; docBounds a margin outside it; `origin` at a fixed offset from it |
+| `Insane Array Constant` in a cluster constant shown as an icon (Coffee Shop's Generate Table Data, DQMH's Update Application Settings) | the fields were laid out for a label beside the cluster and lay 57 to 95 px left of the pane; an array's box kept 14 px of its donor's; the cluster inside a refnum left out the refnum's own place | fields never start left of docBounds; the box ends with frame (9) or index display (30); 61 of 61 clusters in refnums count the refnum's place |
+
+- **The ring reference of #323 is no fault.** `Init Select Module Ring.vi` and `Update Select Module Ring.vi`
+  say `Int32` in the reference and `UInt16` in the ring object inside in Delacor's OWN files too (all four
+  copies this installation has). The issue said LabVIEW's files agree with themselves.
+- **#321:** a case tunnel (and Build Array) fed with references to DIFFERENT controls took the first frame's
+  class; it is `LV.Control` now, as at NI's `Control References.vi`. An intensity CHART (style `graph21719`)
+  is kept.
+- **#320, composed now:** `cluster{}`; a Build Array nobody wired; a Python Node without a return type
+  (`Void`); the class `LV.SceneClipPlane`. **#319:** the `ref{DataLog}{...}` constant.
+- **A channel on the pane of Call By Reference** (`Channel Basics Lesson 5.vi`) needs the instance's `)Channel.ctl`
+  typedef, which `type=` spells as a bare queue: `ctlInside=` names it since the evening of that day. Without it the
+  node is refused - composed, LabVIEW said `two terminals of different types` twice.
+- **All 124 other files** of the 130-example sample that compose are executable in LabVIEW, 14 DQMH members
+  checked inside a copy of their library, and none leaves an `Insane` line in the log.
+
+### The rest of #309 to #330, with AIXML extended (2026-12-28)
+
+The user decided that day that AIXML need not stay compatible with NI's removed converter, so what NI's export dropped is
+carried in attributes and trailers of our own (`docs/aixml-reference.md`: `ctlInside=`, `palette=`, `place`, `global`).
+
+| Construct | What the file holds |
+|---|---|
+| several writers on one channel | one net name on several channel outputs is ONE wire; on any other output it is refused (`has two sources`) |
+| compound condition of a Conditional Disable | an ExpressionInfo: the texts, each once, and a table of nodes (parent, left, right, operator `FB` or, `FC` and, `FD` ==, `FE` !=). Node 0 is the root; each further operator moves the old root to the table's end (`conditions.py`). Equal to NI's three |
+| a set or map as the VALUE of a map | the inner entry's document is the negated place of the inner collection measured from the outer entry's first field, plus the entry's edge. Without it `Insane Array Constant {graphics}` |
+| sub panel reference | a `ctlRefConst` that names the ddo; the panel's `annex` counts such nodes in `refListLength`, else `Could not find space in ReferenceList` |
+| arrows of diagram comments | FIRST in the `zPlaneList`, all of them, else `attachment not at the beginning of the zPlaneList` |
+| terminals of Start Asynchronous Call | named as `type=` spells them: the refnum wired in can hold the same pane under other names (MGI's `3. Panel Events.vi`) |
+| `Menu Activation?` | event -2147483616 of the VI, with `MenuRef` and `Discard?` |
+| `Reinit To Default` | one method, two stored names; the part's older `Reinit To Dflt` came back from every edit |
+
+- **#309** needed nothing more: the proposed branch came in with `main` (#331). NI's 65 examples with an uninitialised
+  register or Feedback Node: the `srtype` line their export carries types every one of them; without it 44 compose. A
+  type that only depends on itself has to be written, and the refusal says how.
+- **Loaded in LabVIEW 2026:** each construct above on the example it came from, executable. Straight from the composer
+  some copies log `Wiring insanity found and fixed` (a joint of its own wire route); after `lvai_layout_diagram`, which
+  `lvai_generate_vi` runs, the four checked log nothing.
+- **LabVIEW evaluates the composed conditions itself**: seven VIs saved with a wrong `TARGET_BITNESS` (64 on a 32-bit
+  LabVIEW), so that it had to, ran the right frame - `||`, `&&`, `&&` before `||`, and parentheses.
+- **`palette=` beside `ctlInside=`** dropped the typedefs in silence until the test of the finished branch found it (NI's
+  XY Multi Plot.vi, Test Boards_OBJECT.vi: `Silver Array` with a typedef in its cluster). Both are kept now, in all 34
+  of NI's examples that have a `ctlInside=` and compose.
+- **How far `palette=` reaches:** of 3021 controls with such a look in NI's examples, 2638 have it again after export and
+  generation. The other 383 come in LabVIEW's own look, with a `NOTE`: most Silver graphs and charts, arrays of two or
+  more dimensions, some arrays of one, complex and extended numerics.
+- **An override made from the file** keeps its parent's terminal places, equal to NI's provider.
+- **Still refused, by name:** .NET Core and ActiveX nodes with callbacks, Web Browser, 3D scene and MATLAB, timed
+  structures, Shared Variable nodes, digital waveform and digital table, `graph21721`, XNodes, a tab control as anything but
+  its enum, Scrollbar properties, an event of a listbox kept as another control, a set or map inside an ARRAY.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

@@ -1,0 +1,106 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="invoke" key="invoke/LV.String/Append String" source="Receive Value.vi"><types><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x001B" HasItem="0" Format="inline" Label="event log" /><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x001B" HasItem="0" Format="inline" Label="event log" /><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Void" Format="inline" Label="Append String" /><TypeDesc Type="Void" Format="inline" Label="Append String" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="string" /><TypeDesc Type="Void" Format="inline" Label="string" /></types><heap><SL__arrayElement class="invokeNode" uid="19">
+        <objFlags>640</objFlags>
+        <termList elements="8">
+          <SL__arrayElement class="term" uid="56">
+            <objFlags>32768</objFlags>
+            <dco class="hGrowCItem" uid="57">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(9)</typeDesc>
+              <termBounds>(0, 0, 9, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="60">
+            <dco class="hGrowCItem" uid="61">
+              <objFlags>262145</objFlags>
+              <typeDesc>TypeID(10)</typeDesc>
+              <termBounds>(0, 75, 9, 88)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="63">
+            <dco class="hGrowCItem" uid="67">
+              <objFlags>131072</objFlags>
+              <typeDesc>TypeID(11)</typeDesc>
+              <termBounds>(9, 0, 18, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="70">
+            <dco class="hGrowCItem" uid="72">
+              <objFlags>524289</objFlags>
+              <typeDesc>TypeID(12)</typeDesc>
+              <termBounds>(9, 75, 18, 88)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="75">
+            <dco class="invokeItem" uid="76">
+              <objFlags>196608</objFlags>
+              <typeDesc>TypeID(13)</typeDesc>
+              <termBounds>(18, 0, 34, 44)</termBounds>
+              <privDataList elements="0" />
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="80">
+            <dco class="invokeItem" uid="81">
+              <objFlags>196609</objFlags>
+              <typeDesc>TypeID(14)</typeDesc>
+              <termBounds>(18, 44, 34, 88)</termBounds>
+              <privDataList elements="0" />
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="85">
+            <objFlags>32768</objFlags>
+            <dco class="invokeItem" uid="86">
+              <typeDesc>TypeID(15)</typeDesc>
+              <termBounds>(34, 0, 50, 44)</termBounds>
+              <privDataList elements="0" />
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="89">
+            <dco class="invokeItem" uid="90">
+              <objFlags>131073</objFlags>
+              <typeDesc>TypeID(16)</typeDesc>
+              <termBounds>(34, 44, 50, 88)</termBounds>
+              <privDataList elements="0" />
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <label class="label" uid="30">
+          <objFlags>1507658</objFlags>
+          <partID>16</partID>
+          <howGrow>4096</howGrow>
+          <bounds>(-17, 0, 0, 70)</bounds>
+          <image class="Image">
+            <ImageResID>-619</ImageResID>
+            </image>
+          <fgColor>01000000</fgColor>
+          <bgColor>01000000</bgColor>
+          <textRec class="textHair">
+            <mode>82948</mode>
+            <text>"Invoke Node"</text>
+            <bgColor>01000000</bgColor>
+            </textRec>
+          </label>
+        <bounds>(119, 268, 170, 356)</bounds>
+        <shortCount>8</shortCount>
+        <clumpNum>196611</clumpNum>
+        <dcoList elements="4">
+          <SL__arrayElement uid="76" />
+          <SL__arrayElement uid="81" />
+          <SL__arrayElement uid="86" />
+          <SL__arrayElement uid="90" />
+          </dcoList>
+        <permDCOList elements="4">
+          <SL__arrayElement uid="57" />
+          <SL__arrayElement uid="61" />
+          <SL__arrayElement uid="67" />
+          <SL__arrayElement uid="72" />
+          </permDCOList>
+        <nodeName>"Str"</nodeName>
+        <oMId>0005</oMId>
+        <methName>"Append String"</methName>
+        <methCode>104092675</methCode>
+        <invokeFlags>01000008</invokeFlags>
+        <propList elements="0" />
+        <privDataList elements="0" />
+        </SL__arrayElement>
+      </heap></part>

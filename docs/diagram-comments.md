@@ -317,7 +317,16 @@ spec that asks for "labels on appropriate wires" is met with two to four on the 
 `lvbd_post_layout.py` seats one again that ended up away from its wire or on an object
 (`fanRouting.wireLabelsReseated`). Measured on a copy of `Car Wash.vi`: three labels written, 15 of 26
 wires redrawn by the layout, all three still on their wires in LabVIEW's render, `execState` 1.
-**An AIXML regeneration loses them**: the reader does not carry them. So label a VI LAST.
+**An AIXML edit keeps them** since 2026-12-25: the reader writes each label a wire SHOWS after `</VI>`, by the net it
+stands on, and the composer seats it after its layout:
+
+```xml
+<?lvmcp wirelabel net="4202.r" text="rest of stack"?>
+```
+
+Until then an edit lost them and nothing said so. A label whose net the edit removed is named (`wire label ... not written`)
+in the composer's output. The place is found anew. Still label a NEW VI last: the net names are the reader's, the tool finds the
+room after the layout. A hidden label, which LabVIEW saves on many wires, is not carried.
 
 Not measured: a label on a wire inside a Case or Event frame in LabVIEW's render, and what LabVIEW's own
 Clean Up Diagram does with a label the tool wrote.

@@ -324,9 +324,13 @@ class Hotpoints:
     CONST_FROM_TOP = {"stdClust": 18, "indArr": 11}
     CONST_FROM_LEFT = {"stdClust": 28}
     CONST_EXACT = ("stdNum", "stdString", "stdBool", "stdPath")
+    # exact only where the constant says where its value part is: LabVIEW's repaired fan-outs start at
+    # the middle of that part, array 58, typedef 69, enum or ring 25, time stamp 16, map 5, set 3
+    # wires, none elsewhere (2026-12-24)
+    CONST_EXACT_BOX = ("stdClust", "indArr", "typeDef", "stdRing", "absTime", "Class0185", "Class0186")
     # the classes whose output is on the row of the value part (_Box.y) wherever the constant
     # says where that is - an array constant 80 px tall has it 40 px down, not CONST_FROM_TOP's 11
-    CONST_VALUE_ROW = ("stdNum", "stdString", "stdBool", "indArr", "typeDef")
+    CONST_VALUE_ROW = ("stdNum", "stdString", "stdBool") + CONST_EXACT_BOX[1:]
 
     def __init__(self, parts_dir):
         # harvested parts elsewhere (LABVIEWMCP_AIXML_PARTS) carry no hotpoints: this folder's own
@@ -365,10 +369,11 @@ class Hotpoints:
                 x = l + self.CONST_FROM_LEFT[cls]
             if cls in self.CONST_FROM_TOP:
                 y = t + self.CONST_FROM_TOP[cls]
-            if cls == "typeDef" and isinstance(hot, int):
+            if cls in self.CONST_EXACT_BOX and isinstance(hot, int):
                 # a typedef constant's output is the middle of the control inside it: 19 px from
                 # the left of one whose label is wider than it, 19 px from the right of another
-                # (8h, 6 of 6)
+                # (8h, 6 of 6) - and an array's, enum's, time stamp's, map's and set's the middle
+                # of the value part
                 x = l + hot
             if cls in self.CONST_VALUE_ROW and getattr(hot, "y", None) is not None:
                 y = t + hot.y
@@ -411,7 +416,7 @@ class Hotpoints:
         tables do (learn_hotpoints_fanout.py) - decided by the finest key the model knows; a
         constant by the calibration above."""
         if kind and kind.startswith("const:"):
-            return kind[6:] in self.CONST_EXACT or (kind[6:] == "stdClust" and isinstance(hot, int))
+            return kind[6:] in self.CONST_EXACT or (kind[6:] in self.CONST_EXACT_BOX and isinstance(hot, int))
         if prim is not None and str(prim) in self.exact_keys:
             return True                 # the primitive's one offset places every terminal of it
         for k in self.keys(prim, pos, kind):

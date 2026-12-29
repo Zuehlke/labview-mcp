@@ -140,7 +140,20 @@ public sealed class ClassRouteTests : IDisposable
         File.Copy(Fixture("override", "labview", method), Path.Combine(_dir, "Mid", method), overwrite: true);
         var theirs = await GraftTools.ExportAsync(Path.Combine(_dir, "Mid", method), Path.Combine(_dir, "theirs.xml"), 120, CancellationToken.None);
         Assert.Equal(Pane(theirs!), Pane(ours!));
+        Assert.Equal(Places(Path.Combine(_dir, "theirs.xml")), Places(Path.Combine(_dir, "ours.xml")));
         Assert.Single(ours!.Descendants(), e => (string?)e.Attribute("_name") == "Call Parent Class Method");
+    }
+
+    /// <summary>Where each terminal's body stands on the panel, and its size.</summary>
+    private static string Places(string export)
+    {
+        var doc = XDocument.Load(export);
+        var names = doc.Root!.Elements().Where(e => e.Attribute("conIdx") is not null)
+            .ToDictionary(e => (string)e.Attribute("uid")!, e => $"{e.Name.LocalName} {(string)e.Attribute("conIdx")!}");
+        var line = doc.Nodes().OfType<XProcessingInstruction>().Single(p => p.Data.StartsWith("place at=", StringComparison.Ordinal)).Data;
+        return string.Join('\n', Regex.Match(line, "at=\"([^\"]*)\"").Groups[1].Value.Split(' ')
+            .Select(p => (Uid: p.Split(':')[0], At: Regex.Match(p, @":(-?\d+,-?\d+(,s\d+x\d+)?)").Groups[1].Value))
+            .Where(p => names.ContainsKey(p.Uid)).Select(p => $"{names[p.Uid]} {p.At}").Order(StringComparer.Ordinal));
     }
 
     [Theory]

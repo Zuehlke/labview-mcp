@@ -87,7 +87,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   behavior="modal"?>` - left/top/width/height are VI Server's Panel Bounds, the content area
   without the frame; every key optional. `lvai_generate_vi` then skips the panel clean-up
   (`reason: windowAuthored`), which would move and resize the window - arrange the controls inside
-  it yourself. Never a Property Node at start-up for it. docs/aixml-reference.md §9 "Panel window".
+  it yourself, with `<?lvmcp place at="4201:40,20 4202:40,200,s25x120"?>` (uid:top,left[,s<height>x<width>]). Never a Property Node at start-up for it. docs/aixml-reference.md §9 "Panel window".
 - **A control's start-up state is AUTHORED too** (pylabview, measured 2026-12-01): on a
   `<Control>` or `<Indicator>`, `visible="false"` hides it and `disabled="true"` (disabled) or
   `disabled="grayed"` (disabled and grayed out) disables it - a button the spec enables only

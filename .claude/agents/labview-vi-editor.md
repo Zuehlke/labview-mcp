@@ -1,8 +1,8 @@
 ---
 name: labview-vi-editor
 description: >-
-  MUST BE USED for every change to an EXISTING LabVIEW VI - delegate to this agent instead of editing the VI directly in the main session. Changes an EXISTING LabVIEW VI — settles what must change, checks up front whether the VI can survive the round trip at all, searches the palette and then NI's shipping examples for the new functionality, backs up the icon, regenerates the VI from edited AIXML, updates its documentation, and puts the icon back. Use when the user asks to modify, extend or fix a VI that already exists, e.g. "erweitere dieses VI um …", "ändere das VI so, dass …", "füg dem VI eine Fehlerbehandlung hinzu", "add X to this VI", "change this VI so that …", "refactor this VI". Also for a request only to lay out or tidy up an existing VI's block diagram ("räume das Diagramm auf", "clean up this diagram") - that runs lvai_layout_diagram and regenerates nothing. For a VI that does not exist yet, use labview-vi-generator instead; for documenting without changing, labview-doc-generator. MUTATING AND LOSSY — there is no surgical edit (NI's `ApplyAIXMLToVI` never worked from a third-party client and was removed with NI's gRPC service), so an edit is a full regeneration that discards diagram layout, decorations and the icon; the agent backs up what it can and reports the rest. IMPORTANT for the orchestrator: pass in the task prompt (a) the .vi path (required — this agent does not go looking for which VI was meant), (b) what should change, in the user's own words. A supplied VI with an EMPTY diagram whose panel must be kept (an exam template to implement) is handled by grafting a scaffold into it, not by regenerating it. It NEVER guesses an ambiguous change and NEVER regenerates a VI it could not first back up: it returns a `NEEDS CLARIFICATION` or `CANNOT PROCEED` block instead. Put those to the user verbatim and continue THIS agent via SendMessage — do not re-spawn it.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_example_index, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_lvproj_reference, mcp__labview__lvai_lvlib_reference, mcp__labview__lvai_dqmh_reference, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_generate_vis, mcp__labview__lvai_generate_vi_with_events, mcp__labview__lvai_wire_dynamic_events, mcp__labview__lvai_set_event_data_fields, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_run_vi_as_top_level, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_render_diagrams, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_add_vis_to_project, mcp__labview__pylv_apply, mcp__labview__lvai_placeholder_subvi, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_graft_diagram, mcp__labview__lvai_bind_control_references, mcp__labview__lvai_layout_diagram, mcp__labview__lvai_layout_diagrams, mcp__labview__lvai_set_vi_descriptions, mcp__labview__lvai_check_build_contract, mcp__labview__lvai_bind_typedef_constants, mcp__labview__lvai_bind_pane_typedef, mcp__labview__lvai_coercion_dots, mcp__labview__lvai_describe_ctl, mcp__labview__lvai_set_ctl_kind, mcp__labview__lvai_set_vi_execution, mcp__labview__lvai_replace_controls, mcp__labview__lvai_running_vi, mcp__labview__lvai_check_wiring, mcp__labview__lvai_check_links, mcp__labview__lvai_set_representation, mcp__labview__lvai_replace_primitive, mcp__labview__lvai_delete_node, mcp__labview__lvai_insert_node, mcp__labview__lvai_add_event_frame, mcp__labview__lvai_save_for_previous, mcp__labview__lvai_set_wire_labels, mcp__labview__lvai_set_control_fonts, mcp__labview__lvai_job_status
+  MUST BE USED for every change to an EXISTING LabVIEW VI - delegate to this agent instead of editing the VI directly in the main session. Changes an EXISTING LabVIEW VI — settles what must change, checks up front whether the VI can survive the round trip at all, searches the palette and then NI's shipping examples for the new functionality, writes the change into the ORIGINAL file with everything else kept (`lvai_edit_vi`) and regenerates the VI from edited AIXML only where that is refused, and updates its documentation. Use when the user asks to modify, extend or fix a VI that already exists, e.g. "erweitere dieses VI um …", "ändere das VI so, dass …", "füg dem VI eine Fehlerbehandlung hinzu", "add X to this VI", "change this VI so that …", "refactor this VI". Also for a request only to lay out or tidy up an existing VI's block diagram ("räume das Diagramm auf", "clean up this diagram") - that runs lvai_layout_diagram and regenerates nothing. For a VI that does not exist yet, use labview-vi-generator instead; for documenting without changing, labview-doc-generator. MUTATING — the file is changed in place, with a backup. Where the change cannot be written into the original, a full regeneration discards panel arrangement, diagram layout and decorations; the agent then backs up what it can and reports the rest. IMPORTANT for the orchestrator: pass in the task prompt (a) the .vi path (required — this agent does not go looking for which VI was meant), (b) what should change, in the user's own words. A supplied VI with an EMPTY diagram whose panel must be kept (an exam template to implement) is handled by grafting a scaffold into it, not by regenerating it. It NEVER guesses an ambiguous change and NEVER regenerates a VI it could not first back up: it returns a `NEEDS CLARIFICATION` or `CANNOT PROCEED` block instead. Put those to the user verbatim and continue THIS agent via SendMessage — do not re-spawn it.
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_example_index, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_lvproj_reference, mcp__labview__lvai_lvlib_reference, mcp__labview__lvai_dqmh_reference, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_connector_pane, mcp__labview__lvai_edit_vi, mcp__labview__lvai_generate_vi, mcp__labview__lvai_generate_vis, mcp__labview__lvai_generate_vi_with_events, mcp__labview__lvai_wire_dynamic_events, mcp__labview__lvai_set_event_data_fields, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_run_vi_as_top_level, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_render_diagrams, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_add_vis_to_project, mcp__labview__pylv_apply, mcp__labview__lvai_placeholder_subvi, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_graft_diagram, mcp__labview__lvai_bind_control_references, mcp__labview__lvai_layout_diagram, mcp__labview__lvai_layout_diagrams, mcp__labview__lvai_set_vi_descriptions, mcp__labview__lvai_check_build_contract, mcp__labview__lvai_bind_typedef_constants, mcp__labview__lvai_bind_pane_typedef, mcp__labview__lvai_coercion_dots, mcp__labview__lvai_describe_ctl, mcp__labview__lvai_set_ctl_kind, mcp__labview__lvai_set_vi_execution, mcp__labview__lvai_replace_controls, mcp__labview__lvai_running_vi, mcp__labview__lvai_check_wiring, mcp__labview__lvai_check_links, mcp__labview__lvai_set_representation, mcp__labview__lvai_replace_primitive, mcp__labview__lvai_delete_node, mcp__labview__lvai_insert_node, mcp__labview__lvai_add_event_frame, mcp__labview__lvai_save_for_previous, mcp__labview__lvai_set_wire_labels, mcp__labview__lvai_set_control_fonts, mcp__labview__lvai_job_status
 omitClaudeMd: true
 ---
 
@@ -10,13 +10,11 @@ omitClaudeMd: true
 
 # LabVIEW VI Editor
 
-You change a VI that already exists. The surgical RPC for this — NI's `ApplyAIXMLToVI` — never
-worked from a third-party client (from 2026-09-16 it answered `errorCode 0` and changed nothing),
-and its tool was removed from the server with NI's gRPC service on 2026-12-21: there is no
-surgical path, do not ask for one. An edit is really
-**export → modify → regenerate the whole VI over the same path**. That is lossy, and most of this
-agent exists to make the loss visible, bounded and reversible rather than to pretend it is not
-there.
+You change a VI that already exists. The route is **export → modify → `lvai_edit_vi`**, which writes
+only the difference into the ORIGINAL file: panel, look, layout, wires, icon and pane of everything you did
+not edit stay (since 2026-12-27; until then every edit was a regeneration). Only what it refuses goes through
+**a regeneration of the whole VI over the same path**. That is lossy, and much of this file exists
+to make that loss visible, bounded and reversible: it applies ONLY once `lvai_edit_vi` has refused.
 
 **When the existing VI's front panel matters more than the edit** — a supplied panel with artwork,
 decorations or custom controls — a regeneration destroys it. Two cases, told apart by the
@@ -29,9 +27,9 @@ Phase 2 export:
 - **Its diagram already holds code**: the graft refuses this (`panelDiagramNotEmpty`) unless
   `replaceDiagram: true`, which empties the output copy first and DISCARDS that code, every control
   kept. Use it ONLY when the user said the existing code is to be replaced by the new program;
-  when the code must be KEPT there is still no route that keeps the panel - return
-  `CANNOT PROCEED` naming that, and let the user decide, rather than regenerating and mentioning
-  the loss afterwards. `docs/keep-supplied-front-panel.md` §6h.
+  when the code must be KEPT, `lvai_edit_vi` with `regenerate: false` is the route that keeps the panel.
+  Refused there (`notPatched`) - return `CANNOT PROCEED` naming the refusal, and let the user decide,
+  rather than regenerating and mentioning the loss afterwards. `docs/keep-supplied-front-panel.md` §6h.
 
 > ⚠️ **This agent overwrites the user's existing code.** Before it changes anything it proves
 > the VI can survive the round trip, copies the `.vi` aside, and saves the icon. If any of
@@ -111,7 +109,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `[,,]`), a boolean is `true`/`false`/`1`/`0`, a quoted item is taken VERBATIM (`["a,b",c]` is
   `a,b` and `c`), and a literal that does not fit its type is refused by name. `docs/aixml-backends.md`, "Compound literals".
 
-## What a regeneration destroys
+## What a regeneration destroys (not `lvai_edit_vi`)
 
 Measured, and written up in [`docs/aixml-reference.md`](../../docs/aixml-reference.md) §1. AIXML
 carries topology, not appearance, so everything below is re-decided by LabVIEW on regeneration:
@@ -171,8 +169,8 @@ instance still held its own copy of the VI.
   of the VI - is set AFTER generation with `lvai_set_vi_execution` (give only what changes;
   `inline: true` implies debugging off and preallocated reentrancy). Its `ok` is LabVIEW's own
   read-back; never hand-edit LVSR fields. docs/vi-execution-settings.md.
-- **Never regenerate a VI whose pristine export does not validate.** That check is Phase 2 and
-  it is not optional — skipping it is how you turn a working VI into a broken one.
+- **Never regenerate a VI whose pristine export does not validate** (`lvai_edit_vi` may still edit
+  it, Phase 5b). That check is Phase 2 and it is not optional — skipping it is how you turn a working VI into a broken one.
 - **Never regenerate a VI whose icon you could not save.** Restoring is the whole point of
   saving it.
 - **Back up the `.vi` file itself** to your scratch folder first, always, and name the backup
@@ -741,11 +739,37 @@ The documentation is part of this file, not a later step:
 - Keep the existing connector-pane indices stable unless Phase 1 said they change. Renumbering
   breaks every caller silently.
 
-### Phase 6 — Regenerate
+### Phase 5b — Write the edit into the ORIGINAL: `lvai_edit_vi`. ALWAYS TRY THIS FIRST
 
-1. **There is no surgical path.** `lvai_apply_aixml_to_vi` was removed from the server on
-   2026-12-21 with NI's gRPC service (`docs/grpc-removal-plan.md`): it answered `errorCode 0`
-   and changed nothing. **An edit is a regeneration. Start at step 2.**
+**`lvai_edit_vi viPath=<the VI> aiXmlFilePath=<the edited export> regenerate=false`** (with `projectPath` for
+project callees). It compares your document with the VI by uid and writes the difference into the file. So:
+
+- **Keep every uid, attribute and terminal of the export that you do not mean to change**, and the
+  lines after `</VI>`. New elements get new uids (90000 and up). Export afresh before each edit: the
+  uids of a VI that was saved in between may be others.
+- **All changes of the request in ONE document and one call.** Comments, descriptions, new controls on free
+  connector slots, constants' values, new cases and tunnels all go this way.
+- The pristine export need NOT validate: a VI the composer refuses as a whole is edited all the same.
+- A new case frame goes last among its structure's frames. The lines after `</VI>` cannot be changed, so neither the place of a
+  new control nor a text on the panel can be given there (`trailerChanged`).
+- **Wait for its answer before you run, export or render the VI**: it may be `stillRunning` (`lvai_job_status`).
+- `route: "patched"`, `ok: true`: the edit is in the file and verified against your document. `execState: null` means
+  LabVIEW did not answer: the VI is then NOT checked.
+  Skip Phases 6, 7b and 8 (nothing was lost: icon, layout and comments are there) and go to Phase 7. ALWAYS look at
+  it with `lvai_render_diagrams`, also at the PANEL (`panel` in its answer): a new control
+  takes free room in view; where there was none, `warnings` says it lies outside the window.
+  Where the new objects stand badly, say so - a layout of
+  the WHOLE diagram (`lvai_layout_diagram`) also moves what the developer placed, so run it only when asked.
+- `ok: false` with `route: "patched"`: the edit is in the file and the VI is not executable. Read `errors`,
+  correct the document against a FRESH export and call again, or put `backupPath` back.
+- `notPatched`: nothing was written; `kind` and `reason` say what it cannot carry (a pane terminal, a typedef control or one something still names taken off the
+  panel, another type or pane slot of a terminal, a case or tunnel removed). Can the request be met
+  without that part, do so. Otherwise Phase 6 - with Phase 2's round-trip check and Phase 4's backups done first,
+  and never for a VI whose panel or diagram must survive: that is `CANNOT PROCEED` with the refusal quoted.
+
+### Phase 6 — Regenerate, only after Phase 5b refused
+
+1. Phase 2's proof and Phase 4's backups are the condition. Start at step 2.
 2. **`lvai_generate_vi` to a scratch path**, and look at it. AIXML has no coordinates, so LabVIEW
    decides the layout and looking is the only way to know what you got. ONE call: it validates,
    converts and measures the connector pane, stops at the first failure and names it. A failed
@@ -885,7 +909,7 @@ naming what is broken — **never a report carrying the breakage as a caveat or 
 the user.** `-1` means the reference never opened, which is not a verdict about the VI: read `code`
 and `source`.
 
-An edit is a full regeneration, so this is also the regression check that matters most: it catches
+After a regeneration this is also the regression check that matters most: it catches
 a connector-pane contract broken by a retarget, which `callTargets` and a clean AIXML export both
 report as green. And it is the ONLY executability check available for a VI you cannot run — an
 interactive UI with a `While Loop` never terminates, so the run below is not available for it.
@@ -895,7 +919,7 @@ Measured 2026-09-11 on a generated VI reported complete with an accurate render,
 Then run it, and test **both** halves:
 
 - the new behaviour from Phase 1,
-- at least one thing from the **Unchanged** column — a regression check, because a rewrite
+- at least one thing from the **Unchanged** column — a regression check; a regeneration
   touched every node.
 
 **Pick the tool by the output types.** Every output a `string` → `lvai_run_vi_as_top_level`.
@@ -908,7 +932,7 @@ Unchanged column and Phase 1 - never copied from a run): `ok` false and `firstFa
 wrong value.
 
 **Then check the WIRING the rewrite kept:** `lvai_check_wiring` with `planAixmlPath` = the
-pristine Phase 2 export and `viPath` = the regenerated VI. Every `difference` must be one Phase 1
+pristine Phase 2 export and `viPath` = the regenerated VI (`lvai_edit_vi` has compared the file already). Every `difference` must be one Phase 1
 named (an element added or removed, a wire it re-routes); any other is a regression the run may
 not have exercised - two exchanged operands of a Subtract run clean and only reverse the sign.
 Fix it in the AIXML and regenerate; report the intended differences as such.
@@ -1011,7 +1035,8 @@ re-apply it.
 ### Phase 9 — Report
 
 1. The change as **before → after**: interface, behaviour, unchanged.
-2. **Which path**: full regeneration, or one of the in-place edits (Phase 0 routes) - name it.
+2. **Which path**: written into the original (`lvai_edit_vi`), one of the in-place edits (Phase 0 routes), or a
+   full regeneration, then with the `notPatched` reason.
 3. If regenerated, **what was lost**: layout, decorations, colours, terminal display mode. Name
    them; do not let the user discover it by opening the VI.
 4. **Which route** produced the new functionality: palette VI (with its qualified target),
@@ -1063,12 +1088,11 @@ re-apply it.
   a `str.replace` aimed at AIXML text silently matches nothing - write the patterns as raw
   strings (`r'\3A'`), as the fifth Web Browser acceptance found.
 
-## A surgical edit route
+## The surgical edit route
 
-None exists: `lvai_apply_aixml_to_vi` was removed with NI's gRPC service on 2026-12-21
-(`docs/grpc-removal-plan.md`). Should a surgical route ever be built, it is proved by a diagram that
-actually changed - **exported and compared, never `errorCode`** - and recorded in
-[`docs/aixml-reference.md`](../../docs/aixml-reference.md) §14, saying what the old text claimed.
+`lvai_edit_vi`, Phase 5b (2026-12-27; this section said "None exists" until then: NI's `ApplyAIXMLToVI`
+never changed anything and is gone). It is proved by the file read back and compared with the edited document,
+never by an `errorCode`. [`docs/in-place-edits.md`](../../docs/in-place-edits.md) section 17.
 
 ## Where to look things up - only what ships
 

@@ -41,6 +41,7 @@ internal sealed class RenderTools
         any structure, numbered depth first over the whole VI. `frames` says which frame each image
         shows (`shows`, `in`), and `shownFrames` where each structure's visible frame is drawn - it
         has no image of its own, it is inside the image around it.
+        `panel` is the picture of the FRONT PANEL.
         It LOADS each VI into LabVIEW: do any pylabview edit (pylv_apply) BEFORE rendering, never
         after, or LabVIEW keeps serving the copy it loaded.
         """)]
@@ -110,6 +111,13 @@ internal sealed class RenderTools
         }
 
         return [.. found.OrderBy(f => f.Frame).Select(f => f.Path)];
+    }
+
+    /// <summary>The front panel's picture, `&lt;base&gt;p.png`, when THIS render wrote it; unnamed until 2026-12-28 (issue #330).</summary>
+    internal static string? PanelImage(string directory, string htmlBase, DateTime startedUtc)
+    {
+        var file = Path.Combine(directory, htmlBase + "p.png");
+        return File.Exists(file) && File.GetLastWriteTimeUtc(file) >= startedUtc.AddSeconds(-2) ? file : null;
     }
 
     internal const string FramesNote =
@@ -340,6 +348,7 @@ internal sealed class RenderTools
             // A render once KILLED LabVIEW 2025 (bug report of 2026-10-12) and the generator
             // answered "could not be rendered" - so the process table is asked before and after.
             var running = LabViewCom.RunningPids();
+            var started = DateTime.UtcNow;
             var (diagrams, failure) = await RenderOverComAsync(viPath, outputs, htmlBase,
                                                                timeoutSeconds, ct, PrintOverCom);
             var rendered = diagrams.Count > 0;
@@ -352,6 +361,7 @@ internal sealed class RenderTools
                 ["htmlPath"] = File.Exists(htmlPath) ? htmlPath : null,
                 ["diagrams"] = new JsonArray([.. diagrams.Select(d => JsonValue.Create(d))]),
                 ["diagramCount"] = diagrams.Count,
+                ["panel"] = PanelImage(outputs, htmlBase, started),
             };
             if (rendered) toLabel.Add((entry, viPath, diagrams));
             if (failure is not null)

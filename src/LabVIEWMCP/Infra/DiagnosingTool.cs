@@ -89,6 +89,7 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
                 parameters.Arguments = folded;
                 supplied = folded;
             }
+            if (ToolArguments.LineLists(schema, supplied) is { } lines) parameters.Arguments = supplied = lines;
         }
 
         // BEFORE the missing-required check, because it names the concrete mistake rather than its
@@ -141,13 +142,14 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
             foreach (var path in SaveVersions.PathsIn(request.Params?.Arguments?.Select(a => a.Value) ?? []))
                 StaleLoads.Note(path);
             var versionsBefore = SaveVersions.Capture(request.Params?.Arguments);
+            var faultsBefore = Audited(name) ? InlineAudit.Before(SaveVersions.PathsIn(request.Params?.Arguments?.Select(a => a.Value) ?? [])) : null;
             var startUtc = DateTime.UtcNow;
             try
             {
                 return WithNetworkPaths(WithAudit(name,
                     WithSaveVersionCheck(await base.InvokeAsync(request, token),
                                          versionsBefore, request.Params?.Arguments),
-                    startUtc));
+                    startUtc, faultsBefore));
             }
             // in the call that wrote the file, not in the next one that reads it
             finally { StaleLoads.SettleAll(); }
@@ -259,20 +261,21 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
         return result;
     }
 
+    private bool Audited(string name) => ProtocolTool.Annotations?.ReadOnlyHint != true && name != "lvai_audit_files";
+
     /// <summary>
     /// The offline audit of what this call wrote, added to its answer when it found an error
     /// (<see cref="InlineAudit"/>: report-only, errors only, `ok` untouched). Not on a read-only
     /// tool, not on lvai_audit_files itself, not on a failed call. The audit must never break a
     /// tool, so anything it throws leaves the answer as it was.
     /// </summary>
-    private CallToolResult WithAudit(string name, CallToolResult result, DateTime startUtc)
+    private CallToolResult WithAudit(string name, CallToolResult result, DateTime startUtc, IReadOnlySet<(string, string)>? faultsBefore)
     {
-        if (result.IsError == true || ProtocolTool.Annotations?.ReadOnlyHint == true || name == "lvai_audit_files")
-            return result;
+        if (result.IsError == true || !Audited(name)) return result;
         try
         {
             for (var i = 0; i < result.Content.Count; i++)
-                if (result.Content[i] is TextContentBlock text && InlineAudit.Annotate(text.Text, startUtc) is { } annotated)
+                if (result.Content[i] is TextContentBlock text && InlineAudit.Annotate(text.Text, startUtc, faultsBefore) is { } annotated)
                     result.Content[i] = new TextContentBlock { Text = annotated };
         }
         catch (Exception) { }

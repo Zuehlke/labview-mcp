@@ -72,6 +72,14 @@ public sealed class WindowTests
     public void What_a_trailer_asks_for(string trailer, bool geometry) =>
         Assert.Equal(geometry, BulkTools.AsksForWindowGeometry(Body + "\n" + trailer));
 
+    [Theory]
+    [InlineData("<?lvmcp place at=\"4201:20,30,s60x210 4202.0:5,6\"?>", true)]
+    [InlineData("<?lvmcp place page=\"4201:0\"?>", false)]
+    [InlineData("<?lvmcp pane=\"4833\"?>", false)]
+    [InlineData("", false)]
+    public void Which_trailer_says_where_the_controls_stand(string trailer, bool places) =>
+        Assert.Equal(places, BulkTools.AuthorsPlaces(Body + "\n" + trailer));
+
     /// <summary>The lint, the check and the composer carry the same keys and limits.</summary>
     [Fact]
     public void The_lint_the_check_and_the_composer_carry_the_same_rules()

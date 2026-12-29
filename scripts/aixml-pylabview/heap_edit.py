@@ -760,8 +760,6 @@ class DiagramEdit:
             raise Refusal("noLinkBlock", "the VI's %s block holds no record list" % block)
         if block == "LIbd":
             self.bdex_add = getattr(self, "bdex_add", 0) + 1
-            self.bdex_records_before = getattr(self, "bdex_records_before",
-                                               len([r for r in holder if isinstance(r.tag, str)]))
         holder.append(rec)
 
     def compose_donor(self, what, i_name, o_name, src_tree, snk_tree, compose_args):
@@ -1263,7 +1261,10 @@ class DiagramEdit:
         path = os.path.join(self.dir, sec.get("File"))
         data = _read(path)
         n = int.from_bytes(data[:4], "big") if len(data) >= 4 else -1
-        if n <= 0 or len(data) != 4 + 4 * n or n != getattr(self, "bdex_records_before", -1):
+        holder = self.main_raw.find("LIbd/Section/*")
+        # against the records as they are now: an edit that also REMOVES one (a call exchanged) found the count of
+        # before the append and left the entry out, "error of type 200" on load (2026-12-27)
+        if n <= 0 or len(data) != 4 + 4 * n or holder is None or n + add != len([r for r in holder if isinstance(r.tag, str)]):
             return      # the composer's empty form loads whatever the records
         _write(path, (n + add).to_bytes(4, "big") + data[4:] + b"\0" * (4 * add))
 
@@ -1342,6 +1343,28 @@ def _offset_lists(rec):
 
 def _offsets(rec):
     return [o for x in _offset_lists(rec) for o in x.findall("Offset")]
+
+
+def font_map(here_raw, there_raw, used):
+    """{fontid of the other file: fontid here}. A fontid counts from the first NAMED font, past the
+    section's Prop3 leading ones; a font this file lacks is added."""
+    a, b = here_raw.find("FTAB/Section"), there_raw.find("FTAB/Section")
+    if a is None or b is None:
+        return {}
+    key = lambda f: (f.findtext("Name"), f.get("Prop2"), f.get("Prop3"), f.get("Prop4"))
+    la, lb = int(a.get("Prop3") or 0), int(b.get("Prop3") or 0)
+    here, out = [f for f in a if f.tag == "Font"][la:], {}
+    for i, f in enumerate([f for f in b if f.tag == "Font"][lb:]):
+        if str(i) not in used:
+            continue
+        at = next((k for k, g in enumerate(here) if key(g) == key(f)), None)
+        if at is None:
+            new = copy_el(f)
+            a.append(new)
+            here.append(new)
+            at = len(here) - 1
+        out[str(i)] = str(at)
+    return out
 
 
 def all_uids(el):

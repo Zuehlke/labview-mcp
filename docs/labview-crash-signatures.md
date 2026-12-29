@@ -1906,3 +1906,16 @@ Both on a VI or class written by our own file route, LabVIEW 2026 32-bit, and bo
 - a VI that links a class of one qualified name at TWO paths: eBad, and LabVIEW ended on load four times out of four.
   The composer refuses it now. The usual cause is a copy of a class folder beside the original;
 - a class without fields whose private data control was missing. `lvai_create_class` writes the empty control.
+
+## LabVIEW's own reports: an end it chose leaves no Windows dump (2026-12-28, issue #329)
+
+A `DAbort` - LabVIEW ending itself, e.g. on fatal insanities while it loads a VI - leaves nothing under
+`%LOCALAPPDATA%\CrashDumps`. Its report is `Documents\LabVIEW Data\LVInternalReports\LabVIEW\<version>\<guid>\lvlog*.txt`, and
+`labviewHealth.lastAbort` answers the newest one (`InternalReports.cs`): time, version, the abort block and the fatal insanities.
+
+THE NEWEST ENTRY IS NOT THE CRASH. Of 2 293 entries on one station 1 661 end in DWarns LabVIEW survived, 622 are empty, and 8
+record an abort (`DAbort` in the last lines, a `<guid>.dmp` beside the log). So the newest 400 are read from their end, and
+only a `DAbort` counts.
+
+A LabVIEW that ends while ActiveX calls queue was started again by the first of them, once per call: `NotReady()` was asked
+before the wait only. It is asked again when the call has its turn (`labviewNotRunning`, nothing started).

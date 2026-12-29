@@ -8,6 +8,7 @@ Two edits of code that ALREADY EXISTS, made through VI Server so that nothing el
 | `lvai_replace_primitive` | replaces primitive nodes by another primitive, the IDE's right-click > Replace, and saves the VI | `scripts/lvai_replace_primitive.xml` |
 | `lvai_delete_node` | deletes ONE node from a diagram, its chain bypassed on request, in the FILE (section 14) | `scripts/pylv-delete-node.py` |
 | `lvai_insert_node` | puts ONE subVI or primitive into an existing wire, in the FILE (section 15) | `scripts/pylv-insert-node.py` |
+| `lvai_edit_vi` | writes a whole AIXML edit into the original file and regenerates only where that is refused (section 17) | `scripts/pylv-edit-vi.py`, `scripts/aixml-pylabview/patch_edit.py` |
 
 ## 1. Why these are tools
 
@@ -997,3 +998,129 @@ the source's height, and `room` is false when there is none.
 
 On the same route as §14 and §15 (memory guard, extract, edit, strip, rebuild, check, backup, `execState`).
 Format, placement and measurements: `docs/diagram-comments.md`, "Wire labels".
+
+## 17. A whole AIXML edit written into the ORIGINAL file: `lvai_edit_vi`, 2026-12-27 (an experiment without a tool on 2026-12-26)
+
+A regeneration loses what the export does not carry (sizes, tab
+controls, pictures; a button's text until 2026-12-28), the diagram is laid out anew, and a VI with ONE construct the composer has no part for cannot be edited
+at all. `scripts/aixml-pylabview/patch_edit.py` keeps the original and writes only the difference:
+
+    python patch_edit.py <vi> <export.xml> <edited.xml> <out.vi> [composer args...]
+
+1. The two documents are compared by uid: elements added, removed, replaced, and nets whose ends differ.
+2. The added and replaced elements are composed into a scratch VI beside the edited one (the donor), as `lvai_insert_node`
+   does for one node (section 15). A Control of the wire's type stands in for each source that stays where it is. For a new
+   tunnel, shift register or case frame the donor holds the structure as an empty shell, with constants as stand-ins inside.
+3. The donor's heap objects move over: uids renumbered past `MUID`, types appended, link records copied (`LIbd`, `LIfp`,
+   `LIvi`), a new control into the pane's list and on request onto a free slot of the connector pane.
+4. Only wires whose ends differ are written and routed. A new object stands right of what feeds it, on a free spot, clear of
+   names; a structure without room grows, and what stood right of it or below gives way.
+5. `sound` compares the result with the edited document before anything is written: every changed wire has the document's
+   ends, no terminal is on two wires, no reference names an object that is gone.
+
+What it cannot carry it refuses by name (exit 2, `CANNOT PATCH (<kind>)`) and writes nothing: a control taken off the panel that
+something still names - a pane slot, a local variable, a reference, a linked node, an event frame, a typedef link - (`panelRemoved`), a tunnel or frame taken away or added to another structure than a loop or case (`borderChanged`), another
+attribute of a structure or control (`elementChanged`), a split panel (`panelLayout`), generated and locked code
+(`lockedCode`), a line after `</VI>` added or changed (`trailerChanged`; one left out changes nothing and is a warning), a
+typedef `ctl=` it cannot bind (`typedefNotBound`), an attribute of `<VI>` other than the description (`viAttribute`).
+Comments and the descriptions of the VI and of its controls are written too, and a new terminal's `connection`.
+
+**The tool.** `lvai_edit_vi viPath aiXmlFilePath` exports the VI afresh, compares, writes, rebuilds, reads the REBUILT file
+back and compares it with the edited document (`notVerified` and the original kept, if they differ), makes a backup and asks
+LabVIEW for `execState`. `route` says what happened:
+
+- `patched`: the edit is in the original. `ok: false` beside it means the VI holds the edit and is not executable.
+- `regenerated`: the edit was refused (`notPatched`: kind and reason) and the whole VI was generated through
+  `lvai_generate_vi`, with a backup. `regenerate: false` stops at the refusal, for a VI whose panel or diagram must survive.
+- `none`: nothing was written.
+
+A VI in LabVIEW's memory (`viInMemory`) and a document with new check errors stop the call; neither is regenerated.
+
+**Measured** (LabVIEW 2026 64-bit, on commit 0d012f2e where nothing else is said):
+
+| | patched | regenerated |
+|---|---|---|
+| 23 edits of NI's examples, run in LabVIEW | 22 right, 1 refused (`no constant encoding for MeasureData`); with `claude/codegen-integration` 23 right | 19 right, 4 refused; with `claude/codegen-integration` 23 right |
+| 136 of the 147 examples the composer refuses even with `claude/codegen-integration`, a small edit in each | 125 written, everything else exports as before | 0 |
+| 400 random examples, the same small edit (with `claude/codegen-integration`) | 396 written, everything else exports as before | not measured |
+
+The small edit: a new constant, `Increment` and an indicator on the top level, and one existing constant changed.
+
+Loaded in LabVIEW, not run: 55 of the 125 and 364 of the 396. Each is as executable as its original, but for 10 whose edit
+itself breaks them: it put a text without placeholders in place of a format string. The 68 examples with channel wires were
+not loaded.
+
+**What went wrong on the way.** The first draft dropped a replaced constant and left its wire behind without a source. LabVIEW
+ended while loading that file: `DAbort 0x1A7102DF: Fatal insanities(0x00000010)`, `Insane Wire`. `sound` exists since then, and
+`A_changed_constant_keeps_its_wire` tests it.
+
+**Through the tool, 2026-12-27** (a server process of this branch, LabVIEW 2026 64-bit): the same 23 edits, 22 patched and 1
+regenerated (`no constant encoding for MeasureData`), all 23 right when run; 1 to 5 s each. The first run through the tool had 19
+right; the script alone had not shown why:
+
+- The server writes a call's `X.lvclass:Y.vi` as `X.lvclass\3AY.vi` before it compares, so every call of a class or library
+  member counted as exchanged. The two spellings are one callee now.
+- An exchanged call takes one link record off and puts one on. BDEx, which counts them, stayed one short: "VI has an error of
+  type 200" on load. `fix_bdex_added` goes by the records as they are now.
+- The check refused right files: a primitive the composer knows by name and the reader by number only, and a polymorphic call,
+  of which this composer writes the instance. Its very first version also read the file back without the typedef links.
+
+The examples the composer refuses are 147, not 136: a time limit had left 11 out unnoticed. With the reading back 134 are written, 13
+refused (8 `lockedCode`, 3 `netTwoSources`, 1 `panelLayout`, 1 `notWritable`), none by the reading back. Merged with `claude/codegen-integration`: all 23 edits patched and
+right, 137 of the 147 written.
+
+**Merged with main at 0429d1a8, 2026-12-27.** The reader names the typedef of an array's element on the array since 2026-12-25; the
+reading back did not and refused two right files as `notVerified`. It passes the heaps now: 134 of the 147 written again, the same
+13 refused. The 3 `netTwoSources` were the reader's (a For Loop whose `count` and `maxout` nets got one name); with main at d9f1b177,
+which names them apart, 137 are written and 10 refused: 8 `lockedCode`, 1 `panelLayout`, 1 `notWritable`.
+
+**By real agents, 2026-12-27.** 23 agents, one task each in the user's words, up to 13 at a time on one server and one LabVIEW,
+with `labview-vi-editor.md` as their instructions. All 23 edits went into the original, none was regenerated. Run against
+expectations written before: 22 right; the 23rd counted "how often the value changed" without the first call (2, expected 3), which
+the task leaves open. 17 of the 23 reworked the file by hand after the tool's answer (`pylv_extract`/`pylv_rebuild`, one with a script of its own),
+mostly to move or widen what the tool had placed badly. So the values are right and the look is not yet.
+
+Found by it and FIXED (each with a test that fails without the fix):
+
+- A comment made in LabVIEW owns an arrow (`attachment`). Changed or removed without it, or put before the arrows in the z order,
+  LabVIEW ended while loading the file (`Fatal insanities`), for every agent on it. The scripted runs above had no edit of such a comment.
+- An array constant names its place twice, in `bounds` and in `nRC`/`oRC` (minus its absolute place). Exchanged or moved with the
+  old pair, LabVIEW drew a grid of elements over a third of the diagram, with every value right (3 agents). The pair moves along
+  now, and a changed VALUE is written into the constant's `ConstValue`: object, size and look stay. More elements than the constant shows are
+  hidden, as in LabVIEW.
+- A changed comment in a Boolean case's frame beside a new tunnel was `objectNotFound`: the composer puts the False frame first.
+- The server's rewritten copy of a document went by its file name alone (`LabVIEWMCP\symbolic`, `\repaired`), so two agents with an
+  `edited.xml` each shared one: one was refused over the other's text (`claude/same-named-sources`).
+
+Found and OPEN:
+
+- New controls have the classic look on a Silver panel. A grown structure can leave a foreign wire behind another one.
+- A changed comment loses bold runs. Panel texts (`paneltext`) cannot be changed.
+- `typeUnknown` for a wire from `Index Array`'s subarray output (Financial Forecasting.vi, uid 441).
+- `labviewVanished` leaves the file in place. The answer names no new uids: export afresh before the next edit.
+- `lvai_replace_controls` was said to narrow a widened label again; not reproduced.
+
+Other tools, fixed 2026-12-28 (issues #329, #330): `lvai_set_constant` takes `constantUid` for a constant without a label;
+`lvai_run_vi_and_read_values` takes a JSON array for `array{double.Numeric}` and compares a CONTROL `expectJson` names;
+`lvai_render_diagrams` names the panel's picture (`panel`); the inline `audit` leaves out faults a file the call names had
+before it; `labviewHealth.lastAbort` reads LabVIEW's own reports (`docs/labview-crash-signatures.md`).
+
+**2026-12-28, LabVIEW 2026 32-bit** (merged with the fixes for issues #302 to #328):
+
+- The small edit above in 130 random examples: 129 written, all 129 executable in LabVIEW, DQMH members and libraries included; the
+  130th (`JKI\VI Tester\...\test error in 2.vi`) cannot be exported.
+- FONTS: a new object's `fontid` counted the composed file's font table. It is looked up in this VI's by name, size and style
+  (`heap_edit.font_map`, shared with the graft): the labels are the panel's own size again.
+- PLACE of a new control: the free place in VIEW nearest to under the others at the left, a decoration being no obstacle where it holds the
+  whole control. The view is the pane's part 28, moved by `origin`. With no room it goes under everything, and `warnings` says so.
+- PLACE of a new node: level with the middle of ALL its sources and right of the last, off existing wires where it can (the first
+  source alone decided, wires counted for nothing).
+- A CONTROL TAKEN OFF THE PANEL is written now. Over 690 controls of those examples only these name one: `ddoList`, the terminal's `dco`,
+  a pane slot, linked nodes and references, an event's `ddoUID`, and a local variable by its PLACE in `ddoList` (`paramIdx`), which moves
+  up. 37 indicators taken off 37 examples: all 37 executable; 12 refused by name (5 typedefs, 4 references, 3 locals).
+- A document that does not exist is `aixmlNotFound`, and `note` begins with NOT CHECKED IN LabVIEW where `execState` could not be read.
+
+**Not done:** two DQMH `Init Module.vi` are refused (`objectNotFound`, a changed constant), cause not looked for; the new wires take the composer's plain routes, not the layout engine's; a new control
+does not take the panel's style. Not measured: classes and libraries saved by another LabVIEW version.
+
+Tests: `PatchEditTests`, `EditViToolTests`.

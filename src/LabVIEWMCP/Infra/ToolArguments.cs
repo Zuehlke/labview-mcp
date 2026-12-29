@@ -61,6 +61,34 @@ internal static class ToolArguments
         return (properties, required);
     }
 
+    private static readonly HashSet<string> OutputFolder = ["outdirectory", "outputdirectory", "outdir", "outputdir"];
+
+    /// <summary>
+    /// A LIST GIVEN AS A JSON ARRAY - an array, or its text - where the parameter takes one entry PER LINE, as its own
+    /// description says: the lines it stands for, else null. Agents guessed the array repeatedly (issue #330).
+    /// </summary>
+    internal static Dictionary<string, JsonElement>? LineLists(JsonElement schema, IEnumerable<KeyValuePair<string, JsonElement>>? supplied)
+    {
+        if (supplied is null || !schema.TryGetProperty("properties", out var properties)) return null;
+        Dictionary<string, JsonElement>? changed = null;
+        foreach (var (key, value) in supplied)
+        {
+            if (!properties.TryGetProperty(key, out var property) || !property.TryGetProperty("description", out var d)
+                || d.GetString()?.Contains("per line", StringComparison.OrdinalIgnoreCase) != true) continue;
+            var list = value;
+            if (value.ValueKind == JsonValueKind.String)
+            {
+                if (value.GetString()?.TrimStart().StartsWith('[') != true) continue;
+                try { using var doc = JsonDocument.Parse(value.GetString()!); list = doc.RootElement.Clone(); }
+                catch (JsonException) { continue; }
+            }
+            if (list.ValueKind != JsonValueKind.Array || list.EnumerateArray().Any(e => e.ValueKind != JsonValueKind.String)) continue;
+            changed ??= new(supplied, StringComparer.Ordinal);
+            changed[key] = JsonSerializer.SerializeToElement(string.Join('\n', list.EnumerateArray().Select(e => e.GetString())));
+        }
+        return changed;
+    }
+
     /// <summary>
     /// Which supplied keys should be renamed to which declared name. A key that is already declared
     /// is left alone, and so is one whose target the caller also supplied - overwriting a value the
@@ -85,6 +113,10 @@ internal static class ToolArguments
             if (declared.Contains(key)) continue;
             if (byFold.TryGetValue(Fold(key), out var canonical) && !supplied.Contains(canonical))
                 renames[key] = canonical;
+            // two tools of ours spell ONE thing two ways, and agents take the other tool's name (issue #330)
+            else if (OutputFolder.Contains(Fold(key)) && properties.Where(p => OutputFolder.Contains(Fold(p))).ToList() is [var folder]
+                     && !supplied.Contains(folder) && !renames.ContainsValue(folder))
+                renames[key] = folder;
         }
 
         return renames;

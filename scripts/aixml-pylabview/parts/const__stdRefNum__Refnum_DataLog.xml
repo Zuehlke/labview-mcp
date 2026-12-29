@@ -1,0 +1,151 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="const" key="const/stdRefNum/Refnum.DataLog" source="&lt;labview&gt;\examples\Data Communication\Protocols\SMTP\Send Email using SMTP Client.vi (the refnum inside its typedef constant)"><types><TypeDesc Type="Refnum" RefType="DataLog" Format="inline" Label="handle"><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="Numeric" /></TypeDesc><TypeDesc Type="Refnum" RefType="DataLog" Format="inline"><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="Numeric" /></TypeDesc><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="Numeric" /></types><heap><SL__arrayElement class="term" uid="1893">
+                                    <objFlags>131136</objFlags>
+                                    <dco class="bDConstDCO" uid="1891">
+                                      <typeDesc>TypeID(72)</typeDesc>
+                                      <dsw>4096</dsw>
+                                      <ddo class="stdRefNum" uid="1417">
+                    <objFlags>8192</objFlags>
+                    <howGrow>240</howGrow>
+                    <bounds>(0, 0, 29, 23)</bounds>
+                    <partsList elements="4">
+                      <SL__arrayElement class="label" uid="1419">
+                        <objFlags>1507658</objFlags>
+                        <partID>16</partID>
+                        <masterPart>9</masterPart>
+                        <howGrow>4096</howGrow>
+                        <bounds>(-17, 0, 0, 45)</bounds>
+                        <image class="Image">
+                          <ImageResID>-619</ImageResID>
+                          </image>
+                        <fgColor>01000000</fgColor>
+                        <bgColor>01000000</bgColor>
+                        <textRec class="textHair">
+                          <mode>17428</mode>
+                          <text>"handle"</text>
+                          <bgColor>01000000</bgColor>
+                          </textRec>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="cosm" uid="1420">
+                        <objFlags>2323</objFlags>
+                        <partID>9</partID>
+                        <howGrow>240</howGrow>
+                        <bounds>(0, 0, 29, 23)</bounds>
+                        <image class="Image">
+                          <ImageResID>-677</ImageResID>
+                          </image>
+                        <fgColor>00B3B3B3</fgColor>
+                        <bgColor>00B3B3B3</bgColor>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="cosm" uid="1421">
+                        <objFlags>2355</objFlags>
+                        <partID>28</partID>
+                        <masterPart>9</masterPart>
+                        <howGrow>240</howGrow>
+                        <bounds>(5, 5, 24, 18)</bounds>
+                        <image class="Image">
+                          <ImageResID>-239</ImageResID>
+                          </image>
+                        <fgColor>00FFFFFF</fgColor>
+                        <bgColor>00FFFFFF</bgColor>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="annex" uid="1422">
+                        <partID>66</partID>
+                        <refListLength>0</refListLength>
+                        <hGrowNodeListLength>0</hGrowNodeListLength>
+                        <rsrcID>3402</rsrcID>
+                        </SL__arrayElement>
+                      </partsList>
+                    <typeDesc>TypeID(171)</typeDesc>
+                    <MouseWheelSupport>0</MouseWheelSupport>
+                    <ddo class="stdNum" uid="1426">
+                      <objFlags>393216</objFlags>
+                      <howGrow>240</howGrow>
+                      <bounds>(5, 5, 24, 18)</bounds>
+                      <partsList elements="5">
+                        <SL__arrayElement class="label" uid="1428">
+                          <objFlags>1507658</objFlags>
+                          <partID>16</partID>
+                          <masterPart>9</masterPart>
+                          <howGrow>4096</howGrow>
+                          <bounds>(-17, 0, 0, 49)</bounds>
+                          <image class="Image">
+                            <ImageResID>-619</ImageResID>
+                            </image>
+                          <fgColor>01000000</fgColor>
+                          <bgColor>01000000</bgColor>
+                          <textRec class="textHair">
+                            <mode>82948</mode>
+                            <text>"Numeric"</text>
+                            <bgColor>01000000</bgColor>
+                            </textRec>
+                          </SL__arrayElement>
+                        <SL__arrayElement class="numLabel" uid="1429">
+                          <objFlags>1444146</objFlags>
+                          <partID>10</partID>
+                          <masterPart>9</masterPart>
+                          <howGrow>240</howGrow>
+                          <bounds>(1, 1, 18, 12)</bounds>
+                          <image class="Image">
+                            <ImageResID>-11</ImageResID>
+                            </image>
+                          <fgColor>01000000</fgColor>
+                          <bgColor>00FFFFFF</bgColor>
+                          <textRec class="textHair">
+                            <mode>8406018</mode>
+                            <bgColor>00FFFFFF</bgColor>
+                            </textRec>
+                          <format>"%.0f"</format>
+                          </SL__arrayElement>
+                        <SL__arrayElement class="multiCosm" uid="1430">
+                          <objFlags>2362</objFlags>
+                          <partID>15</partID>
+                          <masterPart>9</masterPart>
+                          <howGrow>4104</howGrow>
+                          <bounds>(3, -4, 15, 2)</bounds>
+                          <fgColor>000000FF</fgColor>
+                          <bgColor>00FFFFFF</bgColor>
+                          <table elements="5">
+                            <SL__arrayElement class="Image">
+                              <ImageResID>-2000</ImageResID>
+                              </SL__arrayElement>
+                            <SL__arrayElement class="Image">
+                              <ImageResID>-2001</ImageResID>
+                              </SL__arrayElement>
+                            <SL__arrayElement class="Image">
+                              <ImageResID>-2002</ImageResID>
+                              </SL__arrayElement>
+                            <SL__arrayElement class="Image">
+                              <ImageResID>-2003</ImageResID>
+                              </SL__arrayElement>
+                            <SL__arrayElement class="Image">
+                              <ImageResID>-2095</ImageResID>
+                              </SL__arrayElement>
+                            </table>
+                          </SL__arrayElement>
+                        <SL__arrayElement class="cosm" uid="1431">
+                          <objFlags>2355</objFlags>
+                          <partID>9</partID>
+                          <howGrow>240</howGrow>
+                          <bounds>(0, 0, 19, 13)</bounds>
+                          <image class="Image">
+                            <ImageResID>-17</ImageResID>
+                            </image>
+                          <fgColor>000000FF</fgColor>
+                          <bgColor>00FFFFFF</bgColor>
+                          </SL__arrayElement>
+                        <SL__arrayElement class="annex" uid="1432">
+                          <partID>66</partID>
+                          <refListLength>0</refListLength>
+                          <hGrowNodeListLength>0</hGrowNodeListLength>
+                          <rsrcID>2005</rsrcID>
+                          </SL__arrayElement>
+                        </partsList>
+                      <typeDesc>TypeID(172)</typeDesc>
+                      <MouseWheelSupport>2</MouseWheelSupport>
+                      </ddo>
+                    </ddo>
+                  <ConstValue>0000000000</ConstValue>
+                                      </dco>
+                                    </SL__arrayElement>
+                                  </heap></part>

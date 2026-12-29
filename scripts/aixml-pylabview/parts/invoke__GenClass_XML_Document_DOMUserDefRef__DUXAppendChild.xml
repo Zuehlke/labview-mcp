@@ -1,0 +1,102 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="invoke" key="invoke/GenClass.XML_Document.DOMUserDefRef/DUXAppendChild" source="Generate XML String with Parser API.vi"><types><TypeDesc Type="Refnum" RefType="UsrDefined" Ident="XML_Document" FirstClient="0" TypeName="DOMUserDefRef" Format="inline" Label="DOM document out"><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc><TypeDesc Type="Refnum" RefType="UsrDefined" Ident="XML_Document" FirstClient="0" TypeName="DOMUserDefRef" Format="inline" Label="DOM document out"><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Void" Format="inline" Label="Append Child" /><TypeDesc Type="Void" Format="inline" Label="Append Child" /><TypeDesc Type="Refnum" RefType="UsrDefined" Ident="XML_Node" FirstClient="0" TypeName="DOMUserDefRef" Format="inline" Label="New Child"><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc><TypeDesc Type="Void" Format="inline" Label="New Child" /></types><heap><SL__arrayElement class="invokeNode" uid="2544">
+        <objFlags>66048</objFlags>
+        <termList elements="8">
+          <SL__arrayElement class="term" uid="2550">
+            <objFlags>32768</objFlags>
+            <dco class="hGrowCItem" uid="2552">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(61)</typeDesc>
+              <termBounds>(0, 0, 9, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2554">
+            <dco class="hGrowCItem" uid="2555">
+              <objFlags>262145</objFlags>
+              <typeDesc>TypeID(62)</typeDesc>
+              <termBounds>(0, 83, 9, 96)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2559">
+            <objFlags>32768</objFlags>
+            <dco class="hGrowCItem" uid="2562">
+              <objFlags>131072</objFlags>
+              <typeDesc>TypeID(63)</typeDesc>
+              <termBounds>(9, 0, 18, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2568">
+            <dco class="hGrowCItem" uid="2571">
+              <objFlags>524289</objFlags>
+              <typeDesc>TypeID(64)</typeDesc>
+              <termBounds>(9, 83, 18, 96)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2577">
+            <objFlags>1</objFlags>
+            <dco class="invokeItem" uid="2580">
+              <objFlags>196608</objFlags>
+              <typeDesc>TypeID(65)</typeDesc>
+              <termBounds>(18, 0, 34, 48)</termBounds>
+              <privDataList elements="0" />
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2588">
+            <objFlags>1</objFlags>
+            <dco class="invokeItem" uid="2589">
+              <objFlags>196609</objFlags>
+              <typeDesc>TypeID(66)</typeDesc>
+              <termBounds>(18, 48, 34, 96)</termBounds>
+              <privDataList elements="0" />
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2592">
+            <objFlags>32769</objFlags>
+            <dco class="invokeItem" uid="2593">
+              <typeDesc>TypeID(67)</typeDesc>
+              <termBounds>(34, 0, 50, 48)</termBounds>
+              <privDataList elements="0" />
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2596">
+            <dco class="invokeItem" uid="2597">
+              <objFlags>131073</objFlags>
+              <typeDesc>TypeID(68)</typeDesc>
+              <termBounds>(34, 48, 50, 96)</termBounds>
+              <privDataList elements="0" />
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(316, 9, 367, 105)</bounds>
+        <shortCount>8</shortCount>
+        <clumpNum>327684</clumpNum>
+        <dcoList elements="4">
+          <SL__arrayElement uid="2580" />
+          <SL__arrayElement uid="2589" />
+          <SL__arrayElement uid="2593" />
+          <SL__arrayElement uid="2597" />
+          </dcoList>
+        <permDCOList elements="4">
+          <SL__arrayElement uid="2552" />
+          <SL__arrayElement uid="2555" />
+          <SL__arrayElement uid="2562" />
+          <SL__arrayElement uid="2571" />
+          </permDCOList>
+        <nodeName>"Document"</nodeName>
+        <oMId>000B</oMId>
+        <methName>"DUXAppendChild"</methName>
+        <methCode>5398</methCode>
+        <invokeFlags>0C</invokeFlags>
+        <propList elements="0" />
+        <privDataList elements="0" />
+        </SL__arrayElement>
+      </heap></part>

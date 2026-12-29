@@ -66,8 +66,10 @@ public sealed class ComposerSilentLossTests
         Assert.True(result.Written, result.Message);
     }
 
+    // a type NO chart shows, so it is composed as the plain cluster; clusters of numbers keep their
+    // chart since 2026-12-24
     private const string Chart = """
-          <Indicator _name="Chart" type="cluster{double.initial PV,double.setpoint}" style="graph21717" uid="4300" uid_parent="root" value="[0,0]" inputs="value:" />
+          <Indicator _name="Chart" type="cluster{double.initial PV,string.setpoint}" style="graph21717" uid="4300" uid_parent="root" value="[0,]" inputs="value:" />
           <Constant _name="k" type="double" uid="4301" uid_parent="root" value="15" outputs="value:4301.value" />
         """;
 
@@ -145,12 +147,14 @@ public sealed class ComposerSilentLossTests
     /// graph_part_probes.py). They are denylisted; such a graph is composed as its plain data type,
     /// and 13 examples whose panel would not load are executable since.
     /// </summary>
+    /// <remarks>An array{int16} was the case here until 2026-12-24: such a graph is retyped from a clean
+    /// part now and loads (the two tests below it). A type no graph shows still becomes its plain type.</remarks>
     [Fact]
     public async Task A_graph_whose_part_is_denylisted_is_composed_as_its_plain_type()
     {
         const string doc = """
             <VI _name="Probe.vi" description="x">
-              <Indicator _name="Unflattened Data" type="array{int16}" style="graph21703" uid="4201" uid_parent="root" value="[]" inputs="value:" />
+              <Indicator _name="Unflattened Data" type="array{complexdouble}" style="graph21703" uid="4201" uid_parent="root" value="[]" inputs="value:" />
             </VI>
             """;
         if (await ComposeAsync(doc) is not { } result) return;
@@ -158,6 +162,25 @@ public sealed class ComposerSilentLossTests
         Assert.True(result.Written, result.Message);
         Assert.Contains(result.Report, line => line.Contains("not composed", StringComparison.Ordinal)
                                                && line.Contains("Unflattened Data", StringComparison.Ordinal));
+    }
+
+    /// <summary>The two former cases, run in LabVIEW 2026 on 2026-12-24: both keep their graph.</summary>
+    [Theory]
+    [InlineData("array{int16}", "graph21703", "[]", "WaveformGraph")]
+    [InlineData("cluster{double.initial PV,double.setpoint}", "graph21717", "[0,0]", "WaveformChart")]
+    public async Task A_graph_of_a_type_without_a_part_keeps_its_class_for_a_property_node(string type, string style, string value, string cls)
+    {
+        var doc = $$"""
+            <VI _name="Probe.vi" description="x">
+              <Indicator _name="Chart" type="{{type}}" style="{{style}}" uid="4300" uid_parent="root" value="{{value}}" inputs="value:" />
+              <Constant _name="k" type="double" uid="4301" uid_parent="root" value="15" outputs="value:4301.value" />
+              <Node _name="Property Node" uid="4310" uid_parent="root" fields="write+X Scale.Range\3AMaximum" link="Chart" type="{LV.{{cls}}}" inputs="X Scale.Range\3AMaximum:4301.value" />
+            </VI>
+            """;
+        if (await ComposeAsync(doc) is not { } result) return;
+
+        Assert.True(result.Written, result.Message);
+        Assert.DoesNotContain(result.Report, line => line.Contains("not composed", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -280,5 +303,34 @@ public sealed class ComposerSilentLossTests
         // Degrees Fahrenheit (1) returned, one parameter, Degrees Celsius (10) - NI's own bytes
         Assert.Equal("000100000001000AFFFF", Convert.ToHexString(await File.ReadAllBytesAsync(
             Directory.GetFiles(bundle, "*_VIMS.bin").Single())));
+    }
+
+    /// <summary>What the reader writes for one of NI's shipping examples; null without the interpreter or the example.</summary>
+    private static async Task<string?> ReadExampleAsync(string relative)
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup || ShippingExamples.Find(relative) is not { } vi) return null;
+        using var tree = new TempTree("lvmcp-reader-");
+        var back = tree.PathOf("back.xml");
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"), [vi, back], 300, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        return await File.ReadAllTextAsync(back);
+    }
+
+    [Fact]
+    public async Task A_typedef_in_an_llb_folder_is_named()
+    {
+        // composed again and loaded in LabVIEW 2026: 87 examples with such a typedef, every one executable
+        if (await ReadExampleAsync(@"control\fuzzy\Car Parking\subVIs\fuzzyex Animate Moving Car.vi") is not { } read) return;
+        Assert.Matches("ctl=\"[^\"]*picture.llb.5Cimagedata.ctl\"", read);
+    }
+
+    [Fact]
+    public async Task A_typedef_of_an_array_is_named_although_its_constants_share_a_label()
+    {
+        // both were reasons to report the typedef instead
+        if (await ReadExampleAsync(@"Mathematics\Linear Algebra\Matrix to a Power.vi") is not { } read) return;
+        Assert.Matches("arrayctl=\"[^\"]*RealMatrix.ctl\"", read);
+        Assert.DoesNotContain("typedef not carried", read);
+        Assert.DoesNotContain("shares its label", read);
     }
 }

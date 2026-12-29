@@ -491,9 +491,10 @@ consistency matters. Widely spaced values leave room to insert elements later.
 |---|---|---|
 | `VI` | root | `_name`, `description` |
 | `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; our extensions `visible`, `disabled`, `caption`, `captionVisible`, `tipStrip`, `format`, `look` (§9) and `ctl` |
+| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; our extensions `unit`, `visible`, `disabled`, `caption`, `captionVisible`, `format`, `look` (§9) and `ctl` |
 | `Indicator` | front-panel output | same, but `inputs` instead of `outputs` |
 | `Constant` | diagram constant | `_name`, `type`, `value`, `outputs` |
-| `FixedConst` | fixed terminal (e.g. loop iteration) | `_name`, `outputs` |
+| `FixedConst` | a built-in constant (`PI`, `TAB`, `EOL`), output `value` | `_name`, `outputs` |
 | `Node` | primitive / palette function | `_name`, `inputs`, `outputs`, `fields`, `element`, `type` |
 | `Call` | subVI call | `target`, `instance`, `adapt`, `inputs`, `outputs` |
 | `Structure` | loop / case / event container | `_name`, `count`, `label`, `selectin`, `maxin`, `maxout` |
@@ -562,6 +563,10 @@ An easy trap when walking the tree: the two disable structures do **not** use
 `Diagram` carries `selector` (with the same leading/trailing spaces as a `CaseFrame`
 selector), an optional `label`, `uid` and `uid_parent`. Code that only recognises
 `CaseFrame` will silently skip everything inside a disable structure.
+
+A condition compares symbols with `==` and `!=` and joins comparisons with `||` and `&&`, parentheses allowed:
+` TARGET_TYPE==Windows||TARGET_TYPE==Mac `, ` RUN_TIME_ENGINE==True&amp;&amp;TARGET_TYPE!=RT ` (since 2026-12-28; until
+then only one comparison was read and written). Anything else is refused by name.
 
 Each symbol a condition tests gets its link records (V2CC, H2CC) with the value it has on the target
 at save, as LabVIEW writes them. Without them LabVIEW never evaluates the condition again on another
@@ -791,6 +796,8 @@ delimiter is **silent** — the file parses into one column of zeros with no err
 So a library-qualified call target is written `MyLib.lvlib\3AHelper.vi`, and a nested
 property is `Front Panel Window\3ACloseable`.
 
+Inside a string element of an array or cluster, `[`, `{` and `}` are text: the pylabview composer splits a literal by its TYPE, so only a list the type has opens with a bracket (until 2026-12-24 `[{,}]` composed as one string `{,}`, and an element starting with `[` was refused). Write `]` as `\5D` there.
+
 ### Write AIXML with a file tool, never through a shell
 
 A backslash escape is exactly what every shell and most string literals also want to consume.
@@ -932,6 +939,9 @@ NI's own export of `Flush Written TDMS Data.vi` settles it:
 `427.value`, the structure's *own* uid, which is the `i` terminal's net. Confirmed in the other
 direction by generating `maxin="210.value"` from an int32 constant `5`: it validated, generated, and
 the round-trip export preserved it, with no indexing tunnel anywhere on the loop.
+
+A PARALLEL loop (`<?lvmcp parallel uid="<loop uid>" workers="8"?>` after `</VI>`) takes `workersin="<net>"`, the P
+terminal: how many instances run. `workersout="<loop uid>.P"` is the number that does, read inside the loop.
 
 **Re-measured 2026-10-05 for issue #74, which read the export above as "`count` carries `N`".**
 `count="<net of an int32 control>"` with `maxin=""` answered the second row of the table below word
@@ -1136,6 +1146,15 @@ spurious differences on every shift register.
   `selector="True"` and `selector="False"`** - capital first letter, as the shipped skeletons and
   `scripts/lvai_add_class_method.xml` write them. A lookup for `Case Structure` did not return this
   until 2026-10-02, and the third Web Browser acceptance build had to grep the skeletons for it.
+- NUMBERS on an ENUM wire are item indexes, and `1..` ends at the last item. **`Disabled` of a
+  Property Node is such a wire** although it reads as a uint8 (Enabled, Disabled, Disabled and Grayed
+  Out): a frame for `3` there is refused. Until 2026-12-24 it was written, and LabVIEW ABORTED on load
+  ("Fatal insanities", fpsane.cpp 560).
+- NUMERIC frames are checked against the selector's type since 2026-12-24: a value outside it (300 on a
+  uint8), a value two frames claim and a second Default are refused by name. `6..4` is stored as 4..6 and
+  overlaps inside ONE frame are joined, as LabVIEW does. uint32 and the 64-bit types take their whole
+  range (a 64-bit selector stores it in `SelectRangeArray64`); before, a large value was written raw into
+  the 32-bit list. A case without Default that does not cover every value is composed and not reported.
 - `selectout` optionally exposes the selector value inside the frame; `""` when unused. The net is
   named after the frame's **own** `uid` — `selectout="400.value"` on `uid="400"`, and a node inside
   reads `400.value`. That is how the offending value reaches an error message in a `Default` frame.
@@ -1179,6 +1198,10 @@ with `value="[0,0,[],[],[],[0,0,0,0]]"` generated an empty Image Data constant f
 frame. And a terminal whose **name embeds its default value** must be spelled out in full inside
 `inputs`: `Error Cluster From Error Code.vi` takes `error code (0)` and
 `error message (&quot;&quot;)`, quotes included.
+
+A range's `..` and the word `Default` count only OUTSIDE the quotes: `"x..y"` is an item, `"A".."C"`
+a range, `"Default"` an enum item of that name and `Default` the default frame. Until 2026-12-24 the
+composer refused `"x..y"` and made the frame of an item named Default the default frame in silence.
 
 #### Case selector label
 
@@ -1723,6 +1746,7 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Compound Arithmetic` | `value`, `value`, `value` (78/107) | `result` |
 | `Generate User Event` | `user event`, `event data cluster`, `error in`, `priority (normal)` | `user event out`, `error out` |
 | `Feedback Node` | `initializer` (in a loop: from AROUND it with no tunnel = read at every start of the loop; from inside = on the VI's first call), `next value`; `delay="5"` returns the value of five iterations ago, and `initializer` may then be an array of five, oldest first | `previous value` |
+| `Feedback Node` | `initializer`, `next value`, `enable` (Boolean, shows the Enable Terminal: `False` keeps the node's value) | `previous value` |
 | `Decrement` | `x` | `x-1` |
 | `Create User Event` | `user event datatype`, `error in` | `user event`, `error out` |
 | `To More Specific Class` | `reference`, `error in`, `target class` | `specific class reference`, `error out` |
@@ -1841,6 +1865,12 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Wait on Notification` | `notifier`, `ignore previous (F)`, `timeout in ms (-1)`, `error in (no error)` | `notifier out`, `notification`, `timed out?`, `error out` |
 | `Merge Signals` | `input signal`, `input signal` (10/11) | `combined signal` |
 | `Add with Error Terminals` | `x`, `y`, `error in (no error)` | `x+y`, `error out` |
+| `Subtract with Error Terminals` | `x`, `y`, `error in (no error)` | `x-y`, `error out` |
+| `Multiply with Error Terminals` | `x`, `y`, `error in (no error)` | `x*y`, `error out` |
+| `Collection Size` (of a set or map) | `collection` | `size` |
+| from dynamic data: `<Call target="DDT to Waveform.vi">` | `Dynamic Data Type`, `Channel` | `Waveform` |
+| from dynamic data: `<Call target="DDT to 1D Dbl Automatic.vi">` | `Dynamic Data Type` | `Array` |
+| to dynamic data: `<Call target="Scalar Dbl to DDT Now.vi">` | `Double` | `Dynamic Data Type` |
 | `TCP Write` | `connection ID`, `data in`, `timeout ms (25000)`, `error in (no error)` | `connection ID out`, `bytes written`, `error out` |
 | `To Long Integer` | `number` | `32bit integer` |
 | `Seconds To Date/Time` | `time stamp (now)`, `to UTC (F)` | `date time rec` |
@@ -1887,7 +1917,7 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Swap Values` | `y`, `?(T)`, `x` | `y'`, `x'` |
 | `Cluster To Array` | `cluster` | `array` |
 | `Split 1D Array` | `array`, `index` | `first subarray`, `second subarray` |
-| `Scan From String` | `input string`, `initial scan location`, `error in`, `default value 1`, `format string` (4/5) | `remaining string`, `offset past scan`, `error out`, `output 1` (4/5) |
+| `Scan From String` | `input string`, `initial scan location`, `error in`, `default value 1`, `format string` (4/5) | `remaining string`, `offset past scan`, `error out`, `output 1` (4/5); further arguments are `default value N` / `output N` pairs, any number (refused on pylabview until 2026-12-24) |
 | `Flatten To JSON` | `anything`, `error in (no error)`, `enable LabVIEW extensions? (T)` | `JSON string`, `error out` |
 | `DataSocket Open` | `URL`, `mode`, `ms timeout (10000)`, `error in (no error)` | `connection id`, `error out` |
 | `DataSocket Read` | `connection in`, `type (Variant)`, `ms timeout (10000)`, `error in (no error)`, `wait for updated value (T)` | `status`, `quality`, `timestamp`, `connection out`, `data`, `timed out`, `error out` |
@@ -1982,6 +2012,8 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Multiply Array Elements` | `numeric array` | `product` |
 | `Script Node` | `error in` (1/2) | `2-D Array of Real`, `error out` (1/2) |
 <!-- END generated: node terminals -->
+
+On `Search and Replace String`, `TRUE` on `case sensitive?` IGNORES case and unwired or `FALSE` is case sensitive (run on LabVIEW 2026, 2026-12-24); the name is the one the export uses. Write it as `ignore case?`, which the composer takes for the same terminal.
 
 ### `New VI Object` needs `style` or `path` wired (issue #203)
 
@@ -2645,7 +2677,7 @@ only on what cannot be repaired. The line between the two is *do we know what th
 
 | fault | repaired? | why |
 |---|---|---|
-| a `uid` in the reserved range | **yes** - raised, and every `uid_parent` naming it carried along | the number is ours to choose and no wire refers to it |
+| a `uid` in the reserved range | **yes** - raised, and every `uid_parent` and `<?lvmcp ...?>` line naming it carried along (the lines since 2026-12-28: a class terminal with uid 11 lost its class) | the number is ours to choose and no wire refers to it |
 | a duplicate `uid` **nothing is nested inside** | **yes** - one gets a free number | with no `uid_parent` pointing at it there is nothing to disambiguate |
 | a duplicate `uid` something IS nested inside | no | two candidates carry the same number, so which one the child belongs to is unknowable; renumbering either would silently move it |
 | a **dangling `uid_parent`** | **never** | we do not know which structure was meant, and putting the element on `root` is EXACTLY what LabVIEW already does silently. Repairing it that way would convert a reported fault into a hidden one |
@@ -2848,6 +2880,12 @@ Note the difference from an enum, which encodes its labels inside the *type*
 (`uint8{Label A,Label B}`, §5): a Ring keeps `type` plain and lists the labels separately,
 because its values need not be consecutive.
 
+A Case Structure frame for a value outside an enum's items ends LabVIEW on load (`Insane Case
+Structure`), so the composer refuses it by name. Measured 2026-12-24.
+An enum is a plain number to every maths, logic and conversion primitive (`Add` of two uint16 enums
+is a uint16, may leave the items, and `%s` on it breaks the VI); only `Increment` and `Decrement`
+stay the enum and WRAP at its ends. Measured 2026-12-24.
+
 A comma INSIDE an item is `\2C` (`items="0504 0001h \2C comma"`) - never replace it with another
 character. The composer keeps the item text and `values` as written, any character of the
 station's code page included (since 2026-11-19; `docs/aixml-backends.md`, "Text in the
@@ -2891,6 +2929,11 @@ writes the plain refnum and `lvai_generate_vi` replaces it with NI's `.ctl` from
 NI Vision Common. NI's export carries no style for the display; our reader writes this one. Draw
 boxes and text into the image with the IMAQ Overlay VIs rather than a 2D Picture. Measured
 2026-11-17, `t214_imaq_image_display`; docs/imaq-support.md.
+
+### Labels on wires: the `wirelabel` trailer (pylabview)
+
+`<?lvmcp wirelabel net="4202.r" text="rest of stack"?>` after `</VI>`: the label the wire of that net shows. The reader writes
+one per shown label; keep the line when you edit, and change `net` when the edit renames the net (`docs/diagram-comments.md`).
 
 ### Uninitialized shift registers and feedback nodes: the `srtype` trailer (pylabview)
 
@@ -2944,6 +2987,16 @@ value), so a regenerated export keeps it. `lvai_check_aixml` answers `timestampV
 UTC (over ActiveX it crosses as a local DATE; measured: `+02:00` in summer time landed as 08:00
 UTC, 3865737600 s). It read `01/01/2000 01:00:00` - local, culture-shaped - and refused every
 timestamp input until that day.
+
+### Waveform literals (pylabview, 2026-12-25)
+
+An analog waveform (`doublewaveform`, `int16waveform`, ...) takes `value="[t0,dt,[Y,...]]"`, `t0` as
+above: `[2025-06-01T12:00:00Z,0.001,[0,0.5,1.5]]`; empty is dt 1 and no samples. It works in a Control,
+a Constant and an array of waveforms. OUR extension: NI's export writes every waveform empty, and so did
+our reader, without a word - `Resampling a Waveform (single-shot).vi` lost the 25 samples it resamples -
+while the composer refused a waveform constant. A waveform with attributes or an error has no literal.
+**Measured** on LabVIEW 2026: t0, dt and Y of a constant, a control default, an empty constant and an
+array element read back with Get Waveform Components.
 
 ### Error clusters on the panel: NI's palette controls (pylabview, 2026-12-07)
 
@@ -3120,7 +3173,9 @@ LabVIEW bound itself (Use Config.vi, Replace'd from Config.ctl and saved):
   labelled as the instance, Nested>}` + `Label "Config.ctl"`;
 - its record becomes a HOLDER, `ddo class="typeDef"`, typed the same way. Its parts are the old
   label (masterPart 8010), on the diagram a glyph cosm (partID 120), the BODY, and the old annex
-  (rsrcID 3403 on the panel, 3411 on the diagram);
+  (rsrcID 3403 on the panel, 3411 on the diagram). A string's or path's `annexDDOFlag` stays on the
+  body's annex only: until 2026-12-24 the holder's kept a copy, and LabVIEW logged `Insane Annex
+  {flags} (0x1000): owner=Type Definition` for each at every load (none of NI's own has it there);
 - the BODY is the old record. It gets partID 8010, the inner type WITHOUT its label, a blank label
   of its own, and `savedSize` = minus the holder's top-left. On the panel its parts sit below the
   holder's label. Since 2026-12-06 `savedSize` is written only where the body had one or is a
@@ -3140,11 +3195,11 @@ LabVIEW route) and kept all three holders and every link.
 
 Composed plain and left to LabVIEW's Replace, named as `typedefNotBound control|<label>|<why>`:
 - a `.ctl` that is no typedef (an NXG custom control);
-- a typedef holding a typedef the composer cannot bind with it: one that is itself an array typedef,
-  one inside a refnum that has no data object, one whose file is missing. (A typedef owned by a library,
+- a typedef holding a typedef the composer cannot bind with it: one inside a refnum that has no data object,
+  one whose file is missing. (An ARRAY typedef inside is bound since 2026-12-25. A typedef owned by a library,
   one holding a library's typedef, and one whose copy of an inner typedef is older than that file were
   left to Replace until issue #301; they are bound now, linked by the qualified name.)
-- a `.ctl` that is itself an ARRAY typedef;
+- a `.ctl` that is itself an ARRAY typedef, named by `ctl=` (`arrayctl=` names it, below);
 - a control with a style or class of its own;
 - a type that is not the terminal's.
 
@@ -3152,6 +3207,15 @@ Until 2026-12-25 every nested typedef and every array was on that list; both are
 (`docs/typedef-constants.md` §3e).
 
 Not measured: a STRICT typedef. Its body is the composer's look, not the `.ctl`'s.
+
+**A typedef INSIDE a plain cluster, array or refnum is `ctlInside="<place>=<.ctl path>"`** (2026-12-28, issue #322) on a
+Control, Indicator or Constant, several separated by `|`. The place is the field's path: `Mode`, `Inner.Mode`, `[]` for an
+array's element (`[].Inner.Mode`), `{}` for what a queue, notifier or user event holds (`{}.Mode`). The reader writes it,
+the composer binds it in the file; a place the type does not have is refused by name. On a Call By Reference it binds
+inside the pane `type=` spells.
+
+**A typedef of the WHOLE ARRAY is `arrayctl="<.ctl path>"`** (2026-12-25) on a Control, Indicator or Constant, instead
+of `ctl=`; the composer binds it in the file or refuses.
 
 **On an ARRAY Control or Indicator, `ctl=` names the ELEMENT's typedef** (since 2026-11-30): the
 array's element is replaced (`{LV.Array}` `Array Element` -> `{LV.Control}` `Replace`,
@@ -3898,7 +3962,8 @@ EXACTLY. **LabVIEW's Clean Up Panel (Arrange FP) moves and resizes the window to
 controls**: 300,200 503 x 323 became 25,94 663 x 86; 120,150 400 x 260 became 23,92 701 x 124 (scroll
 bars kept). So `lvai_generate_vi` SKIPS the panel clean-up when the trailer names `left`, `top`,
 `width` or `height` (step `cleanUpPanel`, `skipped: true`, `reason: windowAuthored`); scroll bars or
-behavior alone do not skip it.
+behavior alone do not skip it. A `place` trailer skips it too (`reason: placesAuthored`, 2026-12-28), unless the call
+says `cleanUpPanel: true`.
 
 ### Visible and disabled (measured 2026-12-01)
 
@@ -3945,6 +4010,18 @@ An unknown value (`disabled="yes"`) is refused by the composer and named first b
 removed 2026-12-21, refused the whole document for an undeclared one, Error -2628). Only
 top-level controls: an element INSIDE a cluster
 has its own record, which AIXML cannot address.
+
+### Hidden label: `labelVisible="false"` (2026-12-25)
+
+`labelVisible="false"` on a Control or Indicator hides its label (bit `0x8` of the label part's
+`objFlags`); `"true"` or no attribute is the default, any other value is refused by the composer and
+named by `lvai_check_aixml` (`labelVisibleUnknown`). On a `Constant` the default is the other way
+round ("The constant tidy is the COMPOSER's"). The reader writes it for every control whose label is
+hidden, except under a shown `caption=`, which says so already. Until this day such a label came back
+in sight after an edit without a word unless a `place` trailer named the control: of 114 hidden labels in 225 of
+NI's examples composed again 19 did (14 VIs), now none. Where a `place`
+trailer names the control too, either of the two (`,h` or the attribute) hides the label; to show it,
+take both away. Only top-level controls: the labels of the fields inside a cluster are not carried.
 
 ### Caption (measured 2026-12-01)
 
@@ -4118,6 +4195,13 @@ the twelve formats. (d) `Format Composed TD.vi`: the same after the Replace in t
 LabVIEW's log has no line at all for any of these loads, saves and replaces. Fixtures:
 `tests\LabVIEWMCP.Tests\Fixtures\reader\format`.
 
+### Unit (2026-12-25)
+
+`unit="ft"` on a Control, Indicator or Constant whose type has a unit (`double{m}`) is the unit its number is SHOWN and typed
+in; `value` stays in the type's base units. Without it a control shows the base units (`m`; `K` for `Cdeg`) and a constant shows
+none. The reader writes it where the shown unit is another. The composer refuses an empty one and one on a type with no unit; it
+does NOT check that LabVIEW knows the unit or that it fits the type. A unit on a field inside a cluster is not carried.
+
 ### A control's palette look: `look=` (measured 2026-12-08, issue #186)
 
 A Boolean's or a ring's palette object is authored as one attribute:
@@ -4127,6 +4211,11 @@ A Boolean's or a ring's palette object is authored as one attribute:
 <Indicator _name="Lamp" type="bool" look="Round LED" ... />
 <Control _name="Speed" type="uint16" items="Off,Slow,Fast" style="Ring" look="Menu Ring" ... />
 ```
+
+**`palette="Silver Stop Button"`** (2026-12-28, issue #325) names an object of NI's Silver or Fuse palette
+instead, built from NI's own `.ctl` in this installation - its look only, no link. The reader writes it for a control whose
+drawing is one of them. A name this installation does not have is composed in LabVIEW's own look, with a `NOTE` line.
+`look` beside it is the stand-in.
 
 **The symptom.** Issue #186: an export and regeneration turned a Modern Menu Ring into a Text Ring
 and a Modern Stop Button into a plain button without "STOP" - and said nothing. The export had no
@@ -4202,6 +4291,30 @@ other values still takes its number. Measured on the demo VI `C:\temp\LookDemo\L
 `Speed` signalled `2`, `Fast`, `Slow` and input `Fast`, `Mode` signalled `Auto` and `1`; an enum
 signalled `Fast` and `1` read 2 and 1. `RingSignalTests`.
 
+### The text on a button and the name a node shows: `buttonText=`, `nodeLabel=` (measured 2026-12-28, issue #325)
+
+```xml
+<Control _name="stop" type="bool" look="OK Button" buttonText="Stop Server" ... />
+<Control _name="push" type="bool" buttonText="OFF,ON" ... />
+<Node _name="Bundle By Name" nodeLabel="DQMH_BBN" ... />
+```
+
+**The symptom.** An export and regeneration turned "Stop Server" into "OK", and took the names off the diagram that
+somebody had made visible - both without a word.
+
+**`buttonText`** is the text ON a Boolean Control or Indicator, whatever its label says: one text for every state, two for
+off and on, or four (off, on, and both while pressed). A comma inside a text is `\2C`; `""` shows none. The export writes it
+only where it is not the palette object's own ("OK", "Cancel", "STOP"). In the heap it is a `multiLabel` part (partID 22)
+beside the look, all state texts in its `buf`; LabVIEW centres it on the button's face, on an OK Button drawn with an icon at
+5/8 of its width (603 Booleans in 130 of NI's examples). The composer widens the button where the text needs it.
+
+**`nodeLabel`** is the name a `Call`, a `Node` or a `Structure` SHOWS above itself - not the subdiagram label inside a
+structure, which is `label=`. 85 are shown in the same 130 examples. It is more than decoration in a DQMH module: Delacor's
+scripting finds nodes by such names (`DQMH_BBN`, `DQMH_FSS`, `DQMH_NANCASE`). Every node has the label, hidden; without one
+the composer writes it as LabVIEW saves it.
+
+`lvai_edit_vi` changes both in the original file. `lvai_check_aixml`: `buttonTextInvalid`, `nodeLabelInvalid`.
+
 ### What the user forum saw on generated diagrams, and what answers it (2026-11-11)
 
 Measured on one probe document (`experiments\forum-2026-11-11\display-probe.xml`) generated on
@@ -4266,6 +4379,85 @@ part, which LabVIEW adds, is left out (no visible difference); a Boolean's `MinB
 recomputed. A two-digit `uint8` element or a long string in an array element is clipped by the
 element width - LabVIEW's helper did the same. Tests: `ComposerTidyAndIconTests`.
 
+### What lies on the front panel beside the controls (2026-12-25)
+
+AIXML has no element for a free text, a line, a box, a tab control's pages or a control's place. Until
+2026-12-25 an edit (export, change, compose) lost all of it without a word. Over the 1607 VIs of NI's LabVIEW
+2026 examples: 1347 free texts in 794 VIs, 368 lines, boxes and pictures in 122, 88 groups in 43, 62 tab
+controls with 215 pages in 58 (none inside another, none a typedef), splitter bars in 4.
+
+The reader writes them after `</VI>` and the pylabview composer builds them again:
+
+```xml
+</VI>
+<?lvmcp place at="4201:100,40 4202:100,240,h"?>
+<?lvmcp paneltext z="0" bounds="10,20,60,400" segments="[[&quot;Overview&quot;, &quot;bold&quot;], [&quot;: what it does&quot;, &quot;&quot;]]"?>
+<?lvmcp paneltext z="2" bounds="95,180,130,200" text="+" style="size:36"?>
+<?lvmcp panelshape z="4" bounds="80,10,140,420" image="-303" flags="1" colours=",00B3B3B3"?>
+```
+
+- **`place`**: `<uid>:<top>,<left>` per control, front to back (`s0:` is the first `subpanel` trailer), then what differs
+  from the composer's own: `,s<height>x<width>` the size, `,l<top>,<left>` the label's place from the body, `,h` a hidden
+  label. The point is the top left of the control's BODY, not of its label. Since 2026-12-28 every export has it
+  (0.7 % more text over NI's examples); until then only a panel with a text, shape or tab control, and without sizes.
+  Without it the controls stand in the composer's columns. A control the edit adds has no entry: it goes below the rest.
+- **A cluster's fields and an array's element** have entries of their own, `<uid>.<field number>` and `<uid>.e`, nested
+  as deep as the type (`4201.0.2`, `4201.e.1`), placed within the cluster. Renumbering a uid takes them along.
+- **`paneltext`**: `text` with one `style`, or `segments`, a JSON list of [text, style]. A style is any of
+  `bold`, `size:<n>`, `font:<name>`, `color:<8 hex digits>`; `kind:` and `weight:` are font numbers carried as they
+  are. A line break is `\0A` in `text`, `\\n` in `segments`. `bounds` is top, left, bottom, right: the box does not
+  grow with a longer text. `record` and `colours` appear only where they are not the usual ones.
+- **`panelshape`**: a line or box, `image` LabVIEW's own drawing by its negative number. A LINE (-233, -235, -501
+  to -504) also has `line="<header>:<y>,<x>,<y>,<x>"`, its ends from the box's top left; LabVIEW keeps them in a
+  `PICC` section of 12 bytes. Without it the VI is broken, so the composer refuses such a shape.
+- `z` is the place from the front among all of these. A key without `="..."`, a style word or a place that cannot
+  be read refuses the document.
+- Coordinates are the panel's as SHOWN. NI's panes start at (46, 0) in most examples; a text or line counts from that
+  corner (hence texts at -35), a control does not, and both move with the scroll position. Until the control's part
+  of this was seen on a composed panel, every control of such a VI stood 46 px too low beside its texts.
+
+**What is not carried is named**, one line each, `<!-- vi2aixml: panel not carried: ... -->`, and in
+`panelNotCarried` with `panelNote` in the answers of `lvai_convert_vi_to_aixml` and `lvai_convert_vis_to_aixml`:
+an embedded picture, a text or drawing inside a cluster, a group (its members come back as single objects),
+splitter bars (one pane comes back), and a tab control with everything on its pages.
+
+**Tab controls are read, not composed by default.** The export has `<?lvmcp tab uid= size= look= ...?>` and
+`page="<tab uid>:<page>"` on the other trailers, and with the environment variable `AIXML2VI_TABS=1` the composer
+builds the control with its pages. LabVIEW 2026 ENDED while loading such a copy,
+twice on 2026-12-25, with no dump and no line in its log: NI's Programmatically Manipulate a Tab Control.vi, and
+Numeric Functions.vi after the parts' arrow-button pictures (one of two was missing) had been put right. Both copies
+counted the objects moved onto the pages as still on the panel - `zPlaneList` said 44 elements and held 2. That is
+corrected, but NOT YET LOADED: it is the likely cause, not a proven one. Until a copy loads, the tab control comes
+back as its enum, as before.
+
+**Two ways to a broken VI, both found by loading** (LabVIEW 2026, copies beside their originals): a line without its
+`PICC` section (Weather Simulator.vi), and a text whose first run is in the plain style written as an empty leaf -
+LabVIEW writes `ScopeInfo="0"` on every one of the 105 in NI's examples (Intensity Graph and Chart Data Types.vi).
+Since the fix 40 copies of NI's examples with free texts, lines or boxes load executable, as their originals do.
+
+**How a control is resized** (2026-12-28, read off NI's files and seen in LabVIEW): each part follows its `howGrow` bits -
+stretched, held at the far edge, or centred. An array shows WHOLE elements only, or LabVIEW logs
+`Insane Type Definition {graphics}`. A graph's axis stays at its side of the plot, and its tick marks (parts 40 and 45, a
+`PICC` in ABSOLUTE coordinates) move along: left behind, LabVIEW drew the plot too small.
+
+**Not carried and not named:** a graph's plot names and legend rows, bold scale names, extra scales, a slide's digital
+display. This list named the control's SIZE and its label's place until 2026-12-28.
+
+**Clean Up Panel** moves texts and shapes with the controls that are off the pane, as one block, below the
+others (`docs/panel-layout.md`); it is skipped where the `window` trailer names the window, as nearly every NI
+export does.
+
+### A global VI: `<?lvmcp global?>` (2026-12-28, issue #320)
+
+After `</VI>`, the document is a global: controls and indicators only, no diagram, no pane. The variables keep the
+document's order. Code in it is refused.
+
+### A reference to a sub panel (2026-12-28, issue #320)
+
+`<Node _name="VI Server Reference" type="{LV.SubPanel}" outputs="View:4201.View"/>` with `<?lvmcp subpanel name="View"
+bounds="10, 10, 200, 300"?>` after `</VI>`: AIXML has no element for the sub panel itself. The output (or `element=`)
+names it.
+
 ### Cluster constants as icons (2026-12-08)
 
 The user switched three cluster constants of a generated ATM main VI to View Cluster as Icon by
@@ -4316,7 +4508,8 @@ lvai_validate_aixml        compose into a scratch folder         (validatedBy: c
 lvai_generate_vi           create a new .vi                      check, compose, measure, lay out
 ```
 
-There is no in-place AIXML edit: an edit of an existing VI is a full regeneration (§14 is the
+An edit of an existing VI goes through `lvai_edit_vi`, which writes the difference into the original file and
+regenerates only what it refuses (`docs/in-place-edits.md` §17, 2026-12-27; §14 is the
 history of NI's `ApplyAIXMLToVI`, removed with NI's service on 2026-12-21). The reliable loop when
 authoring something new: export a VI that already contains the construct, copy its exact shape,
 edit, check, generate. The composer refuses BY NAME (`composerRefused` with its `UNSUPPORTED`

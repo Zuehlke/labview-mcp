@@ -656,6 +656,45 @@ class Resolver:
                 return self.linked_file(path[0], path[1], [cls_file]) if path else None
         return None
 
+    def class_interfaces(self, cls_file, depth=8):
+        """The INTERFACE files a .lvclass implements or inherits, itself first when it is one:
+        {normalized path: (file, set of the interfaces IT inherits)} - so the nearest of a set are
+        those no other member of the set inherits."""
+        out = {}
+
+        def flag(f):
+            try:
+                root = ET.parse(materialize(f) or f).getroot()
+            except (OSError, ET.ParseError):
+                return None, False
+            return root, any(p.get("Name") == "NI.LVClass.IsInterface" and (p.text or "").strip().lower() == "true"
+                             for p in root.iter("Property"))
+
+        def walk(f, left):
+            key = os.path.normcase(os.path.abspath(f))
+            if key in out:
+                return out[key][1] | {key}
+            root, iface = flag(f)
+            above = set()
+            for item in root.iter("Item") if root is not None and left else ():
+                url = item.get("URL") if item.get("Type") == "Parent" else None
+                if not url:
+                    continue
+                if url.startswith("/<"):
+                    anchor, _, rest = url[1:].partition("/")
+                    hits = [os.path.join(d, *rest.split("/")) for a, d in self.roots if a == anchor]
+                else:
+                    hits = [os.path.normpath(os.path.join(f, *url.split("/")))]
+                up = next((h for h in hits if exists(h)), None)
+                if up:
+                    above |= walk(up, left - 1)
+            if iface:
+                out[key] = (f, above)
+                return above | {key}
+            return above
+        walk(cls_file, depth)
+        return out
+
     def linked_file(self, tp, comps, caller_files):
         """The file a link record's path ref names: TpVal 0 from one of the roots (`<vilib>`,
         `<userlib>` ...), TpVal 1 relative to the caller FILE treated as a directory - each empty
@@ -723,10 +762,14 @@ class Resolver:
             return os.path.normpath(os.path.join(owner, *url.split("/")))
         return None
 
+    linked_owners = {}      # name -> file, from the document being composed (<?lvmcp ownerlink?>)
+
     def _owner_files(self, name, caller_dirs):
-        """Library/class files of that name near ANY search folder first, then the installation's."""
+        """Library/class files of that name: the one the original VI linked, then near ANY search folder,
+        then the installation's."""
         self._index()
-        near = []
+        linked = Resolver.linked_owners.get(name.lower())
+        near = [linked] if linked else []
         for d in (caller_dirs or []):
             near += self._near_index(d)[1].get(name.lower(), [])
         found = near + self._owners.get(name.lower(), [])
@@ -793,10 +836,12 @@ class Resolver:
                 # a CHANNEL wire's endpoint, named by its TEMPLATE as NI's export names it
                 # (`Stream.lvlib:Read.vi`). LabVIEW generates a typed instance library per wire
                 # (ChannelInstances\Stream-i32.lvlib); the template's own VI called in its place
-                # composed 29 channel examples broken (2026-11-06). Refused until the composer
-                # makes the instance.
+                # composed 29 channel examples broken (2026-11-06). LabVIEW made 8 of 8 missing
+                # instances on loading the original, and the example then composed (2026-12-28).
                 return {"error": "%s is a CHANNEL template (%s): a channel wire's call needs the typed "
-                                 "instance LabVIEW generates for it, which the composer does not make"
+                                 "instance LabVIEW generates for it, which is not on this machine. LabVIEW makes it by "
+                                 "itself when a VI that uses it is LOADED: open the original once (lvai_exec_state "
+                                 "with its path does), export it again, and compose"
                                  % (owners[-1], candidates[0])}
             for owner in candidates:
                 path = self.member(owner, vi_name,

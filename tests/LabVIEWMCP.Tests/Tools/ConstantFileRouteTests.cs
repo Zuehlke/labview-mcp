@@ -140,4 +140,22 @@ public sealed class ConstantFileRouteTests : IDisposable
     [Fact]
     public void FileLiteral_writes_a_boolean_as_the_composer_reads_it() =>
         Assert.Equal("true", ConstantTools.FileLiteral("bool", "Boolean", "TRUE", "TRUE", out _));
+
+    /// <summary>Most constants of an existing VI have no label: the export's uid names one (issue #330).</summary>
+    [Fact]
+    public async Task A_constant_is_found_by_its_uid()
+    {
+        if (!Ready()) return;
+        var vi = Copy();
+        var none = JsonNode.Parse(await new ConstantTools().SetConstantAsync(vi, "", "7", constantUid: "999999"))!;
+        Assert.Equal("constantNotFound", none["errorKind"]!.GetValue<string>());
+        var uid = none["detail"]!["constants"]!.AsArray().Single(c => c!["label"]!.GetValue<string>() == "count")!["uid"]!.GetValue<string>();
+
+        var answer = JsonNode.Parse(await new ConstantTools().SetConstantAsync(vi, "", "7", constantUid: uid))!;
+
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("7", answer["after"]!.GetValue<string>());
+        foreach (var (label, u, route) in new[] { ("count", uid, null), ("", "", null), ("", uid, "labview") })
+            Assert.Equal("badArguments", JsonNode.Parse(await new ConstantTools().SetConstantAsync(vi, label, "1", route: route, constantUid: u))!["errorKind"]!.GetValue<string>());
+    }
 }

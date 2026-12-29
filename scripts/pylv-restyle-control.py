@@ -126,6 +126,21 @@ class Restyler:
                 out.setdefault(canon(self.bundle.heap_type_tree(tid, snapshot=True)), tid)
         return out
 
+    @staticmethod
+    def keep_wide_label(old, new):
+        """A label drawn wider than its text keeps that width: the .ctl's own came back at the text's (136 px became 36,
+        issue #330)."""
+        was, now = ([p for p in parts_of(d) if p.findtext("partID") == LABEL and p.find("bounds") is not None] for d in (old, new))
+        if not was or not now:
+            return
+        (t, l, b, r), o = lvheap.parse_bounds(now[0].findtext("bounds")), lvheap.parse_bounds(was[0].findtext("bounds"))
+        if o[3] - o[1] <= r - l + 16:          # another font's text, not a hand's width
+            return
+        now[0].find("bounds").text = lvheap.fmt_bounds((t, l, b, l + o[3] - o[1]))
+        box = lvheap.parse_bounds(new.findtext("bounds"))
+        if not int(now[0].findtext("objFlags") or 0) & 8:
+            new.find("bounds").text = lvheap.fmt_bounds((box[0], box[1], box[2], max(box[3], box[1] + l + o[3] - o[1])))
+
     def replace(self, label, ctl):
         wrapper, old = self.find(label)
         if old.get("class") == "typeDef":
@@ -183,6 +198,7 @@ class Restyler:
         # moved as the composer places an object: a cluster's pane and fields move with it - its
         # bounds alone moved, LabVIEW drew error in/out's fields outside the frame (2026-12-18)
         aixml2vi.place_obj(new, ob[0], ob[1])
+        self.keep_wide_label(old, new)
         for d in new.findall("description"):
             new.remove(d)
         od = old.find("description")

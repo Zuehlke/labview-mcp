@@ -66,7 +66,7 @@ internal static class EventFrames
     internal static readonly string[] Unsourced =
     [
         "Panel Close?", "Panel Close", "Key Down?", "Key Down", "Key Repeat", "Key Up",
-        "Menu Selection (User)", "Menu Selection (App)", "Menu Selection? (App)", "Panel Resize",
+        "Menu Selection (User)", "Menu Selection (App)", "Menu Selection? (App)", "Menu Activation?", "Panel Resize",
         "VI Activation", "Application Activation", "Application Instance Close",
         "Application Instance Close?", "Bookmark Info Change",
     ];

@@ -118,6 +118,39 @@ def look_class(ddo):
     return None
 
 
+def empty_tab(fpdco):
+    """A TAB CONTROL's part without its donor's panel: one page, empty, one tab, the enum of one item - the
+    composer makes it as many as the document has (panel_objects.shape_tab). (copy, its look): the annex's
+    rsrcID, 3332 (53 of the 62 in NI's LabVIEW 2026 examples), 3331 or 3330."""
+    fpdco = copy.deepcopy(fpdco)
+    ddo = fpdco.find("ddo")
+    look = next(p.findtext("rsrcID") for p in ddo.find("partsList") if p.get("class") == "annex")
+    row = next(p for p in ddo.find("partsList") if p.get("class") == "tabArray")
+    # of the picture tables only part 99 has one entry a page. The enum's two arrow buttons have two each, and
+    # cut to one they were wrong, but LabVIEW ended on a copy with both as well (2026-12-25, panel_objects
+    # .tabs_on)
+    marks = next(p for p in row.find("partsList") if p.findtext("partID") == "99").find("table")
+    for lst in (ddo.find("pageList"), marks, row.find("tabArrayTabInfoArray"), ddo.find("tabControlPageInfoArray")):
+        for x in list(lst)[1:]:
+            lst.remove(x)
+        lst.set("elements", "1")
+    page = ddo.find("pageList")[0]
+    page.find("bounds").text = "(0, 0, 0, 0)"
+    for x in list(page.find("zPlaneList")):
+        page.find("zPlaneList").remove(x)
+    page.find("zPlaneList").set("elements", "0")
+    for caption in ddo.iter("caption"):
+        caption.text = "506167652031"
+    for e in ddo.iter():
+        if e.tag == "buf":
+            e.text = '(1)"Page 1"'
+        elif e.get("class") == "label" and e.findtext("partID") == "92":
+            e.find("textRec/text").text = '"Page 1"'
+    if row.find("tabWidth") is not None:
+        row.remove(row.find("tabWidth"))
+    return fpdco, look
+
+
 def variant_ids(el):
     """The STR sections a part needs: a tag control or a refnum (DAQmx terminal, VISA, NI
     System Configuration ...) keeps its I/O-name attributes - displayFilter, typeClass - in the
@@ -480,6 +513,13 @@ class Harvester:
             if cname is not None:
                 self.tag_props(b, node, cname, terms, source)
             return
+        if cname is None and rt and node.get("class") == "invokeNode":
+            # a method of a TAG class - NI's XML parser, `{GenClass.XML_Node.DOMUserDefRef}` DUXGetXML
+            cname = aixml2vi.tag_class(rt[0], node.findtext("nodeName")) or aixml2vi.session_class(rt[0])
+            meth = (node.findtext("methName") or "").strip('"')
+            if cname is not None and meth and node.find("ddo") is None:
+                self.save("invoke", "invoke/%s/%s" % (cname, meth_key(meth)), source, node, resolve_types(b, node))
+            return
         if cname is None:
             return
         if node.get("class") == "propNode":
@@ -553,6 +593,15 @@ class Harvester:
                 tk = lvheap.type_key(types[0])
                 self.save("fpdco", "fpdco/%s/%s/%s" % (graph_class(ddo), ind, tk),
                           source, fpdco, types)
+                if ddo is not None and ddo.get("class") == "tabControl":
+                    tab, look = empty_tab(fpdco)
+                    kinds = resolve_types(b, tab)
+                    for t in kinds:
+                        for lab in t.findall("EnumLabel")[1:]:
+                            t.remove(lab)
+                        if t.find("EnumLabel") is not None:
+                            t.find("EnumLabel").text = "Page 1"
+                    self.save("fpdco", "fpdco/tabControl@%s/ctl/%s" % (look, tk), source, tab, kinds)
                 look = look_class(ddo)
                 if look:
                     # a Boolean or ring of a palette LOOK the composer builds on look= (aixml2vi.

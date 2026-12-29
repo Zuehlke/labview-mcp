@@ -11,7 +11,8 @@ last generate step that did (`docs/diagram-layout.md` §5, `docs/save-version.md
 on 2026-12-05 that the panel clean-up "stays LabVIEW's Arrange FP").
 
 **WHEN the step runs did not change** (the user's word): not for the main VI (`cleanUpPanel` false),
-not when the window trailer names the window (`windowAuthored`), not on a tab control or a splitter
+not when the window trailer names the window (`windowAuthored`) or a `place` trailer the controls' places
+(`placesAuthored`, 2026-12-28, unless the call says `cleanUpPanel: true`), not on a tab control or a splitter
 (skipped, `ok`), not on a DQMH `Main.vi`, and - like every saving step - not in a project pinned to
 an older save version (`savingStepsSkipped`), although the file route would now keep the pin.
 

@@ -828,7 +828,7 @@ internal sealed class GraftTools
         return net is not null && vi.Descendants().Any(e => e != t.Element
             && (Pins((string?)e.Attribute("inputs")).Any(p => p.Net == net)
                 || SinkNet(e, "selectin") == net || SinkNet(e, "maxin") == net
-                || SinkNet(e, "timeoutin") == net));
+                || SinkNet(e, "timeoutin") == net || SinkNet(e, "workersin") == net));
     }
 
     private static string? SinkNet(XElement e, string attribute) =>

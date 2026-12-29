@@ -95,7 +95,7 @@ internal static class ComValues
         // the item list is what the FILE saved, and a list filled at run time holds more (issue #263).
         if (type.StartsWith("ring ", StringComparison.Ordinal) && Braces(type[5..]) is { } ring)
         {
-            foreach (var item in SplitTop(ring.Body))
+            foreach (var item in ItemNames(ring.Body))
             {
                 var eq = item.LastIndexOf('=');
                 if (eq > 0 && string.Equals(item[..eq], text, StringComparison.Ordinal))
@@ -112,7 +112,7 @@ internal static class ComValues
         // because falling back to item 0 turns a typo into a valid-looking run.
         if (Braces(type) is { } enumParts && Integers.ContainsKey(enumParts.Head))
         {
-            var items = SplitTop(enumParts.Body);
+            var items = ItemNames(enumParts.Body);
             var named = items.FindIndex(i => string.Equals(i, text, StringComparison.Ordinal));
             if (named >= 0) return named;
             if (int.TryParse(text.Trim(), NumberStyles.Integer, Invariant, out var index)
@@ -134,8 +134,9 @@ internal static class ComValues
         if (ArrayShape(type) is { Rank: > 1 } grid)
             return GridFromText(text, grid.Rank, grid.Element, out problem);
 
-        if (Braces(type) is { Head: "array" } array)
-            return ArrayFromText(text, array.Body.Trim(), out problem);
+        // the element WITHOUT its label: `array{double.Numeric}` refused [2,2.5,1] until 2026-12-28 (issue #330)
+        if (ArrayShape(type) is { Rank: 1 } array)
+            return ArrayFromText(text, array.Element, out problem);
 
         if (Braces(type) is { Head: "cluster" } cluster)
             return ClusterFromText(text, cluster.Body, out problem);
@@ -576,7 +577,7 @@ internal static class ComValues
         if (Braces(type) is { } parts && EnumTags.TryGetValue(parts.Head, out var enumTag))
         {
             var element = new System.Xml.Linq.XElement(enumTag, new System.Xml.Linq.XElement("Name", name));
-            foreach (var choice in SplitTop(parts.Body))
+            foreach (var choice in ItemNames(parts.Body))
                 element.Add(new System.Xml.Linq.XElement("Choice", choice));
             element.Add(new System.Xml.Linq.XElement("Val", LabviewText("uint16", value)));
             return element;
@@ -709,7 +710,7 @@ internal static class ComValues
     internal static string? EnumItemName(string type, string? text)
     {
         if (Braces(type.Trim()) is not { } parts || !Integers.ContainsKey(parts.Head)) return null;
-        var items = SplitTop(parts.Body);
+        var items = ItemNames(parts.Body);
         return int.TryParse(text?.Trim(), NumberStyles.Integer, Invariant, out var index)
                && index >= 0 && index < items.Count ? items[index] : null;
     }
@@ -735,7 +736,13 @@ internal static class ComValues
         return field;
     }
 
-    /// <summary>Split at commas that are not inside braces or brackets.</summary>
+    /// <summary>
+    /// The item names of an enum or a ring: every raw comma separates, one inside a name is `\2C`.
+    /// `uint16{Volts [V\5D,Amps [A\5D}` was ONE item while brackets were counted (2026-12-25).
+    /// </summary>
+    internal static List<string> ItemNames(string body) => body.Split(',').Select(AixmlComposer.LabelOf).ToList();
+
+    /// <summary>A type's fields: split at the commas outside its BRACES; a bracket is part of a name.</summary>
     internal static List<string> SplitTop(string text)
     {
         var parts = new List<string>();
@@ -745,8 +752,8 @@ internal static class ComValues
         {
             switch (text[i])
             {
-                case '{' or '[': depth++; break;
-                case '}' or ']': depth--; break;
+                case '{': depth++; break;
+                case '}': depth--; break;
                 case ',' when depth == 0:
                     parts.Add(text[start..i]);
                     start = i + 1;

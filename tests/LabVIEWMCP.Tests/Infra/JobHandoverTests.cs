@@ -20,11 +20,13 @@ public sealed class JobHandoverTests : IDisposable
     private readonly (int, DateTimeOffset) _self = JobStore.Self;
     private readonly Func<JobStore.Entry, bool> _alive = JobStore.IsAlive;
     private readonly TimeSpan _within = LateCalls.AnswerWithin;
+    private readonly Func<DateTimeOffset?> _labview = ResumableCall.LabviewStart;
     private static readonly (int, DateTimeOffset) Other = (999_999, new DateTimeOffset(2026, 11, 22, 9, 53, 6, TimeSpan.Zero));
 
     public JobHandoverTests()
     {
         JobStore.Folder = _folder;
+        ResumableCall.LabviewStart = () => null;        // not the machine's own LabVIEW
         ResumableCall.Reset();
         LateCalls.Reset();
     }
@@ -37,6 +39,7 @@ public sealed class JobHandoverTests : IDisposable
         JobStore.Self = _self;
         JobStore.IsAlive = _alive;
         LateCalls.AnswerWithin = _within;
+        ResumableCall.LabviewStart = _labview;
         // a job released at the end of a test still writes its result in the background: the delete
         // met its .tmp file and failed the test (2026-12-16), so it is tried again for a second
         for (var attempt = 1; ; attempt++)
@@ -72,6 +75,19 @@ public sealed class JobHandoverTests : IDisposable
         Assert.True((bool)answer["ok"]!);
         Assert.Equal(Other.Item1, (int)answer["answeredFromEarlierServerProcess"]!);
         Assert.Null(JobStore.Read("lvdqmh_new_module|Account Manager"));
+    }
+
+    [Fact]
+    public async Task A_job_finished_before_LabVIEW_was_restarted_is_run_again()
+    {
+        ResumableCall.LabviewStart = () => DateTimeOffset.Now.AddSeconds(-10);
+        AsOtherProcess(() => JobStore.Finished("lvdqmh_new_module|Account Manager", "lvdqmh_new_module",
+            DateTimeOffset.Now.AddSeconds(-95), null, "{\"ok\":true}", TimeSpan.FromSeconds(93)));
+
+        var answer = Parse(await ResumableCall.RunAsync("lvdqmh_new_module", "Account Manager",
+            TimeSpan.FromSeconds(5), () => Task.FromResult("{\"ok\":true,\"again\":1}"), "again", CancellationToken.None));
+
+        Assert.Equal(1, (int)answer["again"]!);
     }
 
     [Fact]

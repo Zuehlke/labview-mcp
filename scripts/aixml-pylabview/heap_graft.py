@@ -389,24 +389,8 @@ class GraftEdit(heap_swap.SwapEdit):
     def _fonts(self):
         """{fontid of the scaffold: fontid here}. A fontid counts from the first NAMED font, past the
         section's Prop3 leading ones; a font this file lacks is added."""
-        a, b = self.main_raw.find("FTAB/Section"), self.src.main_raw.find("FTAB/Section")
-        if a is None or b is None:
-            return {}
-        key = lambda f: (f.findtext("Name"), f.get("Prop2"), f.get("Prop3"), f.get("Prop4"))
-        la, lb = int(a.get("Prop3") or 0), int(b.get("Prop3") or 0)
-        here, out = [f for f in a if f.tag == "Font"][la:], {}
         used = {(e.text or "").strip() for h in (self.src.bd, self.src.fp) for e in h.iter("fontid")}
-        for i, f in enumerate([f for f in b if f.tag == "Font"][lb:]):
-            if str(i) not in used:
-                continue
-            at = next((k for k, g in enumerate(here) if key(g) == key(f)), None)
-            if at is None:
-                new = copy_el(f)
-                a.append(new)
-                here.append(new)
-                at = len(here) - 1
-            out[str(i)] = str(at)
-        return out
+        return heap_edit.font_map(self.main_raw, self.src.main_raw, used)
 
     @staticmethod
     def _carry_fonts(el, fonts):
