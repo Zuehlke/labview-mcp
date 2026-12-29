@@ -95,13 +95,15 @@ public sealed class OwnerTurnTests : IDisposable
     }
 
     [Fact]
-    public async Task A_project_being_written_is_read_a_moment_later()
+    public void A_project_being_written_is_read_a_moment_later()
     {
         var project = Project();
         var writer = new FileStream(project, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        var read = Task.Run(() => LvTextFile.ReadText(project));
-        await Task.Delay(80);
-        await writer.DisposeAsync();
-        Assert.Contains("<Project", await read);
+        // a thread of its own: after an `await` the release waits for a free pool thread, and on a busy
+        // GitHub runner that took longer than the reader's 500 ms
+        var release = new Thread(() => { Thread.Sleep(80); writer.Dispose(); });
+        release.Start();
+        try { Assert.Contains("<Project", LvTextFile.ReadText(project)); }
+        finally { release.Join(); }
     }
 }
