@@ -296,6 +296,48 @@ public sealed class NewClassFileTests : IDisposable
         Assert.Equal(was, await File.ReadAllBytesAsync(good));
     }
 
+    /// <summary>
+    /// Issue #333: an EXE of LabVIEW 2025 ended at startup on a class of the file route. Its private data control was
+    /// drawn as a panel's ordinary cluster and listed types nothing used. Prop.lvclass is LabVIEW's own.
+    /// </summary>
+    [Fact]
+    public async Task The_private_data_control_is_LabVIEWs_but_for_places()
+    {
+        if (!Ready()) return;
+        var made = await ClassFileRoute.CreateAsync(new(Path.Combine(_dir, "Mine", "Mine.lvclass"),
+            LvClass.ParseFields("string.Name,double.Gain").ToList(), null, [], null), 120, CancellationToken.None);
+        Assert.True(made.Kind is null, $"{made.Kind}: {made.Detail}");
+        var (labview, labviewTypes) = await ShellAsync(Class("Prop"));
+        var (ours, ourTypes) = await ShellAsync(Path.Combine(_dir, "Mine", "Mine.lvclass"));
+        Assert.Equal(labview, ours);
+        Assert.Equal(labviewTypes, ourTypes);
+        // a class without fields goes the same way
+        made = await ClassFileRoute.CreateAsync(new(Path.Combine(_dir, "None", "None.lvclass"), [], null, [], null), 120, CancellationToken.None);
+        Assert.True(made.Kind is null, $"{made.Kind}: {made.Detail}");
+        Assert.Equal(await ShellAsync(Class("Empty")), await ShellAsync(Path.Combine(_dir, "None", "None.lvclass")));
+    }
+
+    /// <summary>The control's panel without its fields, uids and places, and how many types the panel lists.</summary>
+    private async Task<(string Shell, string Types)> ShellAsync(string lvclass)
+    {
+        var name = Path.GetFileNameWithoutExtension(lvclass);
+        var control = Path.Combine(_dir, name + "-shell.ctl");
+        await File.WriteAllBytesAsync(control, Control(Raw(lvclass)));
+        var extract = System.Text.Json.Nodes.JsonNode.Parse(
+            await new PyLabviewTools().ExtractAsync(control, Path.Combine(_dir, name + "-shell"), annotate: false, 60, default))!;
+        var main = extract["mainXml"]!.GetValue<string>();
+        var types = System.Xml.Linq.XDocument.Load(main).Descendants("DTHP").Descendants("TypeDescSlice").Single().Attribute("Count")!.Value;
+        var panel = System.Xml.Linq.XDocument.Load(Path.ChangeExtension(main, null) + "_FPHb.xml").Root!;
+        foreach (var fields in panel.Descendants("ddo").First().Descendants("zPlaneList").Take(1)
+                     .Concat(panel.Descendants("ddo").First().Elements("ddoList")).ToList()) fields.RemoveNodes();
+        foreach (var e in panel.DescendantsAndSelf().ToList())
+        {
+            e.Attribute("uid")?.Remove();
+            if (e.Name.LocalName is "bounds" or "docBounds" or "pBounds" or "dBounds" or "origin") e.RemoveNodes();
+        }
+        return (panel.ToString(), types);
+    }
+
     /// <summary>Each typedef link of the private data control, as `name:TypedLinkFlags`.</summary>
     private async Task<string[]> LinkFlagsAsync(string lvclass)
     {

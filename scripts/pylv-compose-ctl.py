@@ -32,7 +32,9 @@ Empty, Prop, Child and Impl.lvclass, 2026-12-24, docs/lvclass-creation.md §11):
 STRICT typedef, `IsPrivateDataForUDClass` 1, the class in LIBN, a VILB link with an empty path in
 LIvi, and the TypeDef named by the class AND the control, its Flag1 the time of the change in
 LabVIEW seconds since 1904 UTC. --empty takes the cluster's one element out again: the composer
-builds no empty cluster, and a class without fields has one.
+builds no empty cluster, and a class without fields has one. The cluster gets the SHELL LabVIEW draws
+round private data (labview_shell) and the type table only the types the panel uses (used_types):
+issue #333, an EXE of LabVIEW 2025 that ended at startup on a class whose control had neither.
 
 Prints one JSON object: {"typedef": "<file>.ctl", "heapTypes": n}. Refuses (exit 2,
 `CANNOT SET (<kind>): ...`) a bundle that is not one front-panel control.
@@ -102,6 +104,68 @@ def empty_cluster(dco, trees, wanted):
                 tree.remove(child)
 
 
+# The shell LabVIEW 2026 draws round private data - the same in all ten reference classes of
+# tests/.../Fixtures/new-class whatever their fields, but for bounds: per part (partID) what the
+# composer's ordinary cluster has otherwise. An empty string removes the element.
+WINDOW_PARTS = {"39": {"objFlags": "3442"}, "38": {"objFlags": "3442"}, "44": {"objFlags": "3443"}}
+CLUSTER_PARTS = {"28": {"objFlags": "2355", "fgColor": "00A6A6A6", "bgColor": "00A6A6A6"},
+                 "66": {"refListLength": "", "hGrowNodeListLength": "", "rsrcID": "21607"}}
+PANE_PARTS = {"16": {"howGrow": "5"},
+              "44": {"howGrow": "10", "image/ImageResID": "-365", "fgColor": "00B3B3B3", "bgColor": "00B3B3B3"},
+              "28": {"fgColor": "00969696"},
+              "66": {"refListLength": "", "hGrowNodeListLength": ""}}
+PRIVATE_DATA_FLAGS = "39845892"     # 0x2600004: bit 0x2000000 set and 0x2000 clear against a panel's cluster
+
+
+def labview_shell(root, dco):
+    """The window and the cluster of a private data control as LabVIEW writes them (issue #333)."""
+    def put(element, path, value):
+        parent_path, _, tag = path.rpartition("/")
+        parent = element.find(parent_path) if parent_path else element
+        child = parent.find(tag) if parent is not None else None
+        if value == "":
+            if child is not None:
+                parent.remove(child)
+        elif child is not None:
+            child.text = value
+        elif parent is not None:
+            ET.SubElement(parent, tag).text = value
+
+    def parts(holder, wanted):
+        for part in holder.find("partsList"):
+            for path, value in wanted.get(part.findtext("partID"), {}).items():
+                put(part, path, value)
+
+    ddo = dco.find("ddo")
+    inner = ddo.find("paneHierarchy") if ddo is not None else None
+    window = root.find("root/paneHierarchy")
+    if ddo is None or ddo.get("class") != "stdClust" or inner is None or window is None:
+        raise Refusal("notACluster", "the private data control is no cluster")
+    put(window, "objFlags", "2492464")
+    parts(window, WINDOW_PARTS)
+    put(dco, "objFlags", "")
+    put(ddo, "objFlags", PRIVATE_DATA_FLAGS)
+    put(ddo, "description", "")
+    parts(ddo, CLUSTER_PARTS)
+    label = next((p for p in ddo.find("partsList") if p.findtext("partID") == "16"), None)
+    if label is not None:
+        put(label, "textRec/flags", "")
+    parts(inner, PANE_PARTS)
+    put(root, "blinkList", "")
+
+
+def used_types(root):
+    """The panel's heap types in the order its objects name them, renumbered from 1. The composer lists
+    the types of the PARTS a control was built from as well: every private data control carried an error
+    cluster none of its fields has. Returns the old numbers."""
+    order = {}
+    for e in root.iter():
+        text = (e.text or "").strip()
+        if text.startswith("TypeID(") and text.endswith(")") and text[7:-1].isdigit():
+            e.text = "TypeID(%d)" % order.setdefault(int(text[7:-1]), len(order) + 1)
+    return list(order)
+
+
 def dangling(root):
     """The uids a panel heap REFERS to (an element with a uid and no class) and does not hold."""
     held = {e.get("uid") for e in root.iter() if e.get("class")}
@@ -130,6 +194,11 @@ def compose(main_xml, ctl_name, class_file=None, empty=False):
 
     if empty:
         empty_cluster(dco, [inner] + heap, inner.get("Label"))
+    if class_file:
+        labview_shell(fp.getroot(), dco)
+        heap = [heap[i - 1] for i in used_types(fp.getroot())]
+        count = len(heap)
+        slice_.set("Count", str(count))
 
     # ---- the catalogue
     main.set("Type", "LVCC")
