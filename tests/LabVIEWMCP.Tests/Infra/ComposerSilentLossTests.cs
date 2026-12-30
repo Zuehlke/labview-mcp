@@ -217,7 +217,7 @@ public sealed class ComposerSilentLossTests
     }
 
     /// <summary>
-    /// A Web Browser control (htmlControl) has no part, so it is composed as its plain string; an
+    /// A Web Browser control the document does not name as one (`fpclass`) is composed as its plain string; an
     /// event only that class has (Load Finished) then has no source, and LabVIEW broke the frame -
     /// NI's Notify and Filter Events.vi, 2026-11-06. Refused by name; Value Change on the same
     /// plain control still composes.
@@ -241,7 +241,7 @@ public sealed class ComposerSilentLossTests
 
         Assert.Equal(refused, result.Refused);
         if (refused)
-            Assert.Contains("an event of a htmlControl only", result.Message);
+            Assert.Contains("an event of a Web Browser only", result.Message);
         else
             Assert.True(result.Written, result.Message);
     }

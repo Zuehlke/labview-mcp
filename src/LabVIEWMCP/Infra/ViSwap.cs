@@ -40,6 +40,8 @@ internal static class ViSwap
     /// <summary>The finished <paramref name="part"/> takes the place of <paramref name="target"/>.</summary>
     public static void Into(string part, string target)
     {
+        // its final write time first: moved later, it would change under a VI LabVIEW has loaded by then
+        StaleLoads.SettlePart(target, part);
         var info = new System.IO.FileInfo(target);
         if (!info.Exists || (info.Attributes & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint)) == 0)
         {

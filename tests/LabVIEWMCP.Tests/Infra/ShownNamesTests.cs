@@ -97,6 +97,7 @@ public sealed class ShownNamesTests
               <Control _name="b" type="bool" buttonText="a,b,c" uid="4202" uid_parent="root" value="false" outputs="value:"/>
               <Control _name="c" type="bool" nodeLabel="Go" uid="4203" uid_parent="root" value="false" outputs="value:"/>
               <Node _name="Not" nodeLabel="" uid="4204" uid_parent="root" inputs="x:" outputs=".not. x?:"/>
+              <Node _name="Property Node" nodeLabel="" link="s" fields="read+Value" type="{LV.String}" uid="4212" uid_parent="root" inputs="error in (no error):" outputs="Value:"/>
               <Control _name="ok" type="bool" buttonText="Off,On" uid="4205" uid_parent="root" value="false" outputs="value:"/>
               <Indicator _name="g" type="array{double}" show="Legend" uid="4206" uid_parent="root" value="[]" inputs="value:"/>
               <Indicator _name="h" type="array{double}" hide="Plot Legend, X Scale" show="Digital Display 3" uid="4207" uid_parent="root" value="[]" inputs="value:"/>

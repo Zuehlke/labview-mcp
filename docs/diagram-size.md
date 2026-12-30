@@ -53,6 +53,10 @@ their renders:
 which leaves room for what widens a diagram without adding a stage - long string constants above
 all (the three-stage message builder rendered 1090 px wide).
 
+**Since 2026-12-30 no constant does that**: the composer wraps a string at 400 px and shows of an array what fits into 480 px.
+**A TEST VI may be 10 % over**, 2112 x 1188 (`DiagramSize.TestViTolerance`; a VI that calls Caraya): in ATM run
+cold-7 test VIs were regenerated for 20 to 90 px, and nobody reads their diagram as they do the application's.
+
 **AND EXACTLY 10 IS NOT SAFELY WITHIN IT - measured 2026-10-02.** Web Browser programs with two loops
 and Case structures nested in them render about 200 px a stage: 9 stages 1813 px, 10 stages
 **1977 px** (over), while the ATM main VI rendered 1797 px at 10. So `lvai_check_aixml` answers

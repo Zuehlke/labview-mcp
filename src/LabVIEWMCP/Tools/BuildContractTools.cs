@@ -90,9 +90,9 @@ internal sealed class BuildContractTools
     /// </summary>
     internal const string SpawnRule =
         "spawn the builders and test agents without waiting for any, but ONE AGENT PER MESSAGE, one of each " +
-        "agent type first: a later agent of the same type then reads its prompt prefix from the cache. Each " +
-        "prompt is a file in the build folder (prompts\\<builder>.md: contract path, builder name) that the " +
-        "spawn only names.";
+        "agent type first: a later agent of the same type then reads its prompt prefix from the cache. mode=plan " +
+        "answers them in that order under `spawn`, each with its whole prompt - write no prompt files: what an " +
+        "agent needs beyond the contract goes into the contract (`notes`, `builders`) and reaches it as `slice.brief`.";
 
     /// <summary>
     /// The panes of the VIs a skeleton is asked for whose entry names NO terminals - an accessor, listed as
@@ -195,7 +195,7 @@ internal sealed class BuildContractTools
             answer["warnings"] = new JsonArray([.. kept.Select(f => (JsonNode)f.ToJson())]);
             if (kept.Count < all) answer["warningsAboutOtherVis"] = all - kept.Count;
             answer["slice"] = slice.Json;
-            answer["note"] = (slice.Json["tests"] is null ? "" :
+            answer["note"] = "`slice.brief` is your task. " + (slice.Json["tests"] is null ? "" :
                                   "`slice.tests` holds the VIs you TEST, as the contract promises them; " +
                                   "mode=callees with your name waits until they are real. " +
                                   (slice.Json["testedUse"] is null ? "" : "`slice.testedUse` says what the VIs they call are for. ")) +
@@ -207,8 +207,11 @@ internal sealed class BuildContractTools
             return Json.Document(answer);
         }
 
+        if (result.Errors.Count == 0) answer["spawn"] = BuildContractSlice.Spawns(doc, contractPath);
         answer["note"] = result.Errors.Count == 0
-            ? "Run lvai_generate_contract_stubs next, then " + SpawnRule + " The waves order only what " +
+            ? "NOW, IN ONE MESSAGE: lvai_generate_contract_stubs (typedefs and stubs) AND the first agent of `spawn` - " +
+              "an agent reads for a minute before it needs a stub. Create classes and libraries before that. Then " +
+              SpawnRule + " The waves order only what " +
               "was not stubbed (`skipped`) and when a caller may be RUN: after its callees are real. " +
               "Each builder runs mode=verify on its own VIs."
             : "Fix the errors in the contract before any agent builds against it.";
@@ -254,10 +257,10 @@ internal sealed class BuildContractTools
     [McpServerTool(Name = "lvai_generate_contract_stubs", Destructive = false, OpenWorld = false,
                    Title = "Write a stub VI for every called VI of a build contract")]
     [Description("""
-        Build: write a STUB for every VI of a build contract that another contract VI calls or a
+        Build: create the contract's `typedefs` (inner ones first, listed in the project), then write a STUB for every VI of a build contract that another contract VI calls or a
         `testAgents` entry tests - the
         contract's pane (names, types, conIdx, connection, pattern; a terminal's `ctl` typedef
-        BOUND when the .ctl exists - create typedefs first, `typedefsNotBound` names the rest), `error in` wired to
+        BOUND, `typedefsNotBound` names the rest), `error in` wired to
         `error out`, no logic - so EVERY builder can start at once: a caller is composed against
         its callees' stubs, and each builder's lvai_generate_vi replaces its own stub at the same
         path. The caller's link holds (measured, docs/build-contract.md §9), so the waves collapse.
@@ -268,8 +271,8 @@ internal sealed class BuildContractTools
         library joins it in the files (`libraryMembership`) - create classes and libraries first,
         with no project holding them open. A class-object terminal carries its owner's class or
         the terminal's `class`. Not stubbed, and built in waves as before: a deeper nesting, kind
-        other than `new`, a VI nobody calls (`skipped` says which). Run it once, before spawning
-        the builders.
+        other than `new`, a VI nobody calls (`skipped` says which). Run it once, in the
+        message that spawns the first agent.
         """)]
     public async Task<string> GenerateContractStubsAsync(
         [Description("Absolute path to the contract JSON (build-contract.json)")] string contractPath,
@@ -326,8 +329,29 @@ internal sealed class BuildContractTools
         var skipped = new JsonArray();
         var failed = new JsonArray();
         var folder = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "contract-stubs");
+        var gate = new object();
 
-        foreach (var vi in selected)
+        void Add(JsonArray list, JsonObject entry) { lock (gate) list.Add((JsonNode)entry); }
+
+        if (selected.Any(v => BuildContract.StubRefusal(v) is null && !File.Exists(v.FullPath))
+            && (setup = AixmlComposer.Locate(out var missing)) is null)
+            return Json.Error("backendNotAvailable",
+                $"The pylabview composer is not available, so no stub was written: {missing}");
+
+        var (typedefs, typedefsFailed) = await CreateTypedefsAsync(doc, timeoutSeconds, ct);
+        if (typedefsFailed)
+            return Json.Document(new JsonObject
+            {
+                ["ok"] = false,
+                ["failedAtStep"] = "typedefs",
+                ["contractPath"] = contractPath,
+                ["typedefs"] = typedefs,
+                ["note"] = "A typedef was not created, so no stub was written: a stub with an unbound copy of its type " +
+                           "would stay (a file is never overwritten). Fix the type in the contract and call again - " +
+                           "what exists is kept.",
+            });
+
+        async Task StubAsync(BuildContract.Vi vi)
         {
             string? reason = BuildContract.StubRefusal(vi);
             if (reason is null && named.Count == 0 && !called.Contains(vi.Index))
@@ -343,7 +367,7 @@ internal sealed class BuildContractTools
                 {
                     var relisted = ClassMemberListing.Ensure(vi.FullPath);
                     if (relisted is { Action: "listed" or "alreadyListed" })
-                        stubbed.Add(new JsonObject
+                        Add(stubbed, new JsonObject
                         {
                             ["vi"] = vi.Path,
                             ["path"] = vi.FullPath,
@@ -352,7 +376,7 @@ internal sealed class BuildContractTools
                             ["classMembership"] = relisted.Fact(),
                         });
                     else
-                        failed.Add(new JsonObject
+                        Add(failed, new JsonObject
                         {
                             ["vi"] = vi.Path,
                             ["errorKind"] = "classMembership",
@@ -361,20 +385,15 @@ internal sealed class BuildContractTools
                                           "file writable, close any project holding it, and run again.",
                             ["classMembership"] = relisted?.Fact(),
                         });
-                    continue;
+                    return;
                 }
                 reason = "exists: a file at this path is never overwritten - it may be the real VI";
             }
             if (reason is not null)
             {
-                skipped.Add(new JsonObject { ["vi"] = vi.Path, ["reason"] = reason });
-                continue;
+                Add(skipped, new JsonObject { ["vi"] = vi.Path, ["reason"] = reason });
+                return;
             }
-
-            if (setup is null && (setup = AixmlComposer.Locate(out var missing)) is null)
-                return Json.Error("backendNotAvailable",
-                    $"The pylabview composer is not available, so no stub was written: {missing}",
-                    new { stubbed });
 
             var pattern = BuildContract.EffectivePattern(vi, doc, station.Pattern, out _);
             Directory.CreateDirectory(folder);
@@ -387,7 +406,7 @@ internal sealed class BuildContractTools
             try
             {
                 AixmlComposer.DefaultPane.Value = pattern;
-                result = await AixmlComposer.ComposeAsync(setup, aixml, vi.FullPath, [], timeoutSeconds, ct);
+                result = await AixmlComposer.ComposeAsync(setup!, aixml, vi.FullPath, [], timeoutSeconds, ct);
             }
             finally
             {
@@ -399,14 +418,14 @@ internal sealed class BuildContractTools
             var listing = result.Written && vi.IsClassMember ? ClassMemberListing.Ensure(vi.FullPath) : null;
             if (listing is not null && listing.Action is not ("listed" or "alreadyListed"))
             {
-                failed.Add(new JsonObject
+                Add(failed, new JsonObject
                 {
                     ["vi"] = vi.Path,
                     ["errorKind"] = "classMembership",
                     ["message"] = $"The stub was written but its class does not list it ({listing.Action}): {listing.Note}",
                     ["classMembership"] = listing.Fact(),
                 });
-                continue;
+                return;
             }
 
             // a member of an EXISTING LIBRARY joins it through lvai_add_to_library's file route (no
@@ -424,14 +443,14 @@ internal sealed class BuildContractTools
                     // a loose stub at the member's path would answer `exists` to the next run and
                     // resolve under the wrong name: it goes
                     try { File.Delete(vi.FullPath); File.Delete(aixml); } catch (IOException) { }
-                    failed.Add(new JsonObject
+                    Add(failed, new JsonObject
                     {
                         ["vi"] = vi.Path,
                         ["errorKind"] = "libraryMembership",
                         ["message"] = $"The stub could not join {vi.Owner} in the files ({why ?? "not verified"}): " +
                                       $"{detail ?? added?["problems"]?.ToJsonString()}. It was removed; its callers wait for the real VI.",
                     });
-                    continue;
+                    return;
                 }
                 joined = new JsonObject { ["library"] = library, ["route"] = "file" };
             }
@@ -469,10 +488,10 @@ internal sealed class BuildContractTools
                                                          : "the .ctl does not exist yet - create the typedefs before the stubs",
                         })]);
                 }
-                stubbed.Add(entry);
+                Add(stubbed, entry);
             }
             else
-                failed.Add(new JsonObject
+                Add(failed, new JsonObject
                 {
                     ["vi"] = vi.Path,
                     ["errorKind"] = result.Kind,
@@ -481,10 +500,19 @@ internal sealed class BuildContractTools
                 });
         }
 
+        // LOOSE STUBS SIDE BY SIDE (2026-12-30: 21 of them took 14 s one after another); a member edits its
+        // class's or library's file, so those go one by one
+        var loose = selected.Where(v => !v.IsClassMember && !v.IsLibraryMember).ToList();
+        await Parallel.ForEachAsync(loose, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct },
+                                    async (vi, _) => await StubAsync(vi));
+        foreach (var vi in selected.Except(loose)) await StubAsync(vi);
+        foreach (var list in new[] { stubbed, skipped, failed }) InContractOrder(list, doc);
+
         var answer = new JsonObject
         {
             ["ok"] = failed.Count == 0,
             ["contractPath"] = contractPath,
+            ["typedefs"] = typedefs,
             ["stubbed"] = stubbed,
             ["skipped"] = skipped,
             ["failed"] = failed,
@@ -496,6 +524,61 @@ internal sealed class BuildContractTools
                   "callees are real; each builder runs mode=verify on its own VIs.",
         };
         return Json.Document(answer);
+    }
+
+    private static void InContractOrder(JsonArray list, BuildContract.Document doc)
+    {
+        var order = doc.Vis.ToDictionary(v => v.Path, v => v.Index, StringComparer.OrdinalIgnoreCase);
+        var sorted = list.OrderBy(e => order.GetValueOrDefault(e!["vi"]!.GetValue<string>())).Select(e => e!.DeepClone()).ToList();
+        list.Clear();
+        foreach (var entry in sorted) list.Add(entry);
+    }
+
+    /// <summary>
+    /// The contract's `typedefs` that do not exist yet, created level by level - inner ones first - and
+    /// listed in the project in one go. In ATM run cold-7 the eleven took eleven calls in three
+    /// messages, 65 s in which no agent worked (docs/cold-build-atm-pc-cold-7.md).
+    /// </summary>
+    private static async Task<(JsonObject? Answer, bool Failed)> CreateTypedefsAsync(
+        BuildContract.Document doc, int timeoutSeconds, CancellationToken ct)
+    {
+        if (doc.Typedefs.Count == 0) return (null, false);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var gate = new object();
+        var created = new JsonArray();
+        var existing = new JsonArray();
+        var failed = new JsonArray();
+        foreach (var level in BuildContract.TypedefLevels(doc))
+        {
+            await Parallel.ForEachAsync(level, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (job, token) =>
+            {
+                if (File.Exists(job.Ctl)) { lock (gate) existing.Add((JsonNode)job.Name); return; }
+                var elements = job.Elements.Count == 0 ? null
+                    : new JsonObject([.. job.Elements.Select(e => KeyValuePair.Create(e.Key, (JsonNode?)e.Value))]).ToJsonString();
+                var made = JsonNode.Parse(await new TypedefCreateTools().CreateTypedefAsync(
+                    job.Ctl, job.Type, elementTypedefsJson: elements, timeoutSeconds: timeoutSeconds, ct: token)) as JsonObject;
+                lock (gate)
+                    if (made?["ok"]?.GetValue<bool>() == true)
+                        created.Add((JsonNode)new JsonObject
+                        {
+                            ["name"] = job.Name,
+                            ["ctl"] = job.Ctl,
+                            ["route"] = made["route"]?.DeepClone(),
+                            ["boundElements"] = new JsonArray([.. job.Elements.Keys.Select(k => (JsonNode)k!)]),
+                        });
+                    else failed.Add((JsonNode)new JsonObject { ["name"] = job.Name, ["ctl"] = job.Ctl, ["answer"] = made?.DeepClone() });
+            });
+            if (failed.Count > 0) break;
+        }
+        var answer = new JsonObject { ["created"] = created, ["existing"] = existing, ["failed"] = failed };
+        if (created.Count > 0 && doc.Project is { Length: > 0 } project && File.Exists(Path.Combine(doc.Root, project)))
+        {
+            var listed = await new TestTools().ListInProjectAsync(Path.GetFullPath(Path.Combine(doc.Root, project)), "Typedefs",
+                [.. created.Select(c => c!["ctl"]!.GetValue<string>())], timeoutSeconds, ct, reopen: false, moveTargetLevel: true);
+            answer["listed"] = listed["added"]?.DeepClone() ?? listed.DeepClone();
+        }
+        answer["ms"] = clock.ElapsedMilliseconds;
+        return (answer, failed.Count > 0);
     }
 
     // ------------------------------------------------------------------ verify

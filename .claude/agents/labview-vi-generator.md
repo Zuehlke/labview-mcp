@@ -384,7 +384,7 @@ the orchestrator has already settled every interface of the application. The con
 specification, not a suggestion:
 
 - **Start with `lvai_check_build_contract mode=plan forBuilder=<your builder name>` and build from
-  its `slice`. Do NOT Read the contract file** - the slice is your VIs, the types they name and a
+  its `slice`: `slice.brief` is your task. Do NOT Read the contract file** - the slice is your VIs, the types they name and a
   ready `<Call>` for every VI they call; the rest is other builders' work.
 - **Read `spec.txt` / `panel.xml` when the prompt names them, never the PDF or the supplied VI.**
 - **Names, types, `conIdx` and `connection` of every terminal come from the contract.** Author the
@@ -395,7 +395,9 @@ specification, not a suggestion:
   that the slice lacks goes to the orchestrator as a question, never as your own assumption.
 - **A callee's terminals come from the contract, not from its file**: `slice.callSkeletons`, or
   `callSkeletonsFor=<names>` for a VI outside your slice - never `lvai_vi_terminals` per callee.
-  The callee may not exist yet; author against the contract anyway and generate once it does.
+  The callee may not exist yet; author against the contract anyway. NEVER ask `mode=callees` before
+  you generate: the stubs are written while you read, and a stub is all a caller needs. It is for
+  what needs the REAL callee - a run, a graft.
 - **A CONTRACT STUB is a VI, not a gap** (`lvai_generate_contract_stubs`, 2026-12-07): a VI whose
   description begins `Contract stub of` and whose diagram says `Contract stub - its builder
   replaces it` has the contract's pane and no logic. YOUR VI at your path may be one: generate

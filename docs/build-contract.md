@@ -70,6 +70,9 @@ Three costs came from interfaces nobody had fixed in advance:
 | `calls` | callees, by qualified name, path or bare name. A name matching no contract VI is taken as an installation VI and listed as `externalCall` |
 | `messages` | optional: every message - command, event, request - one contract VI SENDS and another HANDLES, one entry each (2026-12-08, section 10). `name`; `sentBy` and `handledBy`, a VI name as `calls` writes it, or an array of them; `when`, the sender's CONDITION (`changes to TRUE`, not `on change`); `data`, what the data carries (`none` is an answer); optional `effect`. `when` and `data` are required: they are what the entry is for |
 | `testAgents` | optional (2026-12-25): one entry per agent that only TESTS, `{"builder": "tests-store", "tests": ["Read Accounts.vi", ...]}` - its name and the contract VIs it tests, as `calls` writes them. A builder's name may stand here too when it also tests VIs of others. The VIs named are stubbed even when no VI calls them. Optional `writes` (2026-12-26): the file names of the test VIs it writes. Three agents of ATM run 45 wrote a `Test Error In.vi` and the like, which LabVIEW cannot hold side by side. Without it `slice.testViNames` tells each agent to put its suite's name into every test VI's name. `mode=verify` takes these names too: `exists` or `notBuilt`, no pane compared |
+| `typedefs` | optional (2026-12-30): which of `types` are typedefs, `{"Command": "Controls\\Command.ctl"}`, relative to `root`. `lvai_generate_contract_stubs` creates those that do not exist, inner ones first, and lists them in the project; a field `@Command.Command` at the top of a cluster, or a refnum's element, becomes an instance of that typedef. Every terminal of a `new` VI typed `@Command` or `array{@Command}` is bound to it without a `ctl` of its own |
+| `notes` | optional (2026-12-30): what EVERY agent must know beyond the general brief - a file nobody may write, a rule of the spec |
+| `builders` | optional (2026-12-30): per builder or test agent `{"notes": ..., "folder": ..., "agent": ...}` - what only this one is told, a test agent's folder (default `Tests\<name>`), another agent type than the default (`labview-vi-generator`, or `labview-caraya-unit-test` for one that only tests) |
 | terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection` (`required`, `recommended`, `optional`, or `dynamic` for a class member's dynamic-dispatch class terminal), optional `description`, optional `class` - the `.lvclass` a `ref{UDClassInst}` terminal carries, relative to `root`; a class member's own class terminals need none (section 9f) -, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path ready for the builder's `ctl=`, its backslashes already `\5C` (since 2026-12-26; two of eight agents of ATM run 46 copied the plain path and were refused), and `mode=verify` holds the built pane to it (section 9) |
 
 Unknown keys are refused by name at every level, for the same reason as in every `casesJson`: a
@@ -178,10 +181,10 @@ wave.
       paths: a PDF read by an agent cost about 139 k characters each time, 40 times in 94 runs.
    2. Write `build-contract.json`.
    3. Run `lvai_check_build_contract mode=plan` until `ok`.
-2. **Write the stubs** with `lvai_generate_contract_stubs` (no LabVIEW, since 2026-12-07, §9):
-   every VI another contract VI calls gets a stub with its pane at its path. Then **spawn every
-   builder, waiting for none, but ONE PER MESSAGE** (§5a) with the contract path and its
-   `builder` name; each starts with `mode=plan forBuilder=<name>`. A VI the tool `skipped` (library or class member, class-typed
+2. **In one message: write typedefs and stubs** with `lvai_generate_contract_stubs` (§9) **and spawn
+   the first agent** of the answer's `spawn`. Every VI another contract VI calls gets a stub with
+   its pane at its path. Then **spawn every other
+   builder, waiting for none, but ONE PER MESSAGE** (§5a) with the prompt `spawn` holds; each starts with `mode=plan forBuilder=<name>`. A VI the tool `skipped` (library or class member, class-typed
    terminal, not `new`) is built first, and its callers wait for it as in the waves below.
 3. **At the same time, spawn the main-VI builder** to author its scaffold against the contract.
    It writes AIXML and plans the graft, and generates against its callees' stubs at once (or,
@@ -230,11 +233,15 @@ with `cache_read_input_tokens` of each agent's first request.
 The finding is from run 8 and was lost twice (runs 16 and 24), because this section, the brief and
 the tools' notes said "spawn every builder at once" until 2026-12-21.
 
-**The prompts are FILES in the build folder**, written while the class agent works: `prompts\<builder>.md`
-per agent, with the main builder's graft in its one prompt (§8b), `prompts\drive.json` with the
-`lvai_running_vi` steps. A spawn says only `Read <path> and follow it.` In run 24 writing six prompts
-into the spawn message took about 24 s with no agent running, and a repeated build searched
-transcripts for them (0.6 to 4 min).
+**There are no prompt files** (since 2026-12-30; this section asked for `prompts\<builder>.md` before).
+`mode=plan` answers `spawn` - agent type, order and the whole prompt, two sentences long - and an agent
+reads its task as `slice.brief` in the one call it makes first anyway: the rules every builder or test
+agent follows, then the contract's `notes`, then its own `builders` entry. WHY: in ATM run cold-7 the
+contract was valid at 10:04:54 and the first agent started at 10:06:29. In between stood eleven
+`lvai_create_typedef` calls in three messages, the stubs, and seven prompts whose text was nine tenths
+the same for every application. The typedefs, the stubs and the project's listing of the same contract
+now take ONE call of 11.9 s (11 typedefs, one of them through LabVIEW, 21 stubs), and it runs while the
+first agent reads.
 
 **An agent's end is worth a turn only if something follows from it.** The builder runs `mode=verify`
 on its own VIs and reports the result. A clean report needs no confirming text, no time stamp and no
@@ -595,7 +602,8 @@ the stub's AIXML when the `.ctl` exists, the composer binds it in the file, and 
 `typedefsBound` per stub - or `typedefsNotBound` with the reason (the `.ctl` not there yet; an
 array typedef, which only LabVIEW's Replace binds; a library's typedef was on this list until 2026-12-27). A stub left plain is safe since
 the fix above, but its callers' saved dots are only right once they are regenerated or LabVIEW
-answers for them. So: create the typedefs BEFORE the stubs.
+answers for them. So the typedefs come BEFORE the stubs - with `typedefs` in the contract (2026-12-30) the same call
+creates them first.
 
 ### 9b. A library that is created after the build (2026-12-07)
 

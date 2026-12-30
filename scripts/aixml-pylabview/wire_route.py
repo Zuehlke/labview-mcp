@@ -252,8 +252,10 @@ def route_heap(bd, hotpoints, source_first=True, absolute_owners=(), only=None, 
     -> (signals routed, signals left generic)"""
     g = Geometry(bd, absolute_owners)
     done = left = 0
+    # an XNODE's generated code comes as LabVIEW saved it, its wires' source not first: they stay as drawn (2026-12-30)
+    theirs = {id(s) for x in bd.iter("SL__arrayElement") if x.get("class") == "xNode" for s in x.iter("SL__arrayElement")}
     for s in bd.iter("SL__arrayElement"):
-        if s.get("class") != "signal" or (only is not None and s.get("uid") not in only):
+        if s.get("class") != "signal" or id(s) in theirs or (only is not None and s.get("uid") not in only):
             continue
         tl = s.find("termList")
         if tl is None or len(tl) < 2 or not source_first:

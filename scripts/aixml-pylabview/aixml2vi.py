@@ -89,6 +89,8 @@ SCALARS = {
         ("single", "Float32"), ("extended", "FloatExt"),
         ("complexsingle", "Complex64"), ("complexextended", "ComplexExt"))},
 }
+# the MeasureData of an Express VI and the digital two, whose control the part alone decides (a digital table)
+MEASURE_FLAVORS = {"dynamicdata": "Dynamicdata", "digitaltable": "Digitaldata", "digitalwaveform": "DigitalWaveform"}
 # the styles that make an IMAQ Image control NI Vision's IMAGE DISPLAY (a plugInDDO that DRAWS the
 # image, where the plain refnum control shows only its name) - one per control NI ships in
 # vi.lib\vision\Image Display Controls.llb. Written by the reader, accepted by the composer; NI's
@@ -426,7 +428,8 @@ def _publish(new, target):
 def custom_control_parts(path):
     """(overlay folder, class key, [part keys], None) for the front-panel object of a .ctl, cut off
     the file on first use and cached by path and CONTENT (issue #273) - or (None, None, [], why not)."""
-    content = _file_digest(path)
+    real = resolve.materialize(path) or path
+    content = _file_digest(real)
     if content is None:
         return None, None, [], "the file does not exist"
     norm = os.path.normcase(os.path.abspath(path))
@@ -440,7 +443,7 @@ def custom_control_parts(path):
     try:
         sys.modules.setdefault("aixml2vi", sys.modules[__name__])   # harvest_parts imports us back
         import harvest_parts
-        b = lvheap.Bundle(lvheap.extract(path, tmp))
+        b = lvheap.Bundle(lvheap.extract(real, tmp))
         fpdco = next((e for e in (b.fp.iter("SL__arrayElement") if b.fp is not None else [])
                       if e.get("class") == "fPDCO"), None)
         if fpdco is None:
@@ -478,7 +481,8 @@ def ctl_typedef(path):
     """(the TypeDef a .ctl defines, its owner libraries, None) or (None, [], why not)."""
     # keyed on CONTENT, as _extract_callee: a .ctl replaced with the same size and write time kept
     # its old type in the resident worker (issue #273)
-    content = _file_digest(path)
+    real = resolve.materialize(path) or path        # a member of an .llb container file, too (2026-12-30)
+    content = _file_digest(real)
     if content is None:
         return None, [], "the file does not exist"
     key = (os.path.normcase(os.path.abspath(path)), content)
@@ -486,7 +490,7 @@ def ctl_typedef(path):
         return _CTL_TYPEDEFS[key]
     tmp = tempfile.mkdtemp(prefix="ctl_")
     try:
-        b = lvheap.Bundle(lvheap.extract(path, tmp))
+        b = lvheap.Bundle(lvheap.extract(real, tmp))
         libs = [l.text.strip() for l in b.main.findall("LIBN/Section/Library") if (l.text or "").strip()]
         cons = b.main.find("CONP/Section/TypeDesc")
         tree = b.tree(b.flat_of_consolidated(int(cons.get("TypeID")))) if cons is not None else None
@@ -516,6 +520,32 @@ def _default_bytes(text):
     return data if any(data) else b""
 
 
+def ctl_body_class(path):
+    """The class of the object inside a typedef .ctl's holder - `listbox` where AIXML's int32 would be a numeric - or
+    None. Read off the file once per content."""
+    real = resolve.materialize(path) or path
+    content = _file_digest(real) if path else None
+    if content is None:
+        return None
+    key = (os.path.normcase(os.path.abspath(path)), content)
+    if key not in _CTL_BODIES:
+        tmp = tempfile.mkdtemp(prefix="ctlb_")
+        try:
+            b = lvheap.Bundle(lvheap.extract(real, tmp))
+            ddo = next((e.find("ddo") for e in (b.fp.iter("SL__arrayElement") if b.fp is not None else [])
+                        if e.get("class") == "fPDCO"), None)
+            body = typedef_body(ddo) if ddo is not None and ddo.get("class") == "typeDef" else ddo
+            _CTL_BODIES[key] = body.get("class") if body is not None else None
+        except Exception:       # an unreadable file is composed plain, as ctl_typedef's
+            _CTL_BODIES[key] = None
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return _CTL_BODIES[key]
+
+
+_CTL_BODIES = {}
+
+
 def ctl_default(path):
     """The default value a .ctl gives its instances, as bytes (b"" for the type's own), or None."""
     try:
@@ -529,13 +559,14 @@ def ctl_default(path):
 def ctl_nested_paths(path):
     """{qualified name, lower case, of a typedef INSIDE the .ctl: its absolute path}, from the .ctl's own
     links. A link saved relative to the .ctl's library names it without that library."""
-    key = (os.path.normcase(os.path.abspath(path)), _file_digest(path))
+    real = resolve.materialize(path) or path
+    key = (os.path.normcase(os.path.abspath(path)), _file_digest(real))
     if key not in _CTL_NESTED:
         import vi2aixml             # imports this module, so only here
         tmp = tempfile.mkdtemp(prefix="ctl_")
         out = {}
         try:
-            main = ET.parse(lvheap.extract(path, tmp)).getroot()
+            main = ET.parse(lvheap.extract(real, tmp)).getroot()
             libs = [l.text.strip() for l in main.findall("LIBN/Section/Library") if (l.text or "").strip()]
             for rec in main.iter("TDCC"):
                 qual = [x.text or "" for x in rec.findall("LinkSaveQualName/String")]
@@ -693,7 +724,7 @@ def _with_typedef(tree, model, ctl):
     if held is None:
         raise NotBindable("it holds %s, which wraps no type" % (qual or "a typedef with no name"))
     path = ctl_nested_paths(ctl).get(qual.lower())
-    if path is None or not os.path.isfile(path):
+    if path is None or not resolve.exists(path):
         raise NotBindable("it holds %s, whose file its links do not lead to" % (qual or "a typedef with no name"))
     td, _, why = ctl_typedef(path)
     if td is None:
@@ -884,9 +915,31 @@ def set_caption(ddo, text, shown, alloc):
         _set_flag(lab, FP_HIDDEN_BIT, True)
 
 
-#: The text a button's palette object shows by itself; a look not named here shows none.
-BUTTON_TEXT = {21738: "OK", 21739: "Cancel", 21230: "STOP"}
+#: The texts a button's palette object shows by itself, as its part in parts/ has them (a test holds the two together);
+#: a look not named here shows none. The system looks were missing until 2026-12-30: a checkbox whose text its author
+#: had hidden came back reading OFF/ON.
+BUTTON_TEXT = {21738: ["OK"], 21739: ["Cancel"], 21230: ["STOP"], 3127: ["STOP"], 3128: ["STOP"], 3130: ["OK"], 3131: ["Cancel"],
+               21015: ["OFF", "ON"], 3122: ["OFF", "ON"], 3123: ["OFF", "ON"], 3124: ["OFF", "ON"], 3125: ["OFF", "ON"],
+               21924: ["OFF/ON"], 3106: ["OFF/ON"], 3107: ["OFF/ON"], 3117: ["OFF/ON"], 3132: ["OFF/ON"], 3133: ["OFF/ON"]}
 BUTTON_TEXT_PART_ID = "22"
+
+
+def in_element_order(rec):
+    """Every record under a front-panel one, a cluster's fields in the ELEMENT order: its z list runs the other way or
+    any way at all, so an edit that changed nothing listed a cluster's Booleans in another order (2026-12-30)."""
+    yield rec
+    order = {e.get("uid"): i for i, e in enumerate(rec.find("ddoList") if rec.find("ddoList") is not None else [])}
+    for kid in rec:
+        if order and kid.tag == "paneHierarchy" and kid.find("zPlaneList") is not None:
+            for field in sorted(kid.find("zPlaneList"), key=lambda f: order.get(f.get("uid"), len(order))):
+                yield from in_element_order(field)
+        else:
+            yield from in_element_order(kid)
+
+
+def inner_booleans(rec):
+    """The Booleans inside a cluster's record, in element order; a stdBool with a partID is a part of another control."""
+    return [r for r in in_element_order(rec) if r is not rec and r.get("class") == "stdBool" and r.find("partID") is None]
 
 
 def _button_text_part(ddo):
@@ -1363,20 +1416,45 @@ def read_unit(ddo, tree, constant=False):
     return text
 
 
+def inner_numbers(rec):
+    """The numbers inside a container's record, in element order."""
+    return [r for r in in_element_order(rec) if r is not rec and r.get("class") == "stdNum" and r.find("partID") is None]
+
+
+def set_inner_units(c, ddo, given):
+    """The units `<?lvmcp innerunit?>` names, [(place, unit)], shown on the numbers inside a container."""
+    inside = inner_numbers(ddo)
+    for at, unit in given:
+        if at < len(inside) and not set_unit_label(inside[at], unit):       # fewer: the edit took fields away
+            # a map's or an array's element is cut without a unit label: the plain numeric's, right of the number
+            donor = c.instantiate("fpdco/stdNum/ctl/UnitFloat64")
+            label = _unit_label(donor[0].find("ddo"))[0] if donor is not None else None
+            if label is None:
+                continue
+            label.set("uid", str(c.alloc()))
+            (t, l, b, r), num = lvheap.parse_bounds(label.findtext("bounds")), inside[at]
+            _, nl, nb, nr = lvheap.parse_bounds(num.findtext("bounds"))
+            label.find("bounds").text = lvheap.fmt_bounds((0, nr - nl, b - t, nr - nl + r - l))
+            num.find("partsList").insert(0, label)
+            num.find("partsList").set("elements", str(len(num.find("partsList"))))
+            set_unit_label(num, unit)
+
+
 def inner_units(ddo, tree):
-    """[(field, unit)] of the numbers INSIDE a cluster, map or array of clusters that show a unit which is
-    not one of the type's base units: unit= has a word for a number of its own only (2026-12-25)."""
+    """[(place, field, unit)] of the numbers INSIDE a cluster, map or array of clusters that show a unit which is
+    not one of the type's base units: unit= has a word for a number of its own only (2026-12-25). The place counts the
+    numbers in element order (inner_numbers); `<?lvmcp innerunit?>` carries it (2026-12-30)."""
     own, out = _unit_label(ddo)[0], []
     base = {unit_label_text(u) for u in (tree.iter() if tree is not None else ()) if u.find("PhysUnit") is not None}
-    for rec in ddo.iter() if base else ():
-        parts = {p.findtext("partID"): p for p in (rec.find("partsList") if rec.get("class") == "stdNum" else None) or ()}
+    for at, rec in enumerate(inner_numbers(ddo) if base else ()):
+        parts = {p.findtext("partID"): p for p in (rec.find("partsList") if rec.find("partsList") is not None else ())}
         part = parts.get("65")
         if part is None or part is own or int(part.findtext("objFlags") or 0) & 8:
             continue
         text = lvheap.pylv_to_text((part.findtext("textRec/text") or "").strip('"'))
         if text.strip() and text not in base:
             name = parts["16"].findtext("textRec/text") if "16" in parts else None
-            out.append((lvheap.pylv_to_text((name or "").strip('"')).strip("\0"), text))
+            out.append((at, lvheap.pylv_to_text((name or "").strip('"')).strip("\0"), text))
     return out
 
 
@@ -1479,7 +1557,7 @@ IMAGE_DISPLAY_STYLES = {
 }
 # type key (lvheap.type_key) -> the front-panel class of its object
 DDO_OF_KEY = {v[0]: v[1] for v in SCALARS.values()}
-DDO_OF_KEY.update({"Refnum.LVObjCtl": "stdRefNum", "Refnum.VisaRef": "stdRefNum", "Refnum.UsrDefndTag": "stdRefNum",
+DDO_OF_KEY.update({"Refnum.LVObjCtl": "stdRefNum", "Refnum.DotNet": "stdRefNum", "Refnum.VisaRef": "stdRefNum", "Refnum.UsrDefndTag": "stdRefNum",
                    # NI Vision's IMAQ Image (a tag FLATTEN refnum): the same refnum object (2026-11-13)
                    "Refnum.UsrDefTagFlt": "stdRefNum",
                    "Refnum.IVIRef": "stdRefNum",
@@ -2038,13 +2116,13 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         for uid in sorted(kv, key=lambda k: int(k, 16)):
             ET.SubElement(el, "Item", {"UID": "0x%02X" % int(uid, 16), "ClassID": kv[uid].strip("{}")})
         return el
-    md = re.fullmatch(r"ref\{DotNet\}\{(.+)\}", aixml_type, re.S)
+    md = re.fullmatch(r"ref\{(DotNet|DotNetCore)\}\{(.+)\}", aixml_type, re.S)
     if md:
         # a .NET REFNUM of one class: ref{DotNet}{<assembly-qualified name>}. VCTP holds it with
         # the assembly's Version zeroed (NI's Task Monitor Using .NET Objects.vi: 4.0.0.0 in the
         # constructor's dnetItemInfo, 0.0.0.0 in the type), dNetFlags 0x00 (2026-12-10)
-        el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "DotNet", "dNetFlags": "0x00",
-                                     "dNetTypeName": dotnet_vctp_name(md.group(1)), "Format": "inline"})
+        el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": md.group(1), "dNetFlags": "0x00",
+                                     "dNetTypeName": dotnet_vctp_name(md.group(2)), "Format": "inline"})
         if label:
             el.set("Label", label)
         return el
@@ -2191,8 +2269,8 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         el.append(_void_variant())
     elif aixml_type == "picture":
         el = ET.Element("TypeDesc", {"Type": "Picture", "Prop1": "0xFFFFFFFF", "Format": "inline"})
-    elif aixml_type == "dynamicdata":
-        el = ET.Element("TypeDesc", {"Type": "MeasureData", "Flavor": "Dynamicdata", "Format": "inline"})
+    elif aixml_type in MEASURE_FLAVORS:
+        el = ET.Element("TypeDesc", {"Type": "MeasureData", "Flavor": MEASURE_FLAVORS[aixml_type], "Format": "inline"})
     elif aixml_type == "string{utf8}":
         # a UTF-8 string: the string type with Bit3 set, as VCTP holds it and NI's export spells
         # it (Multilingual Temperature Monitor.vi, 2026-11-06)
@@ -2651,7 +2729,7 @@ def unverified_wire_type(tree):
         # and its waveform out into a second call, no insanity (t207, 2026-11-08). The other
         # integer, single and complex flavors are typed since the same day and not measured
         return None if tree.get("Flavor") in ("Float64Waveform", "TimeStamp", "Dynamicdata", "Complex128Waveform",
-                                              "Int8Waveform", "FloatExtWaveform") \
+                                              "Int8Waveform", "FloatExtWaveform", "Digitaldata", "DigitalWaveform") \
             else "MeasureData." + (tree.get("Flavor") or "")
     if t == "Refnum":
         # TDMSFile: t109, TDMS Open -> TDMS Close, file written and path back (2026-10-10)
@@ -2697,7 +2775,7 @@ def unverified_wire_type(tree):
         if tree.get("RefType") == "AutoRef":
             # ActiveX: Automation Open -> Close Reference on the Scripting Runtime ran (t279)
             return None if tree.find("Item") is not None else "Refnum.ActiveX"
-        if tree.get("RefType") == "DotNet":
+        if tree.get("RefType") in ("DotNet", "DotNetCore"):
             return None if tree.get("dNetTypeName") else "Refnum.DotNet"
         if tree.get("RefType") not in ("LVObjCtl", "VisaRef", "IVIRef", "UsrDefndTag", "UsrDefTagFlt", "TDMSFile", "UDClassInst",
                                        "UserEvent", "EventReg", "Callback", "Menu", "Queue", "ByteStream", "NotifierRef",
@@ -3807,6 +3885,11 @@ def unescape(s):
 # Connection is the same kind of node, sharedVariableDynamicOpen with ResID 5CE3 = 23779; Read
 # Variable is sharedVariableDynamicRead 5CE5 (request of 2026-11-28, point 6; parts cut from NI's
 # `Shared Variable Client - Variable API.vi`, 2026-11-29).
+# the nodes composed as the object the reader carried (<?lvmcp xnode?>), AIXML having no words for what they hold
+CARRIED_NODES = ("Shared Variable", "State Diagram Transition", "Timed Loop Node")
+# a Timed Loop's data nodes, by the heap field that names each: the node in front of the loop, the one after it, the
+# left and the right one inside
+TIMED_LOOP_NODES = ("configNode", "outputNode", "timeDataNodeDMux", "timeDataNodeMux")
 PRIM_CLASSES = ("prim", "sharedVariableDynamicRead", "sharedVariableDynamicWrite", "sharedVariableDynamicOpen")
 
 
@@ -4093,8 +4176,10 @@ def _shape(tree):
     tree = typedef_inner(tree)
     if tree.get("Type") == "Cluster":
         return [_shape(f) for f in fields(tree)]
-    if tree.get("Flavor") in WAVEFORM_Y:
-        return [None, None, ("arr", None)]      # t0, dt, Y (waveform_hex)
+    if is_wave(tree):
+        return [None, None, _shape(wave_y(tree))]      # t0, dt, Y (waveform_hex)
+    if tree.get("Flavor") == "Digitaldata":
+        return _shape(digital_tree())
     if tree.get("Type") == "Array":
         inner = _shape(elem_of(tree))
         for _ in tree.findall("Dimension"):
@@ -4209,7 +4294,7 @@ def _flat(tree, value):
             vals = []
         ndims = len(tree.findall("Dimension"))
         elem = elem_of(tree)
-        compound = elem.get("Type") in ("Cluster", "Array") or elem.get("Flavor") in WAVEFORM_Y
+        compound = elem.get("Type") in ("Cluster", "Array") or elem.get("Flavor") == "Digitaldata" or is_wave(elem)
         dims, cur = [], vals
         for _ in range(ndims):
             dims.append(len(cur) if isinstance(cur, list) else 0)
@@ -4230,8 +4315,10 @@ def _flat(tree, value):
             return [x for item in v for x in leaves(item, depth - 1, shape[1:])]
         return "".join(struct.pack(">i", d).hex().upper() for d in dims) + \
             "".join(_flat(elem, x) for x in leaves(vals, ndims, dims))
-    if tree.get("Flavor") in WAVEFORM_Y:
+    if is_wave(tree):
         return waveform_hex(tree, value)
+    if tree.get("Flavor") == "Digitaldata":
+        return _flat(digital_tree(), value)
     if isinstance(value, list):
         raise _bad_literal(tree, value, "a list where a scalar belongs")
     if t in ENUM_BASE.values():
@@ -4420,6 +4507,27 @@ def timestamp_hex(text, tree=None):
 WAVEFORM_TAIL = "00" * 9 + "2600800000000001000400000001000000000000"
 
 
+def digital_tree():
+    """What digital data flattens as: its transitions (int32, usually none) and its samples, one row of uint8 a
+    sample and one column a signal. Read off NI's Append Digital Data By Sample.vi, 2026-12-30."""
+    return ET.fromstring('<TypeDesc Type="Cluster"><TypeDesc Type="Array"><Dimension/><TypeDesc Type="NumInt32"/></TypeDesc>'
+                         '<TypeDesc Type="Array"><Dimension/><Dimension/><TypeDesc Type="NumUInt8"/></TypeDesc></TypeDesc>')
+
+
+def is_wave(tree):
+    return tree.get("Type") == "MeasureData" and (tree.get("Flavor") in WAVEFORM_Y or tree.get("Flavor") == "DigitalWaveform")
+
+
+def wave_y(tree):
+    """The type a waveform's Y flattens as: an array of samples, or digital data."""
+    if tree.get("Flavor") == "DigitalWaveform":
+        return digital_tree()
+    y = ET.Element("TypeDesc", {"Type": "Array"})
+    ET.SubElement(y, "Dimension")
+    ET.SubElement(y, "TypeDesc", {"Type": SCALARS[WAVEFORM_Y[tree.get("Flavor")]][0]})
+    return y
+
+
 def waveform_hex(tree, value):
     """An analog waveform's literal `[t0,dt,[Y,...]]` - OUR extension, as a timestamp's is: NI's export
     writes every waveform empty, and Resampling a Waveform (single-shot).vi lost its demo data.
@@ -4434,15 +4542,19 @@ def waveform_hex(tree, value):
                  or isinstance(vals[1], list)):
         raise _bad_literal(tree, value, "a waveform is written [t0,dt,[Y,...]]")
     t0, dt, ys = vals or ["", "", []]
-    y = ET.Element("TypeDesc", {"Type": SCALARS[WAVEFORM_Y[tree.get("Flavor")]][0]})
     return (timestamp_hex(_text(t0), tree) + struct.pack(">d", float(dt.strip() or 1)).hex().upper()
-            + struct.pack(">i", len(ys)).hex().upper() + "".join(_flat(y, v) for v in ys) + WAVEFORM_TAIL)
+            + _flat(wave_y(tree), ys) + WAVEFORM_TAIL)
 
 
 def _const_value(tree, value):
     t = tree.get("Type")
-    if t == "MeasureData" and tree.get("Flavor") in WAVEFORM_Y:
-        return waveform_hex(tree, value)
+    if t == "MeasureData" and tree.get("Flavor") != "TimeStamp":
+        if is_wave(tree):
+            return waveform_hex(tree, value)
+        if tree.get("Flavor") == "Digitaldata":
+            return _flat(digital_tree(), value)
+        if tree.get("Flavor") == "Dynamicdata" and not value:
+            return "00000000"       # no signals (12 constants of NI's examples)
     if t == "FixedPoint":
         return fixed_hex(tree, value)
     if t.startswith("Unit") and tree.find("PhysUnit") is not None:
@@ -4896,6 +5008,7 @@ class Composer:
         self.tidy_consts = []        # (diagram constant ddo, 1D array element count or None, label shown)
         self.tidy_codes = 0          # white-space string constants switched to '\' codes
         self.tidy_icons = 0          # cluster constants viewed as an icon
+        self.tidy_cut = 0            # array constants that show fewer elements than they hold
         self.tcpi = {}             # .lvclass path -> {"qual", "lib_ref", "uids": [adapted input term uid]}
         self.class_props = {}        # .lvclass path -> {"qual", "lib_ref", "items": [(VI name, propItem uid, accessor key)]}
         self._lib_versions = {}      # library file -> the version attributes of a link to its member
@@ -5330,7 +5443,14 @@ class Composer:
                           "dynamic": "Array.MeasureData.Float64Waveform"},
         "stdGraph21719": {"array2": "Array2.NumFloat64"},
         "stdGraph21720": {"array2": "Array2.NumFloat64"},
+        # the Fuse palette's waveform graph, chart, XY graph and intensity graph: the same objects under another
+        # style id. A Fuse chart of a cluster came back as a cluster (Multilingual Temperature Monitor.vi, 2026-12-30)
+        "stdGraph3500": {"cluster": "Cluster", "array": "Array.NumFloat64", "clusters": "Array.Cluster"},
+        "stdGraph3501": {"scalar": "NumFloat64", "cluster": "NumFloat64", "array": "Array.NumFloat64"},
+        "stdGraph3504": {"clusters": "Array.Cluster"},
+        "stdGraph3509": {"array2": "Array2.NumFloat64"},
     }
+    FUSE_GRAPHS = {"stdGraph3500": "stdGraph21703", "stdGraph3501": "stdGraph21717", "stdGraph3504": "stdGraph21716"}
 
     def _graph_donor(self, force, tree):
         """The part a graph or chart of a type with NO part of its own is retyped from, or None. The data
@@ -5339,9 +5459,10 @@ class Composer:
         read off NI's charts of int32, int16, single and clusters of doubles (2026-12-24). Until then an
         int32 chart was composed as a plain number: 66 of 1289 NI examples lost a graph that way, and 12 more
         were refused for a property node bound to one. Only shapes such a graph accepts are taken."""
-        donors = self.GRAPH_DONORS.get(force)
+        donors, own = self.GRAPH_DONORS.get(force), force
         if donors is None or tree is None:
             return None
+        force = self.FUSE_GRAPHS.get(force, force)
 
         def number(t):
             k = t.get("Type") or ""
@@ -5375,7 +5496,7 @@ class Composer:
             kind = "dynamic"
         if kind not in donors:
             return None
-        key = "fpdco/%s/ind/%s" % (force, donors[kind])
+        key = "fpdco/%s/ind/%s" % (own, donors[kind])
         return key if self.parts.get(key) is not None else None
 
     def _graph_history_tid(self, donor, tree):
@@ -5634,6 +5755,8 @@ class Composer:
             return (holder if tag is None else ddo), src, h, w
         # scalars and enums: a front-panel or constant part's ddo, or an array element's
         tkey = lvheap.type_key(tree)
+        if tkey == "Refnum.DotNetCore":
+            tkey = "Refnum.DotNet"      # the same object, its type says which
         ddo_class = DDO_OF_KEY.get(tkey) or ("stdTag" if tkey.startswith("Tag.") else None)
         if is_enum(tree):
             ddo_class = "stdRing"
@@ -6250,7 +6373,8 @@ class Composer:
         if annex is not None:
             own = copy.deepcopy(annex)
             own.set("uid", str(self.alloc()))
-            if fp and own.find("rsrcID") is not None:
+            # (a listbox keeps its own: 21791 is what makes it a MULTICOLUMN one, AF Coffee Shop's Status Display)
+            if fp and own.find("rsrcID") is not None and ddo.get("class") not in LISTBOX_REF:
                 own.remove(own.find("rsrcID"))
             parts.remove(annex)
             parts.append(own)
@@ -6315,11 +6439,43 @@ class Composer:
         if holds_typedef(inner):
             self._bind_inside(where, ddo, inner, unescape(ctl), in_refnum=in_refnum)
 
+    def _uses_assembly(self, asm, uids=(), core=False):
+        """`asm` (`Name, Version=..., Culture=..., PublicKeyToken=...`) is linked, and used by the diagram objects `uids`."""
+        self.dotnet_assemblies = getattr(self, "dotnet_assemblies", set())
+        self.dotnet_users = getattr(self, "dotnet_users", {})
+        name = asm.split(",")[0].strip()
+        real = next((a for a in self.dotnet_assemblies if a.split(",")[0].strip() == name), None)
+        if real is None or "Version=0.0.0.0" in real and "Version=0.0.0.0" not in asm:
+            self.dotnet_assemblies.discard(real)
+            self.dotnet_assemblies.add(asm)
+            if real is not None and real in self.dotnet_users:
+                self.dotnet_users[asm] = self.dotnet_users.pop(real)
+            real = asm
+        self.dotnet_users.setdefault(real, []).extend(uids)
+        if core:
+            self.dotnet_core = getattr(self, "dotnet_core", set()) | {name}
+
+    def _dotnet_refnums(self):
+        """[(ddo uid, assembly, .NET Core?)] of the panel's .NET refnums: NI's EventHappened.vi, a callback whose
+        `Control Ref` is all of .NET it has, links the assembly for the VI and names the control's ddo (2026-12-30)."""
+        out = []
+        for el in self.doc.iter():
+            m = re.fullmatch(r"ref\{(DotNet|DotNetCore)\}\{(.+)\}", el.get("type") or "", re.S) \
+                if el.tag in ("Control", "Indicator") else None
+            info = self._fp_info_of(unescape(el.get("_name"))) if m else None
+            if info is not None and "," in m.group(2):
+                out.append((int(info[2].find("ddo").get("uid")), ", ".join(x.strip() for x in m.group(2).split(",")[1:]),
+                            m.group(1) == "DotNetCore"))
+        return out
+
     def write_dotnet_links(self, lvin):
         """DNVA ("VI To Assembly Object Ref") in LIvi, one per .NET assembly a Constructor Node
         names: the qualified name is the assembly's name, version 0.0.0.0, culture and public key
         token, the path empty for an assembly from the GAC, and a VILSPathRef of thirteen empty
         strings - as NI's Task Monitor Using .NET Objects.vi holds System."""
+        panel = self._dotnet_refnums()
+        for _, asm, core in panel:
+            self._uses_assembly(asm, core=core)
         for aqn in sorted(getattr(self, "dotnet_assemblies", ())):
             parts = [x.strip() for x in aqn.split(",")]
             name = parts[0]
@@ -6331,11 +6487,12 @@ class Composer:
                 # Passing Data to a .NET Event Callback.vi names EventExample.DLL with its real
                 # version, the absolute path and the path relative to the VI - looked for here
                 # beside the VI and in the search folders (2026-12-11)
-                dll = self.find_assembly(name)
+                dll = self.find_assembly(name) or self.dotnet_files.get(name.lower())
                 if dll is None:
                     raise Unsupported(".NET assembly %s: a private assembly (PublicKeyToken=null) is found by "
                                       "its file - %s.dll beside the VI or in a search folder" % (name, name))
-            rec = ET.SubElement(lvin, "DNVA", {"LinkSaveFlag": "0"})
+            core = name in getattr(self, "dotnet_core", ())
+            rec = ET.SubElement(lvin, "DNVC" if core else "DNVA", {"LinkSaveFlag": "0"})
             q = ET.SubElement(rec, "LinkSaveQualName")
             for x in (name, kv.get("Version", "0.0.0.0") if dll else "0.0.0.0", kv.get("Culture", "neutral"), token):
                 ET.SubElement(q, "String").text = x
@@ -6357,10 +6514,13 @@ class Composer:
             # DNDA in the diagram's links, the objects that USE the private assembly - NI's
             # example lists its Constructor Node and the event source row of its Register Event
             # Callback; NI's Task Monitor, whose assembly is System's from the GAC, has none
-            users = sorted(set(getattr(self, "dotnet_users", {}).get(", ".join(parts[1:]), ())))
-            bdhp = self.main.find("LIbd/Section/BDHP")
-            if users and bdhp is not None:
-                d = ET.SubElement(bdhp, "DNDA", {"LinkSaveFlag": "0", "VILinkLibVersion": "1", "VILinkFieldA": "0",
+            users = getattr(self, "dotnet_users", {})
+            users = sorted({u for key in (aqn, ", ".join(parts[1:])) for u in users.get(key, ())})
+            shown = sorted({u for u, asm, _ in panel if asm.split(",")[0] == name and not core})
+            for holder, users in ((self.main.find("LIfp/Section/FPHP"), shown), (self.main.find("LIbd/Section/BDHP"), users)):
+                if not users or holder is None:
+                    continue
+                d = ET.SubElement(holder, "DNCL" if core else "DNDA", {"LinkSaveFlag": "0", "VILinkLibVersion": "1", "VILinkFieldA": "0",
                                                   "VILinkField4": "2", "VILinkFieldB": "", "VILinkFieldC": "",
                                                   "VILinkFieldD": "0", "TypedLinkFlags": "0"})
                 q2 = ET.SubElement(d, "LinkSaveQualName")
@@ -6574,7 +6734,9 @@ class Composer:
                                   % (el.tag, name, ex))
         elif not custom or custom == PALETTE_FORCE and el.get("palette"):
             bound = self._typedef_binding(el, tree, name, "control",
-                                          plain_look=force in (None, "stdRing") and not xctl and look_key is None)
+                                          plain_look=(force in (None, "stdRing") or force is not None
+                                                      and force == ctl_body_class(unescape(el.get("ctl") or "")))
+                                          and not xctl and look_key is None)
         if bound is not None:
             self.typedef_binds.append(("fp", fpdco, fpdco.find("ddo"), bound, self._bound_ctl(el, bound)))
         self._listbox_rsrc = None
@@ -6631,6 +6793,15 @@ class Composer:
             # action is style='s alone, absent being Switch When Pressed, as the reader writes it
             f = ddo.find("objFlags")
             f.text = str(int(f.text or 0) & ~MECHANICAL_ACTION_MASK)
+        set_inner_units(self, ddo, getattr(self, "units_inside", {}).get(el.get("uid"), []))
+        for at, action in getattr(self, "inner_actions", {}).get(el.get("uid"), []):
+            inside = inner_booleans(ddo)
+            if at < len(inside) and action in MECHANICAL_ACTIONS:       # fewer: the edit took fields away
+                f = inside[at].find("objFlags")
+                if f is None:
+                    f = ET.Element("objFlags")
+                    inside[at].insert(0, f)
+                f.text = str((int(f.text or 0) & ~MECHANICAL_ACTION_MASK) | MECHANICAL_ACTIONS[action])
         # visible= / disabled=: the control record's own objFlags (FP_DISABLED says where)
         set_fp_state(ddo, *fp_state_wanted(el))
         # format=: the number label's format string (FORMAT_DEFAULTS says where), over the default
@@ -7077,6 +7248,7 @@ class Composer:
         unit = unit_wanted(el, tree)
         if unit is not None and not set_unit_label(ddo, unit):
             raise Unsupported("Constant %r: unit= on a constant whose part has no unit label" % name)
+        set_inner_units(self, ddo, getattr(self, "units_inside", {}).get(el.get("uid"), []))
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": term.get("uid")}))
         diag.srn_terms.append(term)
         self.ends[(el.get("uid"), "value")] = (term.get("uid"), diag)
@@ -7349,6 +7521,7 @@ class Composer:
             self._codes_display(text)
         elif cls == "stdString":
             lines = unescape(value or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            lines = [w for l in lines for w in self._wrapped(l, self.STRING_MOST_WIDE)]
         else:
             lines = [numeric_display(value, t)]
         tw = max(10 if cls == "stdString" else 11,
@@ -7392,6 +7565,32 @@ class Composer:
     CODES = {" ": "\\s", "\t": "\\t", "\r": "\\r", "\n": "\\n"}
     ARRAY_MOST_SHOWN = 20
 
+    # NO CONSTANT DECIDES THE WIDTH OF A DIAGRAM (2026-12-30). In ATM run cold-7 all three test agents
+    # generated their VIs a second time because a table of clusters lay on the diagram with every row
+    # shown, side by side, and a file's text on one line. A string wraps at this width, its box as many
+    # lines tall; an array shows the elements that fit into this width and holds the rest.
+    STRING_MOST_WIDE = 400
+    ARRAY_MOST_WIDE = 480
+
+    @staticmethod
+    def _wrapped(line, most):
+        """`line` as LabVIEW breaks it in a box `most` px wide: at spaces, a longer word inside itself."""
+        if text_width(line) <= most:
+            return [line]
+        out, cur = [], ""
+        for word in re.findall(r"\S+\s*|\s+", line):
+            if cur and text_width((cur + word).rstrip()) > most:
+                out.append(cur)
+                cur = ""
+            while text_width(word.rstrip()) > most:
+                n = len(word)
+                while n > 1 and text_width(word[:n]) > most:
+                    n -= 1
+                out.append(word[:n])
+                word = word[n:]
+            cur += word
+        return out + [cur] if cur else out
+
     @classmethod
     def _white_space_only(cls, s):
         """The helper's test: not empty, and Match Pattern `[~ \\t\\r\\n]` finds nothing."""
@@ -7430,6 +7629,8 @@ class Composer:
         self.report.append("constants tidied: %d of %d labels hidden, %d strings as codes, %d arrays sized"
                            ", %d clusters as icons, %d labels shown (labelVisible)"
                            % (hidden, len(self.tidy_consts), self.tidy_codes, sized, self.tidy_icons, shown))
+        if self.tidy_cut:
+            self.report.append("array constants showing only their first elements: %d" % self.tidy_cut)
 
     @staticmethod
     def _show_label(ddo):
@@ -7482,12 +7683,14 @@ class Composer:
     def _size_array(self, ddo, count):
         """A 1D array constant showing `count` elements (1..20): the element area 28/38 widened, the
         last-element marks 39/44 and the frame 9 moved along, the object's right edge with them."""
-        n = max(1, min(self.ARRAY_MOST_SHOWN, count))
         inner = ddo.find("ddo")
         parts = {p.findtext("partID"): p for p in ddo.find("partsList") if p.find("bounds") is not None}
         if inner is None or not all(k in parts for k in ("28", "38", "39", "44", "9")):
             return False
         it, il, ib, ir = lvheap.parse_bounds(inner.findtext("bounds"))
+        fit = self.ARRAY_MOST_WIDE // max(1, ir - il)
+        n = max(1, min(self.ARRAY_MOST_SHOWN, count, fit))
+        self.tidy_cut += n < count
         area = lvheap.parse_bounds(parts["28"].findtext("bounds"))
         shown = (area[3] - area[1]) // max(1, ir - il)
         grow = (n - shown) * (ir - il)
@@ -7916,6 +8119,11 @@ class Composer:
     def add_node(self, el):
         name = unescape(el.get("_name"))
         rid = self.prim_by_name.get(name)
+        if name in CARRIED_NODES:
+            if el.get("uid") in getattr(self, "xnode_given", {}):
+                return self.add_xnode(el)
+            raise Unsupported("Node %r %s: it is composed from the node vi2aixml carries after </VI> (<?lvmcp xnode "
+                              "uid=...?>) alone, and this document has none for it" % (name, el.get("uid")))
         if rid is None:
             if name in self.XNODE_CALL_ROUTES:
                 raise Unsupported("Node %r is an XNode, not a primitive - Call %r instead (the VI that "
@@ -10942,9 +11150,14 @@ class Composer:
         own termList, the inner one in the inner diagram's sRN with a bare <dco uid=lpTun/>.
         A plain input tunnel's DCO has objFlags 2048, a plain output's 2049 (bit 0 = output);
         an INDEXING tunnel adds TunnelType 01 and an innerLpTunDCO and is not composed yet."""
-        kind = {"While Loop": "whileLoop", "For Loop": "forLoop"}.get(el.get("_name"))
+        kind = {"While Loop": "whileLoop", "For Loop": "forLoop", "Timed Loop": "whileLoop"}.get(el.get("_name"))
         if kind is None:
             raise Unsupported("structure %r is not composable yet" % el.get("_name"))
+        timed = self.timed_given.get(el.get("uid")) if el.get("_name") == "Timed Loop" else None
+        if timed is None and el.get("_name") == "Timed Loop":
+            raise Unsupported("Structure %s: a Timed Loop is composed with the four data nodes vi2aixml carries after </VI> "
+                              "(<?lvmcp timedloop?>), and this document has none for it - copy the loop from an export of a "
+                              "VI that has one" % el.get("uid"))
         parent = self.diag_of(el)
         shell = "struct/%s" % kind
         if kind == "forLoop" and any(c.tag == "Condition" for c in el):
@@ -11011,6 +11224,9 @@ class Composer:
         elif el.get("workersin") or el.get("workersout"):
             raise Unsupported('For Loop %s: workersin and workersout are P, which only a parallel loop has - write '
                               '<?lvmcp parallel uid="%s" workers="N"?> after </VI>' % (el.get("uid"), el.get("uid")))
+        if timed is not None:
+            loop.set("class", "timeLoop")
+            self.timed_loops.append((loop, timed))
         parent.nodes.append(loop)
         parent.z.insert(0, ET.Element("SL__arrayElement", {"uid": loop.get("uid")}))
         parent.placed.append((loop, el))
@@ -11028,6 +11244,72 @@ class Composer:
         if count:
             self.net_type[count] = ET.Element("TypeDesc", {"Type": "NumInt32", "Prop1": "0", "Format": "inline"})
         self.report.append("Structure %r <- %s" % (el.get("_name"), src))
+
+    def _timing_type(self, given):
+        """What a Timed Loop's timing tunnels carry: the type of `Timing` on the node in front of it."""
+        def bare(tree):
+            tree = typedef_inner(tree)
+            out = ET.Element("TypeDesc", {k: v for k, v in tree.attrib.items() if k not in ("Label", "Nested")})
+            for c in tree:
+                if c.tag != "Label":
+                    out.append(bare(c) if c.tag == "TypeDesc" else copy.deepcopy(c))
+            return out
+        cp = ET.fromstring(self.xnode_given.get(given.get("configNode")) or "<x/>")
+        for t in cp.findall("termList/SL__arrayElement"):
+            if t.get("lvmcp_name") == "Timing" and t.find("dco/typeDesc/TypeDesc") is not None:
+                return bare(t.find("dco/typeDesc/TypeDesc"))
+        return None
+
+    def _timing_tunnel(self, dco, outer, inner, d):
+        """The tunnel of a TIMED LOOP that passes its timing to or from a data node: an lTiming, not an lpTun - on the
+        loop's upper corners, in no tunnelList (NI's Timed Loop examples, 7 loops, 2026-12-30)."""
+        for c in list(dco):
+            if c.tag not in ("termList", "typeDesc"):
+                dco.remove(c)
+        dco.set("class", "lTiming")
+        flags = ET.Element("objFlags")
+        flags.text = "65544" if d == "in" else "9"
+        dco.insert(0, flags)
+        if d == "in":
+            ET.SubElement(dco, "dsw").text = "2048"
+        ET.SubElement(dco, "termBounds").text = "(0, 0, 14, 14)"
+        ET.SubElement(dco, "termBMPs").text = "215"
+        for term, value in ((outer, 8683584 if d == "in" else 8388672), (inner, 131072 if d == "in" else 163840)):
+            f = term.find("objFlags")
+            if f is None:
+                f = ET.Element("objFlags")
+                term.insert(0, f)
+            f.text = str(value)
+
+    def finish_timed_loops(self):
+        """Each Timed Loop names its two timing DCOs and its four data nodes, each data node its loop (slaveOwner) -
+        numbers final only once all of them are placed - and the right timing tunnel sits in the right corner."""
+        for loop, given in self.timed_loops:
+            fields = {}
+            for k in TIMED_LOOP_NODES:
+                node = self.carried_nodes.get(given.get(k))
+                if node is None:
+                    raise Unsupported("Timed Loop %s: <?lvmcp timedloop?> names no %s that is on the diagram"
+                                      % (loop.get("uid"), k))
+                fields[k] = node.get("uid")
+                owner = node.find("slaveOwner")
+                if owner is None:
+                    owner = ET.SubElement(node, "slaveOwner")
+                owner.set("uid", loop.get("uid"))
+            for term in loop.find("termList"):
+                d = term.find("dco")
+                if d.get("class") == "lTiming":
+                    out = int(d.findtext("objFlags")) & 1
+                    fields["outputDCO" if out else "loopTimingDCO"] = d.get("uid")
+                    _, left, _, right = lvheap.parse_bounds(loop.findtext("bounds"))     # the corners, whatever the layout did
+                    x = right - left - 14 if out else 0
+                    d.find("termBounds").text = lvheap.fmt_bounds((0, x, 14, x + 14))
+            for k in ("configNode", "outputNode", "loopTimingDCO", "outputDCO", "timeDataNodeDMux", "timeDataNodeMux"):
+                if k not in fields:
+                    raise Unsupported("Timed Loop %s: it has no %s tunnel for its timing" % (loop.get("uid"), k))
+                ET.SubElement(loop, k, {"uid": fields[k]})
+            ET.SubElement(loop, "alarmName").text = given.get("name") or None
+            ET.SubElement(loop, "savedState")
 
     def _parallel_for(self, el, loop, inner, lmax_inner, workers):
         """`<?lvmcp parallel uid=".." workers="N"?>` after </VI> - OUR extension, NI's AIXML has no
@@ -11311,12 +11593,34 @@ class Composer:
         the WIRED inputs: Read Key (Double).vi of NI_LVConfig with nothing on `default value` became Read Key
         (Boolean).vi, the first in the list, on load, and the caller was broken (2026-12-25). `wired`: per wired
         input its slot and the type on the wire. Best is the most inputs of the wire's own type, then the first;
-        an instance that cannot be read, or lacks the slot, says nothing."""
+        an instance that cannot be read, or lacks the slot, says nothing. One the wire cannot go into at all - a
+        refnum of another class, a complex number into a real one, an array of other dimensions - is no candidate:
+        until 2026-12-30 every refnum counted as the same type (NI_XML's Close.vi, 5 of NI's examples)."""
         def key(t):
             inner = [c for c in t if c.tag == "TypeDesc"]
-            if t.get("Type") == "TypeDef" and inner:
+            kind = t.get("Type")
+            if kind == "TypeDef" and inner:
                 return key(inner[-1])
-            return "Cluster(%s)" % ",".join(map(key, inner)) if t.get("Type") == "Cluster" else lvheap.type_key(t)
+            if kind == "Cluster":
+                return "Cluster(%s)" % ",".join(map(key, inner))
+            if kind == "Array":
+                return "Array%d(%s)" % (len(t.findall("Dimension")), ",".join(map(key, inner)))
+            if kind == "Refnum":
+                return "Refnum(%s|%s)" % (sorted((k, v) for k, v in t.attrib.items() if k in (
+                    "RefType", "TypeName", "Ident", "CtlType", "ClassName")), ",".join(
+                        key(c) + "/".join(e.text or "" for e in c.findall("EnumLabel")) for c in inner))
+            return lvheap.type_key(t)
+
+        def goes_into(wire, sink):
+            """False where LabVIEW breaks the wire: said only where it is certain."""
+            for k in ("Array", "Refnum", "Cluster"):
+                if wire.startswith(k) != sink.startswith(k):
+                    return "Variant" in sink or "Variant" in wire or "Void" in sink
+            if wire.startswith("Refnum"):
+                return wire == sink
+            if wire.startswith("Array"):
+                return wire.split("(")[0] == sink.split("(")[0] and goes_into(wire.split("(", 1)[1], sink.split("(", 1)[1])
+            return not (wire.startswith("NumComplex") and sink.startswith(("NumFloat", "NumInt", "NumUInt")))
 
         def fits(name):
             path = os.path.join(os.path.dirname(poly_path), name)
@@ -11324,6 +11628,8 @@ class Composer:
                 b = lvheap.Bundle(_extract_callee(path))
                 conp = b.flat_of_consolidated(int(b.main.find("CONP/Section/TypeDesc").get("TypeID")))
                 pane = [c for c in b.tree(conp) if c.tag == "TypeDesc"]
+                if name != names[index] and not all(goes_into(t, key(pane[i])) for i, t in keys):
+                    return -1
                 return sum(key(pane[i]) == t for i, t in keys)
             except (OSError, AttributeError, ValueError, KeyError, IndexError, Unsupported, SystemExit):
                 return -1
@@ -11353,12 +11659,10 @@ class Composer:
         # A polymorphic call names its parent in `target` and the member it adapted to in
         # `instance`: the node is built from the INSTANCE's pane and links both (_polymorphic).
         target = unescape(el.get("instance") or el.get("target") or "")
-        if target.lower().endswith(".xnode") and el.get("uid") in getattr(self, "xnode_given", {}) \
-                and os.environ.get("AIXML2VI_TRY_XNODE") == "1":
-            # NOT ON BY DEFAULT: composed from the carried node, an Error Ring KILLED LabVIEW on
-            # load once its icon (DSIM) came along, and loaded broken ("VI has an error of type
-            # 200") without it - with the node, its links and its image byte-equal to the
-            # original's (2026-11-08, docs/aixml-backends.md). Opened for a measurement only
+        if target.lower().endswith(".xnode") and el.get("uid") in getattr(self, "xnode_given", {}):
+            # the XNode ITSELF. Off until 2026-12-30: an Error Ring had killed LabVIEW on load (2026-11-08). What was
+            # missing is its link: one record serves every Error Ring of a VI, and the reader kept only a record that
+            # named a single node. With it all 20 of NI's examples load as their originals do
             return self.add_xnode(el)
         if target.lower().endswith(".xnode"):
             # an XNODE, as NI's export and our reader write one: its node holds the code the
@@ -11622,7 +11926,12 @@ class Composer:
                 self.net_type[net] = by_dir["out"][tname][1]
                 given = getattr(self, "vim_given", {}).get(el.get("uid"), {}).get(tname)
                 if given and path.lower().endswith(".vim"):
-                    self.net_type[net] = type_tree(given)   # what this caller makes of it; LabVIEW adapts the call on load
+                    # what this caller makes of it. The terminal carries it too, as LabVIEW saves an adapted
+                    # call; until 2026-12-30 it kept the .vim's own type and the next export named that one
+                    self.net_type[net] = type_tree(given)
+                    own = copy.deepcopy(self.net_type[net])
+                    own.set("Label", tname)
+                    by_dir["out"][tname][0].find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(own)
         self._adapt_class_terminals(by_dir, listed, static=not dynamic)
         for tname, (t, _) in by_dir["in"].items():
             self.ends[(el.get("uid"), tname)] = (t.get("uid"), diag)
@@ -11694,6 +12003,9 @@ class Composer:
             e.remove(tree)
             for k in [k for k in tree.attrib if k.startswith("ref.")]:
                 del tree.attrib[k]
+            if e.tag == "oMId":
+                e.text = self._om_id_of(tree)
+                continue
             tid = self.heap_tid(tree)
             e.text = heap_uint(tid) if e.tag in self.HEX_TYPE_TAGS else "TypeID(%d)" % tid
 
@@ -11736,6 +12048,16 @@ class Composer:
                     continue
                 if v in mapping:
                     e.text = str(mapping[v])
+        drawn = {}
+        self.piccs = getattr(self, "piccs", None) or {}
+        for line in node.findall("lvmcpLine"):
+            node.remove(line)
+            drawn[line.get("index")] = max([1] + list(self.piccs)) + 1
+            self.piccs[drawn[line.get("index")]] = line.text
+        for e in node.iter("ImageInternalsResID"):
+            e.text = str(drawn.get((e.text or "").strip(), e.text))
+        if node.get("lvmcp_fonts"):
+            panel_objects.own_fonts(self, node, node.attrib.pop("lvmcp_fonts"))
         term_type = {}
         for t in node.find("termList"):
             td = t.find("dco/typeDesc")
@@ -11769,7 +12091,7 @@ class Composer:
             q = tuple(x.text for x in rec.findall("LinkSaveQualName/String"))
             if rec.tag == "VIVI":
                 vivi[q] = rec
-            elif rec.tag == "VIXN" and not any(
+            elif rec.tag in ("VIXN", "VIVl", "VIVr") and not any(       # VIVl, VIVr: a shared variable
                     tuple(x.text for x in r.findall("LinkSaveQualName/String")) == q for r in self.xnode_vi):
                 self.xnode_vi.append(rec)
         if self.resolver is None:
@@ -11783,6 +12105,10 @@ class Composer:
                     raise Unsupported("XNode %s: a link names uid %s outside the node" % (uid, o.text))
                 offs.append(new)
             q = tuple(x.text for x in rec.findall("LinkSaveQualName/String"))
+            if rec.tag in ("DNDA", "DNCL") and len(q) == 4:
+                # an assembly: write_dotnet_links writes one record for all that use it, its path from THIS VI
+                self._uses_assembly("%s, Version=%s, Culture=%s, PublicKeyToken=%s" % q, offs, core=rec.tag == "DNCL")
+                continue
             if rec.tag == "IUVI":
                 # a call IN THE GENERATED CODE: an ordinary subVI link, its pane from the VIVI
                 v = vivi.get(q)
@@ -11801,15 +12127,20 @@ class Composer:
                                                    "offsets": []})
                 link["offsets"].extend(offs)
             else:
-                ol = rec.find("LinkOffsetList")
-                for o in list(ol):
-                    ol.remove(o)
+                # one record for all the nodes that share it, as LabVIEW saves it
+                same = next((r for r in self.xnode_bd if r.tag == rec.tag and tuple(
+                    x.text for x in r.findall("LinkSaveQualName/String")) == q), None)
+                ol = (rec if same is None else same).find("LinkOffsetList")
+                if same is None:
+                    for o in list(ol):
+                        ol.remove(o)
+                    self.xnode_bd.append(rec)
                 for u in offs:
                     ET.SubElement(ol, "Offset").text = "0x%04X" % u
-                self.xnode_bd.append(rec)
         diag.z.insert(0, node)
         ET.SubElement(diag.nodes, "SL__arrayElement", {"uid": node.get("uid")})
         diag.placed.append((node, el))
+        self.carried_nodes[uid] = node
         self.report.append("XNode %s (%s)" % (uid, el.get("target")))
 
     # A NEW Call Library Function Node, DECLARED (issue #183): the facts the Import Shared Library
@@ -12786,7 +13117,7 @@ class Composer:
                 tl.append(t)
                 ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
             self.ends[(uid, out_key(el, meth))] = (m_out.get("uid"), diag)
-            net = dict(outs).get(meth)
+            net = next((n for t, n in outs if t == meth and n), None)     # a parameter may share the method's name (`Item`)
             if net and ret_t.get("Type") != "Void":
                 self.net_type[net] = lvheap.strip_label(ret_t)
             for k, (pname, dt) in enumerate(zip(pnames, sig)):
@@ -13089,9 +13420,11 @@ class Composer:
             # the method row's index counts the VTABLE's parameters - lcid and retval included
             # (Workbooks.Open 15 -> 0x11, Application.Run 31 -> 0x20, FileExists 1 -> 02)
             nvt = m.get("vtParams")
+            nvt_none = nvt is None
             if nvt is None:
                 nvt = len(m["params"]) + (0 if ret_kind == "void" else 1)
-            idx = None if ret_kind == "void" else "%02X" % nvt
+            # ... and a dispinterface that is not dual has no vtable to count in: CWPlots3D.Item carries none
+            idx = None if ret_kind == "void" or (nvt_none and lib.get("kind") == "TKIND_DISPATCH") else "%02X" % nvt
             set_row(m_in, ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": meth}), mgr, idx, False)
             set_row(m_out, ret_t, mgr, idx, False)
             for t in (m_in, m_out):
@@ -13099,7 +13432,7 @@ class Composer:
                 tl.append(t)
                 ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
             self.ends[(uid, out_key(el, meth))] = (m_out.get("uid"), diag)
-            net = dict(outs).get(meth)
+            net = next((n for t, n in outs if t == meth and n), None)     # a parameter may share the method's name (`Item`)
             if net and ret_kind != "void":
                 self.net_type[net] = lvheap.strip_label(ret_t)
             for k, p in enumerate(m["params"]):
@@ -13120,8 +13453,20 @@ class Composer:
                 else:
                     set_flag(a, None)
                 pm = self.ax_mgr("param", kind, byref=byref)
+                both = not p["flags"] & 3
+                if both:
+                    # neither [in] nor [out] in the type library is BOTH to LabVIEW: the row's output side carries
+                    # the type too (CWPlots3D.Item, 3D Curve Graph (ActiveX).vi, 2026-12-30)
+                    pm = "%0*X" % (len(pm), int(pm, 16) | 2)
+                    set_flag(b_.find("dco"), 1)
+                    okey = out_key(el, rep_key(p["name"], int(p["name"] == meth)))
+                    self.ends[(uid, okey)] = (b_.get("uid"), diag)
+                    onets = [n for t, n in outs if t == p["name"]][int(p["name"] == meth):]
+                    if onets and onets[0]:
+                        self.net_type[onets[0]] = lvheap.strip_label(tree)
                 set_row(a, tree, pm, "%02X" % (k + 1), coerce)
-                set_row(b_, ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": p["name"]}), pm,
+                set_row(b_, copy.deepcopy(tree) if both else
+                        ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": p["name"]}), pm,
                         "%02X" % (k + 1), False)
                 tl.extend([a, b_])
                 for t in (a, b_):
@@ -13133,6 +13478,8 @@ class Composer:
                 mc = ET.Element("methCode")
                 node.insert(list(node).index(node.find("methName")) + 1, mc)
             mc.text = str(m["memid"])
+            if not m["memid"]:
+                node.remove(mc)
             # invokeFlags: 8, the member's INVOKEKIND << 16, 0x100000 on a dual interface, 0x200
             # with an lcid parameter (Range on a Worksheet 140008, Workbooks.Add 110208,
             # Application.Run 110008, a non-dual CWPlots3D.Item 010008)
@@ -13227,8 +13574,11 @@ class Composer:
         if got is None:
             raise Unsupported("no %s part harvested" % part_key)
         node, donor_types, src = got
+        session = None
         for e, tree in zip(lvheap.typeid_elements(node), donor_types):
             e.text = "TypeID(%d)" % self.heap_tid(lvheap.strip_label(tree))
+            if e is node.find("termList")[1].find("dco/typeDesc"):
+                session = lvheap.strip_label(tree)
         tl, dl = node.find("termList"), node.find("dcoList")
         terms = list(tl)
         fixed, args = terms[:8], terms[8:]
@@ -13279,6 +13629,8 @@ class Composer:
                 self.net_type[dict(outs)[vk]] = typ
         if dict(outs).get("error out"):
             self.net_type[dict(outs)["error out"]] = type_tree(self.ERROR_CLUSTER_TYPE)
+        if session is not None and dict(outs).get("session out"):
+            self.net_type[dict(outs)["session out"]] = session
         tl.set("elements", str(len(tl)))
         dl.set("elements", str(len(dl)))
         bb = lvheap.parse_bounds(node.find("bounds").text)
@@ -13641,10 +13993,17 @@ class Composer:
         self.write_clfn_links(bdhp, path_ref)
         self.write_script_links(bdhp)
         self.write_symbol_links(lvin, bdhp)
-        for rec in getattr(self, "xnode_vi", []):
-            lvin.append(rec)
-        for rec in getattr(self, "xnode_bd", []):
-            bdhp.append(rec)
+        for held, recs in ((lvin, "xnode_vi"), (bdhp, "xnode_bd")):
+            for rec in getattr(self, recs, []):
+                for td in rec.findall("TypeDesc"):
+                    if len(td):     # carried as its type (vi2aixml._typed_link)
+                        tree = td[0]
+                        td.remove(tree)
+                        td.set("TypeID", str(self.types.use(self.types.register(tree))))
+                if rec.tag in ("VIVl", "VIVr", "HpVL", "HpVr"):
+                    held.insert(0, rec)     # a shared variable's comes first, as LabVIEW saves it
+                else:
+                    held.append(rec)
         # NOT for an XControl member: with VILB LabVIEW holds it to the XControl's abilities and
         # wants Display State / Data typed by the .xctl's own State and Data typedefs, which AIXML
         # does not carry - t140's facade went "Ability State is missing" and "incorrect datatype";
@@ -16186,9 +16545,6 @@ class Composer:
             return panes[0].get("uid")
         return None
 
-    # front-panel classes no part creates: a control of such a class arrives as its data type
-    UNCOMPOSABLE_FP_CLASSES = {"htmlControl"}
-
     def _static_row(self, uid, ctl, kind):
         """The static-events.json row for a control's NOTIFY event, or a refusal naming why not:
         a filter event (`Mouse Down?`, type with the 0x80000000 bit) needs an Event Filter Node, a
@@ -16213,13 +16569,14 @@ class Composer:
         if r.get("classDependent"):
             raise Unsupported("Event Structure %s: %r carries class-dependent data - not composable yet" % (uid, kind))
         seen = set(r.get("classes") or {})
-        if seen and seen <= self.UNCOMPOSABLE_FP_CLASSES:
-            # an event seen ONLY on a front-panel class AIXML cannot create (the Web Browser's
-            # htmlControl): the control is composed as a plain object, the event has no source
-            # there, and LabVIEW broke the frame - `One or more event cases have no events
-            # defined`, NI's Notify and Filter Events.vi (URL Navigation?, Load Finished), 2026-11-06
-            raise Unsupported("Event Structure %s: %r is an event of a %s only, which AIXML cannot create - "
-                              "%r is composed as a plain object" % (uid, kind, " or ".join(sorted(seen)), ctl))
+        if seen == {"htmlControl"} and ctl is not None:
+            # an event of a WEB BROWSER only. AIXML types it as a string, and on a plain one LabVIEW breaks the
+            # frame (NI's Notify and Filter Events.vi, 2026-11-06); its class comes with the reader's trailer
+            info = self._fp_info_of(ctl)
+            ddo = info[2].find("ddo") if info is not None else None
+            if ddo is None or ddo.get("class") != "htmlControl":
+                raise Unsupported("Event Structure %s: %r is an event of a Web Browser only, and %r is composed as "
+                                  "another object" % (uid, kind, ctl))
         # what LabVIEW's own load said (probe_scanned_events.py, 2026-10-11): an event no source an
         # AIXML document can name carries - an XControl's, a pane's - and an event bound to a class
         # on any other class (Operate Menu Dismissed on a string, Edit Cell? on a table) break the VI
@@ -18422,6 +18779,9 @@ class Composer:
                     dco.remove(tt)
         src_net = pairs(el.get("inputs"))[0][1] if pairs(el.get("inputs")) else None
         tree = self.net_type.get(src_net)
+        timing = next((g for l_, g in self.timed_loops if l_ is loop and el.get("uid") in (g.get("in"), g.get("out"))), None)
+        if timing:
+            tree = self._timing_type(timing)      # no wire reaches its inner end: the data nodes take it unseen
         if tree is None:
             raise Unsupported("Tunnel %s: the type of %r is not known" % (el.get("uid"), src_net))
         if mode == "concat":
@@ -18485,11 +18845,14 @@ class Composer:
             self.carry_bound(pairs(el.get("inputs"))[0][1], [n for _, n in pairs(el.get("outputs"))])
         n = len(loop.find("tunnelList"))
         tb = dco.find("termBounds")
-        if tb is not None:
+        if timing:
+            self._timing_tunnel(dco, outer, innert, d)
+        elif tb is not None:
             t, l, b, r = lvheap.parse_bounds(tb.text)
             tb.text = lvheap.fmt_bounds((20 + 16 * n, l, 20 + 16 * n + (b - t), r))
         loop.find("termList").append(outer)
-        ET.SubElement(loop.find("tunnelList"), "SL__arrayElement", {"uid": dco.get("uid")})
+        if not timing:
+            ET.SubElement(loop.find("tunnelList"), "SL__arrayElement", {"uid": dco.get("uid")})
         inner.srn_terms.append(innert)
         if cond_net:
             self._add_tunnel_condition(el, loop, inner, dco)
@@ -18571,7 +18934,7 @@ class Composer:
         else:
             tree = self.net_type[init[0]]
         loop, inner, parent = next(x for x in self.loops if x[1].owner is loop_el)
-        kind = loop.get("class")
+        kind = {"timeLoop": "whileLoop"}.get(loop.get("class"), loop.get("class"))
         got = self.instantiate("srpair/%s" % kind)
         if got is None:
             raise Unsupported("no shift register template harvested for %s" % kind)
@@ -18930,14 +19293,22 @@ class Composer:
             text = e.get("nodeLabel")
             if text is None:
                 continue
-            if e.tag not in self.NODE_LABEL_TAGS or not text:
+            if e.tag not in self.NODE_LABEL_TAGS or not text and e.get("link") is None:
                 raise Unsupported("nodeLabel=%r on %s %s: the name a Call, Node or Structure shows on the diagram - "
-                                  "omit it for none" % (text, e.tag, e.get("uid")))
+                                  "omit it for none (empty only on a node with link=, which shows its control's "
+                                  "name by itself)" % (text, e.tag, e.get("uid")))
             self.node_labels[e.get("uid")] = unescape(text)
             del e.attrib["nodeLabel"]
 
     def write_node_labels(self):
         wanted = dict(self.node_labels)
+        for d in {id(d): d for d in self.diagrams.values()}.values():
+            for n, el in d.placed:
+                # hidden: by nodeLabel="" on a linked node, and the donor's own "Invoke Node" on a .NET one
+                if el is not None and n.find("label") is not None and (
+                        wanted.get(el.get("uid")) == "" or el.get("type") == "{DotNet}" and el.get("uid") not in wanted):
+                    _set_flag(n.find("label"), FP_HIDDEN_BIT, True)
+        wanted = {u: t for u, t in wanted.items() if t}
         if not wanted:
             return
         # by the element a node was placed for: a library call and a Feedback Node take uids of their own
@@ -19810,15 +20181,14 @@ class Composer:
         </VI> as a one-frame Flat Sequence (`<?lvmcp xnodeinline?>`), each tunnel naming the Call
         terminal it stands for (`xterm`). An input tunnel takes the net the Call's terminal takes,
         an output tunnel becomes the source of the net the Call's terminal fed - so every wire
-        outside stays as the document wrote it. The xNode itself cannot be composed (it was broken
-        without its image and killed LabVIEW with it), and its generated code runs the same: NI's
+        outside stays as the document wrote it. Its generated code runs the same: NI's
         Check Color Table Size.vi, three Error Rings set to error 1, answered exactly as the
-        original for five inputs (palette sweep, 2026-11-19). Skipped under AIXML2VI_TRY_XNODE=1,
-        which composes the xNode itself."""
-        if os.environ.get("AIXML2VI_TRY_XNODE") == "1":
-            return
+        original for five inputs (palette sweep, 2026-11-19). Since 2026-12-30 only for an XNode whose own node the
+        document does not carry with its link (add_xnode), and under AIXML2VI_XNODE_AS_CODE=1."""
+        own = {} if os.environ.get("AIXML2VI_XNODE_AS_CODE") == "1" else {m.group(1) for m in re.finditer(
+            r'<\?lvmcp\s+xnode\s+uid="([^"]*)"\s+node="([^"]*)"', tail) if "XNXI" in lvheap.unpack(m.group(2))}
         frames = {m.group(1): html.unescape(m.group(2)) for m in re.finditer(
-            r'<\?lvmcp\s+xnodeinline\s+uid="([^"]*)"\s+frame="([^"]*)"\s*\?>', tail)}
+            r'<\?lvmcp\s+xnodeinline\s+uid="([^"]*)"\s+frame="([^"]*)"\s*\?>', tail) if m.group(1) not in own}
         if not frames:
             return
         parent = {c: p for p in vi.iter() for c in p}
@@ -19912,6 +20282,14 @@ class Composer:
         for mc in re.finditer(r'<\?lvmcp\s+classes\s+uid="([^"]*)"\s+names="([^"]*)"\s*\?>', tail[1] if len(tail) == 2 else ""):
             self.class_names[mc.group(1)] = [self._class_name_now(n) for n in html.unescape(mc.group(2)).split("|")]
         self.xctl_items = {}
+        self.units_inside = {}
+        for m in re.finditer(r'<[?]lvmcp\s+innerunit\s+uid="([^"]*)"\s+number="(\d+)"\s+unit="([^"]*)"\s*[?]>',
+                             tail[1] if len(tail) == 2 else ""):
+            self.units_inside.setdefault(m.group(1), []).append((int(m.group(2)), html.unescape(m.group(3))))
+        self.inner_actions = {}
+        for m in re.finditer(r'<[?]lvmcp\s+inneraction\s+uid="([^"]*)"\s+boolean="(\d+)"\s+action="(\w+)"\s*[?]>',
+                             tail[1] if len(tail) == 2 else ""):
+            self.inner_actions.setdefault(m.group(1), []).append((int(m.group(2)), m.group(3)))
         self.script_types = {}
         self.dyn_given = {}
         self.call_links = {}
@@ -19986,9 +20364,16 @@ class Composer:
         # a For Loop's iteration parallelism, which NI's AIXML cannot say (its export drops it):
         # after </VI>, so NI's service ignores it rather than refusing the document
         # a Call Library Function Node's configuration, which AIXML has no attribute for
+        self.timed_given, self.timed_loops, self.carried_nodes = {}, [], {}
+        for mc in re.finditer(r'<\?lvmcp\s+timedloop\s+([^?]*)\?>', tail[1] if len(tail) == 2 else ""):
+            given = {k: html.unescape(v) for k, v in re.findall(r'(\w+)="([^"]*)"', mc.group(1))}
+            self.timed_given[given.get("uid")] = given
         self.xnode_given = {}
+        # a private .NET assembly's file, where the VI that was read had it
+        self.dotnet_files = {html.unescape(m.group(1)).lower(): html.unescape(m.group(2)) for m in re.finditer(
+            r'<\?lvmcp assembly name="([^"]*)" file="([^"]*)"\?>', tail[1] if len(tail) == 2 else "") if os.path.isfile(html.unescape(m.group(2)))}
         for mc in re.finditer(r'<\?lvmcp\s+xnode\s+uid="([^"]*)"\s+node="([^"]*)"\s*\?>', tail[1] if len(tail) == 2 else ""):
-            self.xnode_given[mc.group(1)] = html.unescape(mc.group(2))
+            self.xnode_given[mc.group(1)] = lvheap.unpack(html.unescape(mc.group(2)))
         self.clfn_given = {}
         for mc in re.finditer(r'<\?lvmcp\s+clfn\s+uid="([^"]*)"\s+node="([^"]*)"\s*\?>', tail[1] if len(tail) == 2 else ""):
             self.clfn_given[mc.group(1)] = html.unescape(mc.group(2))
@@ -20223,7 +20608,9 @@ class Composer:
                         and channels][:1] or pending[:1]
             for e in ready:
                 nm = unescape(e.get("_name") or "")
-                if e.tag == "Node" and nm in self.AGG_NODES:
+                if e.tag == "Node" and e.get("uid") in self.xnode_given:
+                    self.add_xnode(e)       # carried as itself, whatever its name
+                elif e.tag == "Node" and nm in self.AGG_NODES:
                     self.add_agg_node(e)
                 elif e.tag == "Node" and nm in ("Build Waveform", "Get Waveform Components"):
                     self.add_waveform_node(e)
@@ -20325,6 +20712,7 @@ class Composer:
         self.add_anchored_comments()
         self.tidy_constants()
         self.layout(nets)
+        self.finish_timed_loops()
         self.place_case_labels()
         for hidden, slave in getattr(self, "fb_pairs", []):
             slave.find("bounds").text = hidden.find("bounds").text   # one node on the diagram
@@ -20975,6 +21363,7 @@ class Composer:
             win = set_panel_window(self.fp, self.main, self.window_geometry)
             self.report.append("panel window left %(left)d top %(top)d width %(width)d height %(height)d "
                                "scrollBars %(scrollBars)s" % win)
+        panel_objects.finish(self)      # the panel's groups, and its panes with their splitter bars
         if getattr(self, "polymorph", None):
             self._order_instances()
         self.write_wire_labels()

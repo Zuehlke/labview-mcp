@@ -654,6 +654,15 @@ def test_measured_against_labview(directory: str) -> None:
          '<Constant _name="r" type="cluster{int32.Record Index,string.Name}" value="[0,]" '
          'uid="4200" uid_parent="root" outputs="value:4200.value"/>',
          "clean", None),
+        # What stands in the second braces of these three is no AIXML type (NI's callbacks, 2026-12-30).
+        (".NET and ActiveX classes, a flag on a frame's tunnel",
+         '<Constant _name="d" type="ref{DotNetCore}{A.B, A, Version=1.0.0.0, Culture=neutral}" value="" uid="4200" '
+         'uid_parent="root" outputs="value:4200.value"/>'
+         '<Constant _name="x" type="ref{ActiveX}{01=00020813-0000-0000-C000000000000046;kind=4}" value="" uid="4210" '
+         'uid_parent="root" outputs="value:4210.value"/>'
+         '<Structure _name="Case Structure" selectin="" uid="4220" uid_parent="root">'
+         '<Tunnel _id="Out1" cond="true" outputs="value:4230.v" uid="4230" uid_parent="4220"/></Structure>',
+         "clean", None),
         # A WARNING since 2026-09-09: a field name or enum label may contain a RAW '{' while
         # '}' is escaped as D, so no brace counter can tell a name from a nesting level.
         # Two of LabVIEW's own examples do exactly that - a cluster field called

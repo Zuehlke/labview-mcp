@@ -134,7 +134,7 @@ From the fresh sweep of 2026-11-19 (`out2`), after the work above.
 | 9 | Digital waveform / digital table type | composer | 10 | 10 | 559 | graph, digitaltable, digitalwaveform | `type 'digitaltable' is not composable yet` |
 | 10 | Expression Node | composer | 7 | 7 | 24 | Expression Node | `Expression Node 5059: needs a numeric wire into input` |
 | 11 | Python Node | composer | 6 | 6 | 8 | Python Node | `Node 'Python Node' is not a primitive this prototype knows` |
-| 12 | Timed Loop | composer | 6 | 6 | 7 | Timed Loop | `structure 'Timed Loop' is not composable yet` |
+| 12 | Timed Loop | composer | 6 | 6 | 7 | Timed Loop | `structure 'Timed Loop' is not composable yet` - composed since 2026-12-30 |
 | 13 | Picture type (control or constant) | composer | 6 | 6 | 0 |  | `no constant encoding for Picture` |
 | 14 | Asynchronous call (Start/Wait On Asynchronous Call) | composer | 5 | 8 | 8 | Start Asynchronous Call, Wait On Asynchronous Call | `Node 'Start Asynchronous Call' is not a primitive this prototype knows` |
 | 15 | Primitive unknown by name (unresolved ?primResID) | reader | 5 | 8 | 4 | ?primResID 3916, ?primResID 3917, ?primResID 3918 | `Node '?primResID 3916' is not a primitive this prototype knows` |

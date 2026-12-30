@@ -1730,6 +1730,8 @@ class HeapNodeStdInt(HeapNode):
     def updateContent(self):
         if self.content is False and self.btlen < 0 and self.value == 0:
             return  # an empty field stays empty (stdint-empty-field)
+        if isinstance(self.content, (bytes, bytearray,)) and len(self.content) > 8:
+            return  # more than a number holds: kept as it is (stdint-long-field-write)
         if self.btlen < 0:
             btlen = 1
             for cklen in range(7,0,-1):
@@ -1743,12 +1745,19 @@ class HeapNodeStdInt(HeapNode):
     def prepareContentXML(self, fname_base):
         if self.content is False and self.btlen < 0:
             return ""
+        if isinstance(self.content, (bytes, bytearray,)) and len(self.content) > 8:
+            return "HEX({:s})".format(bytes(self.content).hex())
         return "{:d}".format(self.value)
 
     def initContentWithXML(self, tagText):
         if tagText == "" and self.btlen < 0:
             self.value = 0
             self.content = False
+            return
+        longParse = re.match(r"^HEX\(([0-9a-f]+)\)$", tagText)
+        if longParse is not None:
+            self.content = bytes.fromhex(longParse.group(1))
+            self.value = int.from_bytes(self.content, byteorder='big', signed=self.signed)
             return
         tagParse = re.match("^([0-9A-Fx-]+)$", tagText)
         if tagParse is None:

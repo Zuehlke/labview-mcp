@@ -1431,7 +1431,7 @@ class Patch(heap_edit.DiagramEdit):
             if a.get("class") != "stdBool" or b.get("class") != "stdBool":
                 raise Refusal("elementChanged", "%s %s is no Boolean of its own on the panel: its text stays" % (now.tag, u))
             wanted = now.get("buttonText")
-            aixml2vi.set_button_text(a, aixml2vi.BUTTON_TEXT.get(aixml2vi._style_id(a), "") if wanted is None else wanted,
+            aixml2vi.set_button_text(a, ",".join(aixml2vi.BUTTON_TEXT.get(aixml2vi._style_id(a), [])) if wanted is None else wanted,
                                      self.alloc, aixml2vi._button_text_part(b))
             self.fp_dirty = True
         if was.get("value") == now.get("value") and was.get("items") == now.get("items"):

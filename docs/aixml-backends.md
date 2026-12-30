@@ -4017,24 +4017,20 @@ errors, a For Loop that lost its indexing tunnels and a Table property node - no
 sequence. **Run**: Search Ordered Table.vi (3 frames, 4 sequence locals) answers the same
 fractional index as the original for four inputs (3.4, 0, 5, 0.5); selftest **t209** runs it.
 
-### XNodes: carried, NOT composed (2026-11-08)
+### XNodes: carried and composed (2026-11-08, solved 2026-12-30)
 
 An XNode (the Error Ring above all, 57 sampled VIs) is a `xNode` object holding the code it
 GENERATED - for an Error Ring a call of Error Cluster From Error Code.vi and three constants - plus
 `StateData`, `stateTD` (the state type as a hex heap integer, like `funcTD`: 0x23 is the Error
 Ring's State typedef), `libVersion`, `displayName` and `image` (its icon: a hex DSIM section
 index, 02). Its links: `VIXN` in LIvi (the .xnode library), `XNXI` in LIbd naming the node, and an
-ordinary VIVI/IUVI pair for each call in the generated code. The reader now writes all of it
+ordinary VIVI/IUVI pair for each call in the generated code. The reader writes all of it
 after `</VI>` (`<?lvmcp xnode?>`, with the DSIM image bytes), and `Composer.add_xnode` builds it
-back. **It does not load**: without the icon the composed VI is broken, "VI has an error of type
-200", and LabVIEW's Error List cannot be read for it (Get Errors answers 1073); with the icon,
-byte-equal to the original's, LabVIEW DIES on load - with the node, its links and the wires
-inside it equal to the original's, the node's position restored or not. The original round-
-tripped through pylabview unchanged loads executable; the DSIM block moved to where LabVIEW writes
-it (just before BDHb, the composer puts it before FPHb) changed nothing. So `add_xnode` runs only
-under `AIXML2VI_TRY_XNODE=1`; by default an XNode is refused by name as before. Next: a heap
-transplant the other way round - the composed xNode into the original round trip - to find what
-besides the node and its links an XNode needs in the VI; measured on Check Color Table Size.vi.
+back - by default since 2026-12-30. Until then this section said "it does not load": broken without the icon ("VI has an
+error of type 200"), LabVIEW dying with it. What was missing were the drawn LINES in the generated code: each keeps its ends
+in a `PICC` section, whose number was left pointing into the old file. The lines (`lvmcpLine`) and the fonts of its texts
+travel with the node now. 19 of 20 examples with an XNode load executable; the last lacks a DLL on this station.
+`AIXML2VI_XNODE_AS_CODE=1` puts the generated code in the Call's place instead, as below.
 
 **A route round it, measured 2026-11-11:** LabVIEW's own `{LV.SubVI}` `Replace` accepts an `.xnode`
 path, and the XNode it puts in place of a subVI node is complete - LabVIEW builds state, image and
@@ -4044,7 +4040,8 @@ runs; NI's export of it is the Call again). Wires move by slot, so each XNode ne
 terminal mapping (`XNodeCalls.cs`); only Match Regular Expression has one so far, without its grown
 capture-group outputs. docs/aixml-reference.md section 9.
 
-**XNodes composed as the code they generated (2026-11-19).** The reader still writes NI's form,
+**XNodes composed as the code they generated (2026-11-19; the default until 2026-12-30, now for an export without the
+node's link and on `AIXML2VI_XNODE_AS_CODE=1`).** The reader still writes NI's form,
 a `Call` of the `.xnode` (parity with NI's export, `lvai_vi_terminals`, the Replace route above),
 and now ALSO, after `</VI>`, the xNode's own diagram as a one-frame Flat Sequence labelled with
 the `.xnode` (`<?lvmcp xnodeinline uid frame?>`): its xTunnels are the frame's tunnels, each naming
@@ -5637,7 +5634,7 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
 
 - **The unit of a number INSIDE a map, cluster or array is named, not carried** (2026-12-25): `unit=` speaks of a number of its
   own. Two of NI's examples show one (`ug /l`, `degC`) and came back in base units without a word; the export says so now
-  (`unit not carried: ...`). The values are right either way.
+  (`unit not carried: ...`) until 2026-12-30, when `<?lvmcp innerunit?>` began to carry it. The values are right either way.
 ## Keep the default value of a fixed-point control (2026-12-25)
 
 - **A control's FIXED-POINT default is read** (2026-12-25): it was decoded inside a cluster only, so NI's Fixed-Point Cast.vi came
@@ -6115,7 +6112,7 @@ same afterwards but for uids and the order of attributes, against 1106 before. 1
 **A wide numeric in a palette's array has to be drawn from the palette's own element**: around LabVIEW's own complex numeric
 the panel did not load ("Could not load front panel", BLAS Examples), though the pylabview round trip was clean.
 
-**Refused still, by name** (36): .NET Core classes and callbacks, ActiveX callbacks, Web Browser, Shared Variable nodes,
+**Refused still, by name** (36, on 2026-12-29; "The rest of NI's examples" below has what became of them): .NET Core classes and callbacks, ActiveX callbacks, Web Browser, Shared Variable nodes,
 timed structures and what LabVIEW calls `xDataNode`, digital waveforms and tables, `graph21721`,
 Match Regular Expression as an XNode, MATLAB nodes, a listbox that a typedef holds (its events), and three VIs whose own code
 is incomplete. `Doc Max` of a scroll bar, `Cursor List` of an XY graph, `Start Drag` of a graph and a reference to a waveform
@@ -6125,3 +6122,46 @@ control were on this list until later that day.
 the turn of a knob's scale (8); a classic slide's arrow buttons; a level range slide's two pointers; Unbundle By Name of a
 class whose file is not found says `X` for `Parameters.X`; a group's members come back as single objects; the Error Ring and other Express XNodes come
 back as the frame they stand for; a sub panel's bounds; a cluster Boolean's switch or latch order in the `booleans` line.
+
+### The rest of NI's examples (2026-12-30, issues #319, #321, #325)
+
+The census again: 1822 of 1838 compose (1790 the day before), 1691 come back the same (1450), 4 are refused (36), 12 cannot be
+read. The 131 that differ do so in names and numbers a reader cannot keep (renumbered uids, `Expected Result` for
+`Parameters.Expected Result` where a class file was not beside the copy, the order of a loop's nodes), and in the losses listed at the end.
+
+**A node AIXML has no words for is carried as itself.** The reader writes its heap object after `</VI>`
+(`<?lvmcp xnode uid= node=?>`, whatever its class: `CARRIED_NODES`; `node="zlib:..."` deflated and in base64 where that is
+shorter, a Timed Loop's export 70 kB instead of 1 MB), the element in the document names it and holds its wires, and
+the composer puts it back with its types and links renumbered. That covers XNodes, Shared Variable nodes, the State Diagram
+Toolkit's transitions, .NET callbacks, constructor, property and invoke nodes of .NET Core. Such a node can be moved, rewired
+or deleted by an edit; a new one cannot be written by hand.
+
+| Symptom | Cause | Now |
+|---|---|---|
+| LabVIEW ended on a composed Shared Variable node | pylabview read its link record short | patch `shared-variable-links` |
+| State Diagram Toolkit refused | a 64-bit number in a heap field of 32 | patches `stdint-empty-field-xml`, `-write` |
+| `structure 'Timed Loop' is not composable yet` | - | composed: the loop, its timing and data nodes (`"Timed Loop Node"`), what neither says in `<?lvmcp timedloop?>`. A Timed SEQUENCE is still refused |
+| .NET Core classes refused | pylabview did not know the refnum; the version of an assembly was not in the export | five patches; versions from the VI's own link records. An assembly beside the VI is named in `<?lvmcp assembly name= file=?>` |
+| `Call MATLAB Function` broken | its session output was untyped | typed as the Python Node's |
+| an ActiveX property refused ("no member") | a type library may declare it as a VARIABLE | read by `ax-typelib.ps1` |
+| an ActiveX method broken | a parameter neither [in] nor [out] is in-out; a dispinterface that is not dual has no index | both sides typed; no index |
+| Web Browser methods, events | no part | cut from NI's examples (`harvest_parts.py --implicit`) |
+| digital waveforms, `graph21721`, digital tables | no value encoding | read and written |
+| a listbox, slide or tree inside a TYPEDEF had no events | the reader took it for a plain number | `<?lvmcp fpclass?>` names its class |
+| a Fuse chart of a cluster or 2D array refused | no such part | grown from LabVIEW's own graph of that type |
+| a malleable VI's instance called with other types | its adapted types were not in the export | `<?lvmcp vimtypes?>` |
+| a typedef inside an `.llb` was de-linked | the path has no file | bound like any other |
+| an empty map or set noted as "not decoded" | - | `""` |
+
+Run in LabVIEW 2026: the recomposed Timed Loop Offset.vi answers the 2 x 50 values of NI's own, in the same 3.1 s; the first run
+of either after the other project took 0.2 s, so a single run says nothing about its timing. The carried nodes of a loop come back
+in another order, with other offsets in their link records.
+
+**What a composition still cannot do**, all of it said by name when it is refused or in a note:
+
+- 12 examples were saved by LabVIEW 8.2 and keep their types in blocks pylabview does not read (JKI VI Tester's tests). LabVIEW itself opens them; saved once they read like any other.
+- A Timed Sequence (one Real-Time utility), a call whose node has no link record at all (one GOOP VI), the event values of a
+  LabVIEW 9 heap (one), and an Index Array whose original is itself broken.
+- A radio button group comes back as a plain enum, with a note; so does a tab control of look 32700 (one), and a Text & Pict Ring
+  loses its look (two).
+- A comment anchored to an object the document does not name loses its anchor.

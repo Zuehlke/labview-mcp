@@ -211,11 +211,12 @@ the orchestrator has already settled every interface of the application. The con
 specification, not a suggestion:
 
 - **Start with `lvai_check_build_contract mode=plan forBuilder=<your builder name>` and build from
-  its `slice`. Do NOT Read the contract file** - the slice is your VIs, the types they name and a
+  its `slice`: `slice.brief` is your task. Do NOT Read the contract file** - the slice is your VIs, the types they name and a
   ready `<Call>` for every VI they call; the rest is other builders' work.
   You build none of the contract's VIs: `slice.tests` holds the VIs you TEST (the contract's
-  `testAgents` entry with your name), with their panes. `mode=callees` with your name waits until
-  they are real - run the suite then. A subject shown `broken` or `generating` is still in its
+  `testAgents` entry with your name), with their panes. Ask `mode=callees` only AFTER your test VIs
+  and runner are generated - they need the stubs, never the real VIs; it waits until these are
+  real - run the suite then. A subject shown `broken` or `generating` is still in its
   builder's hands: ask again, do not examine it. `noSuchBuilder` means the contract lacks that entry: say so in
   your report and take the subjects from the prompt.
   `slice.writes` holds the names your test VIs must have; without it follow `slice.testViNames`:
@@ -245,13 +246,9 @@ specification, not a suggestion:
     nothing. Run once the subject's description no longer begins `Contract stub of`; if it still
     does when your suite is written, report it as GENERATED, NOT RUN, with the runner path - the
     orchestrator runs it when the subject is real.
-  - CHECK ONCE, THEN RUN OR REPORT - NEVER WAIT. When the suite is written, read every subject's
-    description once: all real, run now (a builder's file being written at that moment is not
-    your concern - its builder verifies it); any still a stub, report NOT RUN at once. No
-    background watcher, no polling loop, no "unchanged for N s" window: the orchestrator holds
-    its next phase (a graft) until EVERY agent has reported, so your wait is everyone's wait
-    (ATM run 16, 2026-12-20: a 90 s quiet window held the graft 1.6 min,
-    `docs/cold-build-atm-pc-oo-16.md`).
+  - WAIT WITH `mode=callees` AND WITH NOTHING ELSE. It returns the moment the subjects are real.
+    Not `ready` after 5 calls: report the suite NOT RUN with its runner's path, and the
+    orchestrator runs it. No background watcher, no sleep, no "unchanged for N s" window.
 - **When you are done, run `lvai_check_build_contract mode=verify vis=<your VIs>`** and report
   its answer. `ok: false` is not done: fix the VI. If the contract itself is wrong (a type that
   cannot work, a missing terminal), STOP and say so in your report - never change an interface
@@ -739,7 +736,11 @@ three agent builds shipped the ATM main VI 3306-4152 px wide with every other ch
    levels: group consecutive steps that belong together into one subVI each.
 4. **A generated TEST VI has the same budget**; the test generators and the Caraya runner answer
    `diagramSize`. A case costs about 310 px of height, so plan about THREE cases per test VI, all in
-   one runner; `withinBudget: false` on a test VI means split it.
+   one runner; `withinBudget: false` on a test VI means split it. A test VI may be up to 10 % over
+   (the answer then says `withinBudget: true`): do not generate one again to win a few pixels.
+   What costs width and need not: a file's path is ONE `Build Path` on `Current VI's Path` with
+   `..\5CData\5CRead.txt` (measured: it resolves), not `Strip Path` and two `Build Path`s; a label
+   per row built from the table's own `Case` field, not a constant per assertion.
 5. **When the task asks to SEE the test diagrams**, render them with `lvai_render_diagrams` - all
    test VIs in one call, one path per line - and read the PNGs.
 

@@ -321,12 +321,15 @@ internal static class AixmlComposer
             args.Add(extra);
         }
         if (ProjectFolderOf(context.Root) is { } project) { args.Add("--search"); args.Add(project); }
-        // A VI THE CLIENT REGENERATES is composed beside its place and put there in one step with a last
+        // EVERY VI IS COMPOSED BESIDE ITS PLACE and put there by ViSwap, which gives it its final write time
+        // first (StaleLoads.SettlePart). One THE CLIENT REGENERATES goes there in one step with a last
         // look at LabVIEW's memory: composing takes seconds, and a call beside this one can have loaded
         // the VI in them (StaleInMemoryGuard.WriteUnlessHeldAsync)
         var watch = Tools.StaleInMemoryGuard.Composing.Value;
-        var part = watch?.Paths.Contains(target) == true && File.Exists(target) ? ViSwap.PartOf(target) : null;
-        if (part is not null) { args.Add("--write-to"); args.Add(part); }
+        var watched = watch?.Paths.Contains(target) == true && File.Exists(target);
+        var part = ViSwap.PartOf(target);
+        args.Add("--write-to");
+        args.Add(part);
         args.Add(Path.GetFullPath(aixmlPath));
         args.Add(target);
 
@@ -334,11 +337,15 @@ internal static class AixmlComposer
             Path.Combine(setup.ComposerDirectory, "aixml2vi.py"), args, timeoutSeconds, ct);
 
         var report = Lines(run.StdOut).Where(l => !l.StartsWith("wrote ", StringComparison.Ordinal)).ToArray();
-        if (run.ExitCode == 0 && File.Exists(part ?? target))
+        if (run.ExitCode == 0 && File.Exists(part))
         {
-            if (part is null) return new Result(true, false, "No Error", report, run.ElapsedMs, 0);
             try
             {
+                if (!watched)
+                {
+                    ViSwap.Into(part, target);
+                    return new Result(true, false, "No Error", report, run.ElapsedMs, 0);
+                }
                 var held = await Tools.StaleInMemoryGuard.WriteUnlessHeldAsync(target, watch!.Since,
                     () => ViSwap.Into(part, target), timeoutSeconds, ct, Tools.StaleInMemoryGuard.ReleaseWait);
                 return held is null

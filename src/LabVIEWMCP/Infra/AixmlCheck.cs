@@ -1566,10 +1566,11 @@ internal static class AixmlCheck
     {
         foreach (var el in root.Descendants())
             if ((string?)el.Attribute(FrontPanelState.NodeLabelAttribute) is { } shownName
-                && (shownName.Length == 0 || el.Name.LocalName is not ("Call" or "Node" or "Structure")))
+                && (shownName.Length == 0 && el.Attribute("link") is null || el.Name.LocalName is not ("Call" or "Node" or "Structure")))
                 findings.Add(new Finding(Severity.Error, "nodeLabelInvalid",
                     $"{el.Name.LocalName} {(string?)el.Attribute("uid")}: nodeLabel=\"{shownName}\": the name a Call, Node or "
-                    + "Structure SHOWS on the diagram; omit it for none. The composer refuses the whole document.",
+                    + "Structure SHOWS on the diagram; omit it for none (empty only on a node with link=, whose own name is then hidden). "
+                    + "The composer refuses the whole document.",
                     (string?)el.Attribute("uid")));
         foreach (var el in root.Descendants().Where(e => e.Name.LocalName is "Control" or "Indicator" or "Constant"))
         {

@@ -30,7 +30,14 @@ Where upstream has an outright defect, the fix goes in `patches\patches.json` an
 applies it to the **assembled copy**. `vendor\` stays byte-identical to upstream, so a new release
 can still be taken by copying the package over it.
 
-49 entries; the paragraphs below group them by the defect each fixes.
+70 entries; the paragraphs below group them by the defect each fixes.
+
+`shared-variable-links`, and what `stdint-empty-field-xml` and `-write` got beside (`LVlinkinfo.py`, `LVheap.py`, 2026-12-30, issue #319): a Shared Variable node's
+link record is longer than upstream reads it, and a heap field may hold a 64-bit number (the State Diagram Toolkit's), which
+upstream cut to 32.
+
+`dotnet-core-*` (`LVdatatyperef.py`, `LVlinkinfo.py`, 5 entries, 2026-12-30, issue #319): the refnum type of a .NET Core class and
+its two link records, which upstream does not know.
 
 `salt-counts-collections` (`LVdatatype.py`, 2026-12-10): the password salt counts the pane's
 number, string and path terminals, and upstream does not descend into a Set or Map, whose element

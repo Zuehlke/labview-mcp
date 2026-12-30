@@ -4325,6 +4325,8 @@ scripting finds nodes by such names (`DQMH_BBN`, `DQMH_FSS`, `DQMH_NANCASE`). Ev
 the composer writes it as LabVIEW saves it.
 
 `lvai_edit_vi` changes both in the original file. `lvai_check_aixml`: `buttonTextInvalid`, `nodeLabelInvalid`.
+`nodeLabel=""` is for a Property or Invoke Node with `link=` alone (2026-12-30): its own name is hidden, as LabVIEW leaves
+most linked nodes.
 
 ### What a control shows, its limits and its scale: `show=`, `hide=`, `limits=`, `scale=` (2026-12-29, issue #325)
 
@@ -4395,6 +4397,9 @@ composer tidies every diagram constant while it writes the VI, and the step repo
 `constants tidied: H of N labels hidden, S strings as codes, A arrays sized, ...` (`composed: true`).
 No LabVIEW save, so a VI kept for an older LabVIEW is tidied too (it was in `savingStepsSkipped`
 until that day). `AIXML2VI_NO_TIDY=1` switches the composer's tidy off.
+
+**A constant does not decide how wide the diagram is** (2026-12-30): a string is wrapped at 400 px, and an array shows as many
+elements as fit into 480 px. The value is untouched; LabVIEW shows the rest when the constant is pulled open.
 
 **`labelVisible="true"` on a `<Constant>` keeps THAT constant's label shown** (2026-12-15): the
 tidy leaves its label as composed - inline, left of the value, LabVIEW's default place for a
@@ -4467,10 +4472,22 @@ The reader writes them after `</VI>` and the pylabview composer builds them agai
   corner (hence texts at -35), a control does not, and both move with the scroll position. Until the control's part
   of this was seen on a composed panel, every control of such a VI stood 46 px too low beside its texts.
 
+**Pictures, groups, splitter bars, clusters** (2026-12-30; until then named as not carried). Copy these lines as an export
+wrote them; an edit that takes a control away takes it out of them too:
+
+- `panelshape picture="DSIM:<16 hex digits>"` - an embedded picture, by its content. The bytes stay in the VI that
+  `<?lvmcp picturesource from="C:\...\Main.vi"?>` names, so that file has to be there when the document is composed.
+- `<?lvmcp group members="87 z1 s0 g0"?>` - uids, drawn objects by `z`, sub panels, earlier groups.
+- `<?lvmcp panes objects="87 z0;91 s0" fits="1:s0" tree="..."?>` - the panes a splitter bar makes, first to last, and what lies in
+  each; `fits=` names the object that fills its pane.
+- `paneltext` and `panelshape` with `inside="<control uid>:<n>"` lie in a cluster (its n-th frame, the outer one 0). A LINE there is
+  only noted.
+- `<?lvmcp innerunit uid="4201" number="0" unit="degC"?>` - the unit shown on the n-th number inside a cluster, array, map or set.
+- `<?lvmcp inneraction ...?>` - the switch or latch action of the Booleans inside a cluster, in the order of its elements.
+
 **What is not carried is named**, one line each, `<!-- vi2aixml: panel not carried: ... -->`, and in
 `panelNotCarried` with `panelNote` in the answers of `lvai_convert_vi_to_aixml` and `lvai_convert_vis_to_aixml`:
-an embedded picture, a text or drawing inside a cluster, a group (its members come back as single objects),
-splitter bars (one pane comes back).
+a line inside a cluster, a drawing inside a radio button group (which comes back as a plain enum).
 
 **Tab controls are composed with their pages** (since 2026-12-29). The export has `<?lvmcp tab uid= size= look= ...?>`
 and `page="<tab uid>:<page>"` on the other trailers. The environment variable `AIXML2VI_TABS=0` composes the bare enum, as

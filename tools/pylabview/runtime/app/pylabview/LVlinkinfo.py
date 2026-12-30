@@ -2493,52 +2493,105 @@ class LinkObjDataValueRefVIToUDClassAPILink(LinkObjBase):
           .format(self.ident))
 
 
-class LinkObjVIToVariableAbsoluteLink(LinkObjBase):
+class LinkObjVariableLink(LinkObjBase):
+    """ A shared variable's link: its qualified name, then what the variable is - class,
+    target, GUIDs, network path, update deadband - and, for a node's record, its offsets
+    """
+    hasOffsets = False
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.clearBasicLinkSaveInfo()
+        self.offsetList = []
+        self.varHead = b''
+        self.varGuid = b''
+        self.varTypes = []
+        self.varTail = b''
+
+    def parseRSRCData(self, bldata):
+        self.ident = bldata.read(4)
+        self.parseBasicLinkSaveInfo(bldata)
+        start_pos = bldata.tell()
+        for i in range(3):
+            readLStr(bldata, 1, self.po)
+        self.varHead = self.reread(bldata, start_pos)
+        if self.hasOffsets:
+            self.offsetList = self.parseLinkOffsetList(bldata)
+        start_pos = bldata.tell()
+        readLStr(bldata, 1, self.po)
+        self.varGuid = self.reread(bldata, start_pos)
+        # the variable's data type and its network configuration's, both in VCTP
+        self.varTypes = [readVariableSizeFieldU2p2(bldata) for i in range(2)]
+        start_pos = bldata.tell()
+        readLStr(bldata, 1, self.po)
+        bldata.read(16)
+        readLStr(bldata, 1, self.po)
+        bldata.read(4)
+        self.varTail = self.reread(bldata, start_pos)
+
+    @staticmethod
+    def reread(bldata, start_pos):
+        end_pos = bldata.tell()
+        bldata.seek(start_pos)
+        return bldata.read(end_pos - start_pos)
+
+    def prepareRSRCData(self, start_offs=0, avoid_recompute=False):
+        data_buf = b''
+        data_buf += self.ident[:4]
+        data_buf += self.prepareBasicLinkSaveInfo(start_offs+len(data_buf))
+        data_buf += self.varHead
+        if self.hasOffsets:
+            data_buf += self.prepareLinkOffsetList(self.offsetList, start_offs+len(data_buf))
+        data_buf += self.varGuid
+        for type_id in self.varTypes:
+            data_buf += prepareVariableSizeFieldU2p2(type_id)
+        data_buf += self.varTail
+        return data_buf
+
+    def initWithXML(self, lnkobj_elem):
+        self.ident = getRsrcTypeFromPrettyStr(lnkobj_elem.tag)
+        self.initWithXMLBasicLinkSaveInfo(lnkobj_elem)
+        self.varHead = bytes.fromhex(lnkobj_elem.get("VarHead"))
+        self.varGuid = bytes.fromhex(lnkobj_elem.get("VarGuid"))
+        self.varTypes = [int(e.get("TypeID"), 0) for e in lnkobj_elem.findall("TypeDesc")]
+        self.varTail = bytes.fromhex(lnkobj_elem.get("VarTail"))
+        for subelem in lnkobj_elem:
+            if (subelem.tag == "LinkOffsetList"):
+                self.offsetList = self.initWithXMLLinkOffsetList(subelem)
+
+    def exportXML(self, lnkobj_elem, fname_base):
+        self.exportXMLBasicLinkSaveInfo(lnkobj_elem, fname_base)
+        lnkobj_elem.set("VarHead", self.varHead.hex())
+        lnkobj_elem.set("VarGuid", self.varGuid.hex())
+        lnkobj_elem.set("VarTail", self.varTail.hex())
+        for type_id in self.varTypes:
+            subelem = ET.SubElement(lnkobj_elem, "TypeDesc")
+            subelem.set("TypeID", "{:d}".format(type_id))
+        if self.hasOffsets:
+            subelem = ET.SubElement(lnkobj_elem, "LinkOffsetList")
+            self.exportXMLLinkOffsetList(self.offsetList, subelem)
+
+
+class LinkObjVIToVariableAbsoluteLink(LinkObjVariableLink):
     """ VI To VariableAbsolute Link Object Ref
     """
-    def __init__(self, *args):
-        super().__init__(*args)
-
-    def parseRSRCData(self, bldata):
-        self.ident = bldata.read(4)
-        raise NotImplementedError("LinkObj {} parsing not implemented"\
-          .format(self.ident))
 
 
-class LinkObjVIToVariableRelativeLink(LinkObjBase):
+class LinkObjVIToVariableRelativeLink(LinkObjVariableLink):
     """ VI To VariableRelative Link Object Ref
     """
-    def __init__(self, *args):
-        super().__init__(*args)
-
-    def parseRSRCData(self, bldata):
-        self.ident = bldata.read(4)
-        raise NotImplementedError("LinkObj {} parsing not implemented"\
-          .format(self.ident))
 
 
-class LinkObjHeapToVariableAbsoluteLink(LinkObjBase):
+class LinkObjHeapToVariableAbsoluteLink(LinkObjVariableLink):
     """ Heap To VariableAbsolute Link Object Ref
     """
-    def __init__(self, *args):
-        super().__init__(*args)
-
-    def parseRSRCData(self, bldata):
-        self.ident = bldata.read(4)
-        raise NotImplementedError("LinkObj {} parsing not implemented"\
-          .format(self.ident))
+    hasOffsets = True
 
 
-class LinkObjHeapToVariableRelativeLink(LinkObjBase):
+class LinkObjHeapToVariableRelativeLink(LinkObjVariableLink):
     """ Heap To VariableRelative Link Object Ref
     """
-    def __init__(self, *args):
-        super().__init__(*args)
-
-    def parseRSRCData(self, bldata):
-        self.ident = bldata.read(4)
-        raise NotImplementedError("LinkObj {} parsing not implemented"\
-          .format(self.ident))
+    hasOffsets = True
 
 
 class LinkObjDSToVariableAbsoluteLink(LinkObjBase):
@@ -4423,9 +4476,9 @@ def newLinkObject(vi, blockref, list_ident, ident, po):
     """
     if ident in (b'IVOV',):
         ctor = LinkObjInstanceVIToOwnerVI
-    elif ident in (b'DNDA',):
+    elif ident in (b'DNDA', b'DNCL',):
         ctor = LinkObjHeapToAssembly
-    elif ident in (b'DNVA',):
+    elif ident in (b'DNVA', b'DNVC',):
         ctor = LinkObjVIToAssembly
     elif ident in (b'EiVr',):
         ctor = LinkObjVIToEIOLink

@@ -170,7 +170,7 @@ the orchestrator has already settled every interface of the application. The con
 specification, not a suggestion:
 
 - **Start with `lvai_check_build_contract mode=plan forBuilder=<your builder name>` and build from
-  its `slice`. Do NOT Read the contract file** - the slice is your VIs, the types they name and a
+  its `slice`: `slice.brief` is your task. Do NOT Read the contract file** - the slice is your VIs, the types they name and a
   ready `<Call>` for every VI they call; the rest is other builders' work.
 - **Read `spec.txt` / `panel.xml` when the prompt names them, never the PDF or the supplied VI.**
 - **Names, types, `conIdx` and `connection` of every terminal come from the contract.** Author the

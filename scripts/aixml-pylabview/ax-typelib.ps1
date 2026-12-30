@@ -135,6 +135,24 @@ public static class LvmcpAxTypeLib {
             sb.Append("]}");
             ti.ReleaseFuncDesc(pf);
         }
+        // a dispinterface may declare its properties as VARIABLES (its `properties:` section), not as get and put
+        // functions: CWPlot3D's ColorMapStyle and 40 others (3D Curve Graph (ActiveX).vi, 2026-12-30)
+        bool any = ta0.cFuncs > 0;
+        for (int v = 0; v < ta0.cVars; v++) {
+            IntPtr pd; ti.GetVarDesc(v, out pd);
+            var vd = (CT.VARDESC)Marshal.PtrToStructure(pd, typeof(CT.VARDESC));
+            if (vd.varkind == CT.VARKIND.VAR_DISPATCH) {
+                string[] names = new string[1]; int got;
+                ti.GetNames(vd.memid, names, 1, out got);
+                string type = Type(ti, vd.elemdescVar.tdesc);
+                string head = "{\"name\":\"" + Esc(names[0]) + "\",\"memid\":" + vd.memid + ",\"flags\":0,";
+                sb.Append((any ? "," : "") + head + "\"invkind\":2,\"ret\":" + type + ",\"params\":[]}");
+                any = true;
+                if ((vd.wVarFlags & 1) == 0)                      // VARFLAG_FREADONLY
+                    sb.Append("," + head + "\"invkind\":4,\"ret\":{\"vt\":24},\"params\":[{\"name\":\"\",\"flags\":1,\"type\":" + type + "}]}");
+            }
+            ti.ReleaseVarDesc(pd);
+        }
         sb.Append("]}");
         ti.ReleaseTypeAttr(pa0);
         return sb.ToString();

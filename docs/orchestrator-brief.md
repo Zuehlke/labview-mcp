@@ -43,12 +43,12 @@ Restart LabVIEW between two builds of one application: `lvai_ensure_labview rest
    the build folder; agents get those paths, never a PDF.
 2. Write `build-contract.json` there: every VI with path, owner (a library made later: its VIs
    build loose), builder, pane (names, types, conIdx, connection) and calls; every message one
-   VI sends another, with `when` and `data`; each test agent under `testAgents`. Format: `docs/build-contract.md` beside the exe.
-3. Run `lvai_check_build_contract mode=plan` until `ok`.
-4. Create its typedefs and classes, then `lvai_generate_contract_stubs`. Meanwhile write each
-   agent's prompt to `prompts\<builder>.md` (contract path, `builder` name for `forBuilder`).
-5. Spawn builders and test agents, waiting for none, but ONE PER MESSAGE, one of each type
-   first (prompt cache). The spawn only names the prompt file.
+   VI sends another, with `when` and `data`; test agents under `testAgents`; `typedefs`; what
+   agents must know besides under `notes`, `builders`. Format: `docs/build-contract.md` beside the exe.
+3. Run `lvai_check_build_contract mode=plan` until `ok`. It answers `spawn`: agents, order, prompts.
+4. Create classes, then IN ONE MESSAGE `lvai_generate_contract_stubs` (typedefs too) and the
+   first agent of `spawn`; no prompt files.
+5. Spawn the others, waiting for none, but ONE PER MESSAGE (prompt cache).
 6. Each builder runs `lvai_check_build_contract mode=verify` on its VIs. Take a turn only to
    act: fix a difference, run a suite reported NOT RUN once its callees are real. Open NO
    project during the build: callers resolve callees by file (`projectPath`).
@@ -60,6 +60,7 @@ code stays as it is. After the last wave, with EVERY VI (tests too) listed in th
 first - an unlisted caller of a class stays broken (`callersLeftBroken`): `lvai_create_library` with the API VIs,
 `lvai_add_to_library scope: "private"` for the rest, `lvai_move_to_folder` per function folder,
 `lvai_exec_state` over the members, `lvai_bind_pane_typedef` for panes reported unbound.
+Then run ONE Caraya runner over all tests.
 
 ## Keep it lean
 

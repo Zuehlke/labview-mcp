@@ -449,8 +449,8 @@ def collect_nets(elements: list[_El]):
             if raw is None:
                 continue
             net = unescape(raw).strip()
-            if not net:
-                continue
+            if not net or attr == "cond" and net in ("true", "false"):
+                continue        # cond="true" on a frame's tunnel is a flag (use default if unwired), no net
             bucket = produced if direction == "produce" else consumed
             bucket[net].append((e, attr, attr))
 
@@ -1524,8 +1524,8 @@ class _TypeParser:
             kind = self._brace_body("'ref'")
             if kind is not None and self._at("{"):
                 payload = self._brace_body("'ref' payload")
-                if payload is not None:
-                    self._sub(payload, "ref payload")
+                if payload is not None and kind not in ("ActiveX", "DotNet", "DotNetCore"):
+                    self._sub(payload, "ref payload")       # theirs are a type library's ids, an assembly's class
         elif head in ("tag", "function"):
             # tag{14} is an IO name; function{...} is an exported pane signature - both
             # carry numbers and nested type lists that are not ours to validate.
@@ -1993,10 +1993,11 @@ def check_front_panel_state(elements: list[_El]) -> list[Finding]:
     for e in elements:
         # nodeLabel= (aixml2vi.take_node_labels): the name a node shows
         name = e.el.get("nodeLabel")
-        if name is not None and (not name or e.tag not in ("Call", "Node", "Structure")):
+        if name is not None and (not name and e.el.get("link") is None or e.tag not in ("Call", "Node", "Structure")):
             findings.append(Finding(
                 "error", "node-label-invalid", e.uid, e.label(), e.path,
-                f'nodeLabel="{name}": the name a Call, Node or Structure SHOWS on the diagram; omit it for none. '
+                f'nodeLabel="{name}": the name a Call, Node or Structure SHOWS on the diagram; omit it for none '
+                "(empty only on a node with link=, whose own name is then hidden). "
                 "The composer refuses the whole document."))
         if e.tag not in ("Control", "Indicator", "Constant"):
             continue

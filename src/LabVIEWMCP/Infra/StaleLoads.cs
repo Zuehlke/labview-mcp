@@ -8,9 +8,15 @@ namespace LabVIEWMcp.Infra;
 /// Three lvai_set_constant calls (2, 3, 5) answered ok and every run between them returned 1; a
 /// generated VI was measured and drawn as it was before its layout. docs/labview-state.md 6.
 ///
-/// So every state of a file LabVIEW may have loaded through us is noted, and a file that now has
-/// the size of a noted state and a time too near to it gets its WRITE TIME moved on. The content is
+/// So every state of a file LabVIEW may have loaded through us is noted, and a file about to be replaced by one with
+/// the size of a noted state and a time too near to it gets a WRITE TIME moved on. The content is
 /// never touched. A file whose size changed is loaded again anyway and keeps its time.
+///
+/// ONLY WHERE THE FILE IS PUT IN PLACE (<see cref="SettlePart"/>), never afterwards. Until 2026-12-30 the end of every call
+/// and every VI opened over ActiveX moved the times of all noted files, and nobody asked whether LabVIEW held
+/// one by then: a time moved under a loaded VI is "has changed on disk" to LabVIEW - a modal dialog, or error
+/// 1013 at the next look at its panel (ATM run 8, docs/labview-state.md 9). LabVIEW's own save was moved
+/// so too, whose time LabVIEW knows.
 ///
 /// The recent states are on disk too (<see cref="SharedState"/>) since 2026-12-16: LabVIEW remembers
 /// what ANOTHER process loaded just as well, and the command line edits and runs in two processes.
@@ -33,31 +39,19 @@ internal static class StaleLoads
 
     internal sealed record Loaded(string Path, long Size, DateTime Written);
 
-    /// <summary>LabVIEW may hold, or is about to load, this file as it is now. Settled first, so the
-    /// state noted is the one LabVIEW gets.</summary>
+    /// <summary>LabVIEW may hold, or is about to load, this file as it is now.</summary>
     public static void Note(string? path)
     {
         if (Normal(path) is not { } full) return;
         lock (Gate)
         {
             Adopt();
-            Settle(full);
             if (State(full) is not { } now) return;
             if (!Noted.TryGetValue(full, out var states)) Noted[full] = states = [];
             if (states.Contains(now)) return;
             states.Add(now);
             if (states.Count > StatesKept) states.RemoveAt(0);
             Share(new Loaded(full, now.Size, now.Written));
-        }
-    }
-
-    /// <summary>Every noted file: a VI loads its subVIs too, and the edited one may be one of those.</summary>
-    public static void SettleAll()
-    {
-        lock (Gate)
-        {
-            Adopt();
-            foreach (var path in Noted.Keys) Settle(path);
         }
     }
 
@@ -103,13 +97,29 @@ internal static class StaleLoads
             File.SetLastWriteTimeUtc(path, (now - was).Duration() > Window ? now : was + Window + TimeSpan.FromSeconds(1));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-        lock (Gate) { Settle(path); }
+        lock (Gate)
+            if (State(path) is { } now && Noted.TryGetValue(path, out var states) && !states.Contains(now)) Move(path, now, states);
         return true;
     }
 
-    private static void Settle(string full)
+    /// <summary>
+    /// The finished <paramref name="part"/> gets the write time it needs BEFORE it takes the place of
+    /// <paramref name="target"/>: one step with the write, and so with the look at LabVIEW's memory before it
+    /// (StaleInMemoryGuard.WriteUnlessHeldAsync). The state being replaced is noted as loaded: a caller may have
+    /// loaded this file as its subVI, which nobody saw.
+    /// </summary>
+    public static void SettlePart(string target, string part)
     {
-        if (!Noted.TryGetValue(full, out var states) || State(full) is not { } now || states.Contains(now)) return;
+        if (Normal(target) is not { } full) return;
+        lock (Gate)
+        {
+            Note(full);
+            if (State(part) is { } now && Noted.TryGetValue(full, out var states)) Move(part, now, states);
+        }
+    }
+
+    private static void Move(string full, (long Size, DateTime Written) now, List<(long Size, DateTime Written)> states)
+    {
         var written = now.Written;
         // moved past EVERY noted state it is too near to; each move can bring it near the next one
         for (var i = 0; i <= states.Count; i++)
