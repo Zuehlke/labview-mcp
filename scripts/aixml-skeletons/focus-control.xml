@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="focus-control.vi" description="Skeleton. Enables a control and gives it the key focus, or takes the focus away. The reference is not closed. Copy the shapes, not the file.">
+  <Control _name="Control" conIdx="0" connection="required" description="Reference of the control. Not closed by this VI." type="ref{LV.Control}" uid="4200" value=""/>
+  <Control _name="Focus" conIdx="5" connection="required" description="TRUE gives the control the key focus; FALSE takes it away." type="bool" uid="4202" value="false"/>
+  <Control _name="error in" conIdx="11" connection="required" description="Error from earlier code." type="cluster{bool.status,int32.code,string.source}" uid="4201" value="[false,0,]"/>
+  <FreeLabel comment="A disabled control takes no focus" uid="4290"/>
+  <Constant _name="Enabled" type="uint8" uid="4203" value="0"/>
+  <Node _name="Property Node" fields="write+Disabled" inputs="reference:4200.value,error in (no error):4201.value,Disabled:4203.value" type="{LV.Control}" uid="4204"/>
+  <Node _name="Property Node" fields="write+Key Focus" inputs="reference:4204.reference out,error in (no error):4204.error out,Key Focus:4202.value" type="{LV.Control}" uid="4205"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="error in, or the first error of this VI." inputs="value:4205.error out" type="cluster{bool.status,int32.code,string.source}" uid="4299" value="[false,0,]"/>
+</VI>

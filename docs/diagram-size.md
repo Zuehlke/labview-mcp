@@ -142,3 +142,26 @@ three builds in one call left one picture while all three answered `rendered: tr
 unique within a call now (`ATMMain`, `ATMMain2`, ...). And `lvai_generate_vi` created the target
 folder only on the loaded-subVI route, so an ordinary generation into a new folder answered
 `Error 7` with a note about 1357 and 1051; the folder is created on every route now.
+
+## 7. The width estimated from the text (2026-12-30)
+
+One stage was taken for 145 to 185 px, but over the 30 generated VIs of ATM run cold-9 (274 to 2005 px) it is 94 to 274:
+a constant, a formula or a long text widens a diagram without adding a stage. `DiagramSize.EstimateWidth` adds pixels
+along the longest chain instead: a call 75, a node 65, a structure 140 and what it holds, a named node 35 + 6 per letter
+of its longest field, a Formula Node 75 + 6 per letter of its longest line, a text constant 155 + 6 per letter (400 at
+most), an array constant 465, a cluster constant 45, a terminal 100. Fitted to those 30: 13 % off (rms), 31 % at worst.
+VIs it was not fitted to (runs of 2026-09: 714, 2012 and 4152 px) come within 35 %.
+
+- `lvai_check_aixml` answers `diagramChain.estimatedWidth`, and `widest` with a warning from 10 % over the budget on: below
+  that the estimate raised false alarms (1968 estimated, 1597 rendered).
+- `lvai_generate_vi` names the widest elements in its note when the RENDER is too wide, so the one pass goes to the element
+  that takes the width.
+
+No agent of run cold-9 called `lvai_check_aixml` before generating. The stacking of `docs/diagram-layout.md` 8zd and the
+named elements are what reaches them.
+
+**What the named elements did not do** (ATM run cold-10): `Test Accounts Errors.vi` was generated six times, 2514, 2476, 2325,
+2132, 2178 and 2277 px, while its agent trimmed texts and folded a helper as the note advised, and `Test Update Panel.vi`
+three times from 3503 px. What helped was moving cases to other test VIs (1807 px). The note of a TEST VI says that now, and
+nothing about folding; so does the Caraya agent. In run cold-11 five generations
+came out too wide against ten (`docs/cold-build-atm-pc-cold-11.md` §2).

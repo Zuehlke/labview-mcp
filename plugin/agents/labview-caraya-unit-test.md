@@ -513,8 +513,9 @@ hand-repair leaves the tool broken for the next caller, and the fix is two chara
 
 **Caraya can fail once, right after the test VIs were re-saved** — `Error 1` at `Generate User Event`
 in `Caraya.lvlib:Basic Test Manager.lvclass:Send Test Event.vi`, and no report written. The next run
-is green. It is a stale refnum in Caraya, not a failing test, but a CI job that runs the suite
-exactly once after a rebuild will report it as a failure. Say so.
+is green. It is a stale refnum in Caraya, not a failing test. `lvai_run_caraya_tests` repeats such a
+run once by itself (`repeated` in its answer): do not run it again for that. A CI job that runs the
+runner VI itself exactly once after a rebuild will report it as a failure. Say so.
 
 ### Phase 5 — Prove it can fail — ONLY IF ASKED
 
@@ -680,7 +681,8 @@ An agent of an installed plugin has the exe with its `scripts` and `docs` folder
   arguments prints its full path), one small index of whole VIs that were generated and run, then the ONE file
   that fits: a CSV file read and written, a record found by its key or changed, a class method, a string case, an
   error case, a trimmed key and a Formula Node, one event frame for several controls, a refnum on a pane, a
-  Caraya test VI.
+  Caraya test VI, a test of the KEY FOCUS (`caraya-focus-test.xml`: `Key Focus` reads FALSE unless the test's panel is the
+  frontmost LabVIEW window, so EVERY row activates it with `FP.Open` before the subject).
 - **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
   for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
 - **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the
@@ -738,6 +740,8 @@ three agent builds shipped the ATM main VI 3306-4152 px wide with every other ch
    `diagramSize`. A case costs about 310 px of height, so plan about THREE cases per test VI, all in
    one runner; `withinBudget: false` on a test VI means split it. A test VI may be up to 10 % over
    (the answer then says `withinBudget: true`): do not generate one again to win a few pixels.
+   Over that, move whole CASES to another test VI in ONE step: trimming texts and folding helpers took one
+   test VI from 2514 to 2277 px in six generations (2026-12-30), moving its cases to 1807 px in one.
    What costs width and need not: a file's path is ONE `Build Path` on `Current VI's Path` with
    `..\5CData\5CRead.txt` (measured: it resolves), not `Strip Path` and two `Build Path`s; a label
    per row built from the table's own `Case` field, not a constant per assertion.

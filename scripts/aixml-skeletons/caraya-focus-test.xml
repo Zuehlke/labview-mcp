@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="caraya-focus-test.vi" description="Skeleton. A Caraya test VI for a subject that sets the Key Focus of a control given by reference, focus-control.vi here. Key Focus reads TRUE only while the panel of the control is open AND the frontmost LabVIEW window, so every row brings this panel to the front before it calls the subject, and the assertion label says whether it was still in front. The panel is closed after the loop. Copy the shapes, not the file.">
+  <Control _name="error in" conIdx="11" connection="required" description="Error from earlier code." type="cluster{bool.status,int32.code,string.source}" uid="4201" value="[false,0,]"/>
+  <Control _name="Input" description="The control the subject works on." type="string" uid="4206" value=""/>
+  <Constant _name="Label (VI Title)" type="string" uid="4202" value="caraya-focus-test"/>
+  <Call target="Caraya.lvlib\3ATest.lvclass\3ADefine Test.vi" inputs="Label (VI Title):4202.value,register caller level (0):,error in (no error):4201.value" uid="4203"/>
+  <Node _name="VI Server Reference" element="Input" uid="4207"/>
+  <FreeLabel comment="Key Focus needs the panel in front" uid="4290"/>
+
+  <Constant _name="cases" type="array{cluster{string.Case,bool.Focus,bool.Expected}}" uid="4205" value="[[on,true,true],[off,false,false],[on again,true,true]]"/>
+  <Structure _name="For Loop" count="" maxin="" maxout="" label="Panel to the front, subject, Key Focus" uid="4220">
+    <Tunnel _id="In1" inputs="value:4205.value" mode="index" uid="4221"/>
+    <Tunnel _id="In2" inputs="value:4203.error out" uid="4222"/>
+    <Tunnel _id="In3" inputs="value:4207.Input" uid="4226"/>
+    <ShiftReg uid="4223">
+      <Left inputs="value:4203.error out" uid="4224"/>
+      <Right inputs="value:4235.error out" uid="4225"/>
+    </ShiftReg>
+    <Node _name="Unbundle By Name" inputs="input cluster:4221.value" fields="Case,Focus,Expected" uid="4230"/>
+    <Constant _name="activate" type="bool" uid="4231" value="true"/>
+    <Node _name="Invoke Node" target="FP.Open" type="{LV.VI}" inputs="reference:,error in (no error):4222.value,Activate:4231.value,State:" uid="4232"/>
+    <Call target="focus-control.vi" inputs="Control:4226.value,Focus:4230.Focus,error in:4232.error out" uid="4233"/>
+    <Node _name="Property Node" fields="read+Key Focus" inputs="reference:4226.value,error in (no error):4233.error out" type="{LV.String}" uid="4234"/>
+    <Node _name="Property Node" fields="read+Front Panel Window\3AIs Frontmost" inputs="reference:,error in (no error):4234.error out" type="{LV.VI}" uid="4236"/>
+    <Constant _name="in front" type="string" uid="4237" value=" - Key Focus"/>
+    <Constant _name="behind" type="string" uid="4238" value=" - Key Focus (PANEL NOT IN FRONT)"/>
+    <Node _name="Select" inputs="t:4237.value,s:4236.Front Panel Window\3AIs Frontmost,f:4238.value" uid="4239"/>
+    <Node _name="Concatenate Strings" inputs="string:4230.Case,string:4239.s? t\3Af" uid="4240"/>
+    <Call target="Caraya.lvlib\3AAssert.lvclass\3AAssert Equal Value_Variant.vi" inputs="Expected:4230.Expected,Actual:4234.Key Focus,Register with caller test (F):,error in (no error):4222.value,Label:4240.concatenated string,Assert Only? (F):,error code (1):,Execution time (s):" uid="4241"/>
+    <Node _name="Merge Errors" inputs="error in:4224.value,error in:4236.error out,error in:4241.error out" uid="4235"/>
+  </Structure>
+
+  <Constant _name="closed" type="bool" uid="4250" value="false"/>
+  <Call target="Clear Errors.vi" inputs="error in (no error):4225.value,specific error code to clear (0\3A all):" uid="4252"/>
+  <Node _name="Property Node" fields="write+Front Panel Window\3AOpen" inputs="reference:,error in (no error):4252.error out,Front Panel Window\3AOpen:4250.value" type="{LV.VI}" uid="4251"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="The first failed assertion." inputs="value:4225.value" type="cluster{bool.status,int32.code,string.source}" uid="4299" value="[false,0,]"/>
+</VI>

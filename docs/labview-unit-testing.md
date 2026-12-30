@@ -870,7 +870,14 @@ them on disk.
 
 Two practical consequences:
 
-- **A run-once-after-rebuild CI job reports a failure that is not one.** Either run the suite twice
+- **`lvai_run_caraya_tests` repeats such a run once by itself** (2026-12-30), and `lvai_finish_build` with it: a run
+  that ENDED without a new report is made again, fixtures put back first, and `repeated` holds the first run's
+  `error out`. Two runs without a report are `ok: false` with `runnerErrorOut` - measured with a report file that could
+  not be written (error 7230 in Caraya's `Export.vi`, both runs). Not repeated: a run that never ended, a report
+  written beside the `reportPath` the caller named, and a first run that took more than half the budget. The
+  stale refnum itself could not be provoked for the test (two rounds of saving three test VIs through LabVIEW, both green),
+  but it came by itself in ATM run 14, right after a test VI was regenerated: error 1, no report, the repeat 97 of 97 in the same call.
+- **A CI job that runs the runner VI itself still reports a failure that is not one.** Run the suite twice
   and take the second, or close the project between the rebuild and the run.
 - **Do not diagnose it as a broken test.** It names Caraya's own VI, not yours, and no report is
   written at all — which looks like the suite never executed, because it did not.
@@ -942,6 +949,44 @@ a library) added four facts, all from a VI Tester suite of 4 methods that passed
 - **`{LV.SubVI}` → `Replace`** (`Style; Path; PaletteString`, `docs/vi-server-methods.tsv`). This is
   LabVIEW's own "Replace with…", so it would handle library ownership and relinking without any
   heap surgery, and would make §3a a supported operation rather than a hand edit. Not tried.
+
+## A test of the key focus, 2026-12-30
+
+`Key Focus` of a control reads TRUE only while its front panel is OPEN and the FRONTMOST LabVIEW window. One VI,
+eight states, two runs with the same values:
+
+| state | `Is Frontmost` | `Key Focus` |
+|---|---|---|
+| focus set, panel closed | F | F |
+| panel opened afterwards | T | F - the earlier write is lost |
+| focus set, panel open in front | T | **T** |
+| another VI opens its panel | F | F, at once |
+| 300 ms later | F | F |
+| focus set again behind the other panel | F | F |
+| 300 ms later | F | F |
+| the other panel closed | T | F - the focus does not come back |
+
+No node reports an error in any of them. So a test opens and ACTIVATES its own panel in every row, directly before the
+subject: `FP.Open` with `Activate` TRUE. `Front Panel Window:Open` once before the loop is not enough: it does not bring the
+panel back when another one opens meanwhile, and in a build other agents open panels in the same LabVIEW. Put
+`Front Panel Window:Is Frontmost` into the assertion label, since Caraya's failure says only `"FAIL"`. Close the panel after
+the loop, also after an error: an open panel holds the VI and blocks its regeneration. Skeleton:
+`scripts/aixml-skeletons/caraya-focus-test.xml`.
+
+What led to it: in ATM run 11 the rows of a panel test that expect the focus read FALSE while its other rows passed, and the
+agent spent 2:25 on it (`docs/cold-build-atm-pc-cold-11.md` §3). It then opened the panel after Caraya's `Define Test` instead
+of beside it. That order is NOT the cause: both passed 6 of 6, twice. The same test source, run again on the finished
+application, failed only in the row whose expectation was wrong - alone, inside its suite, and beside renders, VI runs
+and state reads. A panel opened in front by a second VI gives exactly the symptom; WHICH window it was in run 11 is not known.
+
+**ANOTHER WINDOWS PROGRAM IN FRONT OF LabVIEW GIVES THE SAME SYMPTOM, AND `Is Frontmost` DOES NOT SHOW IT** (measured 2026-12-31;
+this line said "not measured"). With Outlook as the foreground window the panel suite of ATM run 13 failed on the two rows that
+expect `Key Focus` TRUE, five times of five, from two builds of the server and from a shell - 490 of 490 had passed twelve minutes before.
+Every row of that test compares `Is Frontmost` with TRUE too, and the five rows without the focus passed: it speaks of LabVIEW's own
+windows only, so the skeleton's `PANEL NOT IN FRONT` stays silent in this case. `FP.Open` with
+`Activate` does not take the foreground from another program. After an `lvai_running_vi` press, which brings LabVIEW to the front,
+the same suite was green twice of two. So: only `Key Focus` rows red, everything else green - look which program is in front
+before touching the VI.
 
 ## A test VI that is replaced is kept, 2026-12-16
 

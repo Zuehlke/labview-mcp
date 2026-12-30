@@ -851,3 +851,30 @@ it was not measured yet.
 
 The check is about agreement, not behaviour - `mode=verify` cannot see whether a producer sends on
 the stated condition; the caller's run does, once the callees are real.
+
+## 11. The closing step in one call: `lvai_finish_build` (2026-12-30)
+
+After the last agent of ATM run cold-9 the orchestrator made eleven calls in 2:15 min: a runner over all tests, a shell
+listing for the file lists, the project listing, the library, four folder moves, the suite, the Execution States, the
+contract's `verify`, an audit. The contract names every file of it. `lvai_finish_build contractPath` does them in one call,
+each through the tool that did it before:
+
+1. refused (`notReady`, nothing written) while a contract VI or a test VI in `writes` is missing, or a VI is still a stub;
+2. VIs without an owner are listed at target level, every VI directly in a test folder under `Tests`; `existing` ones are left alone;
+3. the plain `.lvlib` named as `owner` is created with its VIs - or takes what it lacks - and with the contract's typedefs
+   where the contract has ONE library; the virtual folder is the disk folder's name, `Typedefs` for the `.ctl` files.
+   Classes, which a contract names only as owners, come through `alsoInLibrary`;
+4. `Run All Tests.vi` over the test agents' `writes`, in the folder above them, composed while 2 and 3 run. A `Test *.vi`
+   beside them that no `writes` names - an agent split a too wide test VI - runs too and is answered under `addedToSuite`
+   (until run cold-11 it was only named, and 24 assertions stayed out of the closing suite);
+5. the Execution State of every contract VI, BEFORE the suite: a VI the suite reserves reads 3;
+6. the suite, and beside it the panes against the contract.
+
+`ms` gives the time of each step. A failed step ends the call; failing tests and a broken VI are reported together. A second
+call after a fix adds only what is missing. It never makes a member private: a test calls it from outside the library. It
+does not drive the application.
+
+Measured on run cold-9's VIs: six loose VIs, a typedef and five test VIs into a new library in 19 s, 113 assertions, all
+passed; a second call 17 s with nothing added. A copy of the whole finished application (22 VIs, 18 test VIs, 433
+assertions) 61 s, of it 38 s the suite; the runner's 14 s run beside the listing since then. The audit is not part of it:
+every writing tool checks its own file (`InlineAudit`).

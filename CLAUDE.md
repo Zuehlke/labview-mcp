@@ -62,7 +62,9 @@ runner over all tests, not suite by suite (25 s against 38 s, 2026-12-30).
 **TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY** (the user's rule of 2026-11-11). A single
 standalone VI stays loose; existing code is never moved into or out of a library unasked. The
 orchestrator does it after the last wave (a contract `owner` naming that library before it exists
-builds the VI LOOSE - stubbed, called by bare name, `ownerCreatedLater`): `lvai_create_library` with the API VIs,
+builds the VI LOOSE - stubbed, called by bare name, `ownerCreatedLater`): ONE call, `lvai_finish_build` with the contract
+(2026-12-30, eleven calls and 2:15 min before; `docs/build-contract.md` §11) - project, library, folders, typedefs, runner, suite,
+states, panes; classes through `alsoInLibrary`. Without a contract, by hand: `lvai_create_library` with the API VIs,
 `lvai_add_to_library scope=private` for subVIs only the library calls, `lvai_move_to_folder` per
 function folder (never flat), then `lvai_exec_state` over the members. EVERY VI that must keep
 working - tests included - is listed in the project BEFORE the library: LabVIEW's route (any class
@@ -287,6 +289,11 @@ carries `notLaidOut.reason` - `layoutFailed`, `notAsked`, `skipped`, `openVI`, `
 diagram with the composer's tidy and none of our layout showed why: a failed layout and a skipped
 one were visible only inside a step. `docs/diagram-layout.md` §8n. `docs/bulk-operations.md`, `docs/diagram-layout.md`.
 
+**A VI another run holds is waited for** by a run, up to 35 s (`viBusy` after that, once per call), and a scenario step says when
+its value was read (`atMs`, `queuedMs`): a failed expectation READ LATE is repeated before the VI is changed
+(`docs/vi-server-reference.md` "A VI in use", `docs/running-vi.md`). A `steps` scenario keeps LabVIEW to itself, 30 s at a stretch
+(2026-12-30): other calls wait for it, never between two of its steps.
+
 **Validate, then verify by RUNNING.** Validation says nothing about behaviour. Run with
 `lvai_run_vi_and_read_values`: inputs go in as text and land as the control's type (numeric,
 boolean, path, string, a timestamp as ISO 8601 or LabVIEW seconds - answered as ISO UTC; an enum
@@ -357,7 +364,8 @@ the default path, do not touch pylabview. `docs/diagram-comments.md`.
 (the user's rule). It is measured: `lvai_check_aixml` answers `diagramChain` (budget 10 stages)
 before generating, `lvai_generate_vi` answers `diagramSize`/`withinBudget` after. An over-budget VI
 is not done. Width follows the longest dependency chain - fold a SEQUENTIAL stretch into one subVI;
-height follows what sits in parallel. A helper that repeats one operation takes an ARRAY and knows
+height follows what sits in parallel (loops with no wire between them are stacked where the diagram would be too wide).
+`estimatedWidth` there reads the width from the text, within about 15 % (`docs/diagram-size.md` §7). A helper that repeats one operation takes an ARRAY and knows
 nothing about the application (`Set Controls Disabled.vi`: references plus one boolean). A generated
 test VI has the same budget, 10 % over allowed: about three cases per test VI. No constant decides a width: the composer
 wraps a string at 400 px and shows of an array what fits into 480 px (2026-12-30). `docs/diagram-size.md`.
@@ -796,7 +804,7 @@ document; `experiments/` does not ship.
 | What validation does NOT catch; lint with no LabVIEW | `docs/aixml-reference.md`, `docs/aixml-lint.md` | `lvai_check_aixml`, `scripts/aixml_lint.py` |
 | What the pylabview composer cannot build yet, ranked by use | `docs/pylabview-palette-coverage.md` | `experiments/palette-sweep/` |
 | The pylabview composer and reader; which LabVIEW and INI the server uses; what NI's removed service did | `docs/aixml-backends.md` | `lvai_list_labview_installations` |
-| A multi-VI build by several agents | `docs/build-contract.md` | `lvai_check_build_contract` |
+| A multi-VI build by several agents; its closing step in one call | `docs/build-contract.md` (§11) | `lvai_check_build_contract`, `lvai_finish_build` |
 | Where tokens and time go | `docs/token-economy.md`, `docs/workflow-economics.md`, `docs/ideen-schneller-und-weniger-tokens.md` | — |
 | Tool descriptions before shortening; this file before the rewrite | `docs/tool-descriptions-archive.md`, `docs/claude-md-archive.md` | — |
 | VI Server properties and methods | `docs/vi-server-reference.md` | `lvai_vi_server_reference` |

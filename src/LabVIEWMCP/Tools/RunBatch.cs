@@ -112,7 +112,9 @@ internal static class RunBatch
         if (nextSet is { } next)
         {
             answer["nextSet"] = next;
-            answer["next"] = $"Stopped before the client's time limit. Call again with the sets from index {next} on.";
+            answer["next"] = next < runs.Count
+                ? $"The VI is held by another run, so nothing after set {next} was tried. Call again with the sets from index {next} on."
+                : $"Stopped before the client's time limit. Call again with the sets from index {next} on.";
         }
         answer["note"] = "One entry per input set, in order. `values` is label -> native value; a value that " +
                          "kept its XML or has a problem is whole under `valueDetails`; a failed run keeps its " +

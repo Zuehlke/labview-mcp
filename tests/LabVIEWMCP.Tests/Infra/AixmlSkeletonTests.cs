@@ -21,6 +21,7 @@ public sealed class AixmlSkeletonTests
         "record-update", "path-beside-vi", "log-append", "error-case",
         "graph-plot-names", "panel-close-event", "event-timeout", "clean-key-and-round",
         "two-controls-one-frame", "user-event-cleanup", "caraya-test",
+        "caraya-focus-test", "focus-control",
     ];
 
     public static TheoryData<string> AddedSkeletons => new(Added);
@@ -169,6 +170,38 @@ public sealed class AixmlSkeletonTests
         Assert.Contains(@"Caraya.lvlib\3ATest.lvclass\3ADefine Test.vi", calls);
         Assert.Equal(2, calls.Count(c => c.EndsWith("Assert Equal Value_Variant.vi", StringComparison.Ordinal)));
         Assert.True(File.Exists(Path.Combine(Folder, "error-case.xml")));
+    }
+
+    /// <summary>
+    /// ATM run 11 (2026-12-30): `Key Focus` reads FALSE unless the panel is the frontmost LabVIEW window. The
+    /// skeleton activates it in EVERY row before the subject, says in the label whether it was in front, and
+    /// closes it whatever the rows answered - an open panel blocks the regeneration of the test VI.
+    /// </summary>
+    [Fact]
+    public void The_focus_skeleton_activates_its_panel_in_every_row_and_closes_it()
+    {
+        var vi = XDocument.Parse(Text("caraya-focus-test")).Root!;
+        XElement Uid(string uid) => vi.Descendants().Single(e => e.Attribute("uid")?.Value == uid);
+        string Inputs(XElement e) => e.Attribute("inputs")!.Value;
+        string Id(XElement e) => e.Attribute("uid")!.Value;
+
+        var loop = vi.Elements("Structure").Single();
+        var open = loop.Elements("Node").Single(n => n.Attribute("target")?.Value == "FP.Open");
+        var activate = System.Text.RegularExpressions.Regex.Match(Inputs(open), @"Activate:(\d+)\.value").Groups[1].Value;
+        Assert.Equal("true", Uid(activate).Attribute("value")!.Value);
+
+        var subject = loop.Elements("Call").Single(c => c.Attribute("target")!.Value == "focus-control.vi");
+        Assert.Contains($"error in:{Id(open)}.error out", Inputs(subject));
+        var focus = loop.Elements("Node").Single(n => n.Attribute("fields")?.Value == "read+Key Focus");
+        Assert.Contains($"{Id(subject)}.error out", Inputs(focus));
+        var front = loop.Elements("Node").Single(n => n.Attribute("fields")?.Value == @"read+Front Panel Window\3AIs Frontmost");
+        Assert.Contains($"{Id(focus)}.error out", Inputs(front));
+        Assert.Contains($"s:{Id(front)}.", Inputs(loop.Elements("Node").Single(n => n.Attribute("_name")!.Value == "Select")));
+
+        var close = vi.Elements("Node").Single(n => n.Attribute("fields")?.Value == @"write+Front Panel Window\3AOpen");
+        var clear = vi.Elements("Call").Single(c => c.Attribute("target")!.Value == "Clear Errors.vi");
+        Assert.Contains($"{Id(clear)}.error out", Inputs(close));
+        Assert.True(File.Exists(Path.Combine(Folder, "focus-control.xml")));
     }
 
     public static TheoryData<string> ClassMethodSkeletons => new(["class-method-state-step", "class-method-set-fields"]);

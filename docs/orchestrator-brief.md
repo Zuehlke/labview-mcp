@@ -56,11 +56,11 @@ Restart LabVIEW between two builds of one application: `lvai_ensure_labview rest
 ## Related new VIs go into one library
 
 Two or more related new VIs end up in ONE new `.lvlib`; a single VI stays loose and existing
-code stays as it is. After the last wave, with EVERY VI (tests too) listed in the project
-first - an unlisted caller of a class stays broken (`callersLeftBroken`): `lvai_create_library` with the API VIs,
-`lvai_add_to_library scope: "private"` for the rest, `lvai_move_to_folder` per function folder,
-`lvai_exec_state` over the members, `lvai_bind_pane_typedef` for panes reported unbound.
-Then run ONE Caraya runner over all tests.
+code stays as it is. After the last agent ONE call, `lvai_finish_build` with the contract,
+lists every VI in the project (an unlisted caller of a class stays broken), makes the library,
+reads states, runs ONE Caraya runner over all tests, verifies the panes; classes
+go in `alsoInLibrary`. Without a contract: `lvai_add_vis_to_project`,
+`lvai_create_library`, `lvai_move_to_folder`. Unbound panes: `lvai_bind_pane_typedef`.
 
 ## Keep it lean
 

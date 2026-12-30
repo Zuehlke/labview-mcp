@@ -314,6 +314,8 @@ internal sealed class AixmlTools
     {
         text = AixmlShorthand.Expand(text).Xml;
         if (DiagramSize.Chain(text) is not { } chain) return null;
+        var width = DiagramSize.EstimateWidth(text);
+        var wide = width is { } w && w.Pixels > DiagramSize.MaxWidth * 1.1;
         var over = chain.Stages > DiagramSize.MaxChainStages;
         // AT the budget is not safely within it: measured 2026-10-02, ten stages rendered 1797 px
         // (the ATM main VI) and 1977 px (a Web Browser program, two loops with Case structures
@@ -323,10 +325,17 @@ internal sealed class AixmlTools
         {
             ["longestChainStages"] = chain.Stages,
             ["budgetStages"] = DiagramSize.MaxChainStages,
-            ["withinBudget"] = !over,
+            ["withinBudget"] = !over && !wide,
             ["atBudget"] = atBudget,
             ["longestChain"] = chain.Chain,
-            ["note"] = atBudget
+            ["estimatedWidth"] = width?.Pixels,
+            ["widest"] = wide ? width!.Widest.DeepClone() : null,
+            ["note"] = wide
+                ? $"THIS DIAGRAM WILL PROBABLY COME OUT TOO WIDE: about {width!.Pixels} px against {DiagramSize.MaxWidth} " +
+                  $"(estimated from the text, usually within 15 %).{DiagramSize.WidestText(width)} Change it before " +
+                  "generating: fold a SEQUENTIAL stretch of `longestChain` into ONE new subVI, break a formula's long line, " +
+                  "or give cases fewer columns. Loops with no wire between them cost nothing: they are placed one above the other."
+                : atBudget
                 ? $"The longest chain is exactly the budget of {DiagramSize.MaxChainStages} stages, and " +
                   "that is not safely within it: ten stages have rendered 1797 px and 1977 px, the wider " +
                   "one with Case structures nested in loops (~200 px a stage). If the chain runs through " +

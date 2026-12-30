@@ -108,22 +108,37 @@ internal sealed class RunTools
             var wall = System.Diagnostics.Stopwatch.StartNew();
             var runs = new JsonArray();
             int? nextSet = null;
+            long waitedMs = 0;
             for (var i = 0; i < sets.Count; i++)
             {
                 var before = wall.ElapsedMilliseconds;
+                var timing = new LabViewCom.Timing();
+                LabViewCom.Timed.Value = timing;
                 var one = await RunViAndReadValuesAsync(viPath, sets[i].ToJsonString(), timeoutSeconds, runForMs,
                     signalsJson, signalGapMs, ct, nativeValues: true, includeXml: includeXml, alsoRead: expectations?[i]?.Select(e => e.Key).ToList());
-                runs.Add(RunBatch.CompactRun(i, sets[i], JsonNode.Parse(one) as JsonObject));
+                LabViewCom.Timed.Value = null;
+                waitedMs += timing.QueuedMs;
+                var answered = JsonNode.Parse(one) as JsonObject;
+                runs.Add(RunBatch.CompactRun(i, sets[i], answered));
+                // still held after the wait: the other sets would wait and fail the same way
+                if (answered?["errorKind"]?.GetValue<string>() == LabViewCom.ViBusy && i + 1 < sets.Count)
+                {
+                    nextSet = i;
+                    break;
+                }
                 // An overrun costs the whole answer while LabVIEW keeps running, so the next run
-                // starts only if it fits - estimated by the one just measured.
+                // starts only if it fits - estimated by the one just measured, WITHOUT what it waited for
+                // other runs: a set that waited 24 s for the main VI's drive ended two calls of ATM run
+                // cold-10 after one and three sets of 40 ms each.
                 if (i + 1 < sets.Count &&
-                    RunBatch.NextRunWouldOverrun(wall.ElapsedMilliseconds, wall.ElapsedMilliseconds - before))
+                    RunBatch.NextRunWouldOverrun(wall.ElapsedMilliseconds, wall.ElapsedMilliseconds - before - timing.QueuedMs))
                 {
                     nextSet = i + 1;
                     break;
                 }
             }
             var batch = RunBatch.Answer(viPath, sets.Count, runs, nextSet, wall.ElapsedMilliseconds);
+            if (waitedMs >= RunningViTools.LateReadMs) batch["waitedMs"] = waitedMs;   // for other calls, of elapsedMs
             if (expectations is not null)
             {
                 int passed = 0, failed = 0, notRun = 0;
@@ -246,9 +261,12 @@ internal sealed class RunTools
         LabViewCom.HelperRun run;
         try
         {
-            run = await LabViewCom.RunHelperOnTargetAsync(target, inputs, helper, helperInputs, outputs,
-                                                          timeoutSeconds, ct, namedSetHelper,
-                                                          KeyPressesIndicatorName);
+            run = await WhenFreeAsync(() => LabViewCom.RunHelperOnTargetAsync(target, inputs, helper, helperInputs,
+                    outputs, timeoutSeconds, ct, namedSetHelper, KeyPressesIndicatorName), timeoutSeconds, ct);
+        }
+        catch (LabViewCom.ComException e) when (Busy(e))
+        {
+            return BusyError(e, target);
         }
         catch (LabViewCom.ComException e)
         {
@@ -450,16 +468,20 @@ internal sealed class RunTools
                                            || i.Type.Contains("UDClassInst", StringComparison.OrdinalIgnoreCase))))
             (readBack, readBackProblem) = await ComposedHelpers.EnsureAsync(ReadValuesHelperFileName, timeoutSeconds, ct);
         LabViewCom.RunResult run;
-        try { run = await LabViewCom.RunAsync(full, inputs, names, runForMs, timeoutSeconds, ct, readBack, namedSetHelper); }
+        try
+        {
+            run = await WhenFreeAsync(() => LabViewCom.RunAsync(full, inputs, names, runForMs, timeoutSeconds, ct,
+                                                                readBack, namedSetHelper), timeoutSeconds, ct);
+        }
         catch (LabViewCom.ComException e) when (OutOfScope(e.Message))
         {
             var scope = RestrictedScope(full);
             return Json.Error("privateLibraryMember", OutOfScopeNote(scope) + " LabVIEW: " + e.Message,
                 new { viPath = full, scope = scope?.Word, owner = scope?.Owner, via = "ActiveX" });
         }
-        catch (LabViewCom.ComException e) when (Busy(e.Message))
+        catch (LabViewCom.ComException e) when (Busy(e))
         {
-            return Json.Error("viBusy", e.Message + " " + BusyNote, new { viPath = full, via = "ActiveX" });
+            return BusyError(e, full);
         }
         catch (LabViewCom.ComException e)
         {
@@ -784,11 +806,48 @@ internal sealed class RunTools
     internal static bool Busy(string message) =>
         message.Contains("0x3E8)", StringComparison.OrdinalIgnoreCase);
 
+    internal static bool Busy(LabViewCom.ComException e) => e.Kind == LabViewCom.ViBusy || Busy(e.Message);
+
+    /// <summary>
+    /// How long a run waits for a VI another run holds. In ATM run cold-9 one drive of the main VI held its subVIs
+    /// for 34 s; five calls of the agent testing those subVIs were refused, 36 input sets one by one, and it came
+    /// back to them 40 s after the VIs were free.
+    /// </summary>
+    internal const int BusyWaitSeconds = 35;
+
+    /// <summary>TEST HOOK: the wait in milliseconds, for a test's own async flow.</summary>
+    internal static readonly AsyncLocal<int?> BusyWaitMs = new();
+
+    /// <summary>
+    /// <paramref name="run"/>, tried again while its VI is running or reserved, for <see cref="BusyWaitSeconds"/>
+    /// at most. LabVIEW is free for the other calls between two tries: the wait holds no gate.
+    /// </summary>
+    internal static async Task<T> WhenFreeAsync<T>(Func<Task<T>> run, int timeoutSeconds, CancellationToken ct)
+    {
+        var limit = BusyWaitMs.Value ?? 1000L * Math.Min(BusyWaitSeconds, Math.Max(1, timeoutSeconds));
+        var clock = Stopwatch.StartNew();
+        var before = LabViewCom.Timed.Value?.QueuedMs ?? 0;
+        while (true)
+        {
+            LabViewCom.Timed.Value?.WaitedFor(before + clock.ElapsedMilliseconds);
+            try { return await run(); }
+            catch (LabViewCom.ComException e) when (Busy(e))
+            {
+                if (clock.ElapsedMilliseconds >= limit)
+                    throw new LabViewCom.ComException(LabViewCom.ViBusy,
+                        $"{e.Message.TrimEnd()} It stayed so for the {clock.Elapsed.TotalSeconds:0} s this call waited.");
+            }
+            await Task.Delay(300, ct);
+        }
+    }
+
+    private static string BusyError(LabViewCom.ComException e, string viPath) =>
+        Json.Error(LabViewCom.ViBusy, e.Message + " " + BusyNote, new { viPath, via = "ActiveX" });
+
     internal const string BusyNote =
         "The VI is running, or RESERVED by a running caller (a test suite, an application, another " +
-        "agent's run): LabVIEW runs a VI once at a time. This run did not happen. Call again when the " +
-        "caller has ended. lvai_exec_state tells: 3 is reserved, and 0 is a BROKEN VI, which LabVIEW " +
-        "refuses with the same code.";
+        "agent's run): LabVIEW runs a VI once at a time. This run did not happen, and no input was set. Do something " +
+        "else first; an application left running is ended with lvai_running_vi action stop.";
 
     /// <summary>
     /// What keeps a member from outside callers, from the owners' files: the innermost owner that lists it

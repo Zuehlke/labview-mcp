@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="Read Accounts.vi" description="Reads the accounts file, one account per line\3A Account Number,First Name,Last Name,Balance with a decimal POINT in every region. Empty lines are skipped, blanks around a field are trimmed. A balance that is no number gives error 1 naming the line. A missing file gives error 7, never a dialog. With any error Accounts is empty.">
+  <Control _name="Accounts File" conIdx="0" connection="required" description="Full path of the accounts file (CSV text)." type="path" uid="file" value=""/>
+  <Control _name="error in" conIdx="11" connection="required" description="Error from earlier code. With an error the VI does nothing and passes it on." type="cluster{bool.status,int32.code,string.source}" uid="ein" value="[false,0,]"/>
+  <Node _name="Empty String/Path?" inputs="string/path:file.value" uid="isempty"/>
+<Constant _name="relative path (no dialog)" type="path" uid="rel" value="File is empty"/>
+  <Node _name="Select" inputs="t:rel.value,s:isempty.empty?,f:file.value" uid="path"/>
+<Constant _name="count" type="int32" uid="all" value="-1"/>
+  <FreeLabel comment="One account per line that is not empty" uid="note"/>
+  <Node _name="Read from Text File" convertEol="true" readLines="true" inputs="file (use dialog):path.s? t\3Af,count:all.value,error in:ein.value,prompt (Open existing file):" uid="read"/>
+  <Constant _name="format" type="string" uid="fmt" value="%s"/>
+<Constant _name="comma" type="string" uid="com" value="\2C"/>
+<Constant _name="1D string type" type="array{string}" uid="ty" value="[]"/>
+<Constant _name="empty account" type="cluster{string.Account Number,string.First Name,string.Last Name,double.Balance}" ctl="C:\5CATM\5CControls\5CAccount.ctl" uid="ea" value="[,,,0]"/>
+  <Structure _name="For Loop" count="loop.value" maxin="" maxout="" uid="loop" label="Split one line, check its balance">
+    <Tunnel _id="In1" inputs="value:read.text" mode="index" uid="l1"/>
+    <Tunnel _id="In2" inputs="value:fmt.value" uid="l2"/>
+    <Tunnel _id="In3" inputs="value:com.value" uid="l3"/>
+    <Tunnel _id="In4" inputs="value:ty.value" uid="l4"/>
+    <Tunnel _id="In5" inputs="value:ea.value" uid="l5"/>
+    <ShiftReg uid="sr"><Left inputs="value:read.error out" uid="eL"/><Right inputs="value:err.error out" uid="eR"/></ShiftReg>
+    <Call target="Trim Whitespace.vi" adapt="true" instance="Trim Whitespace (string).vi" inputs="string:l1.value" uid="tl"/>
+    <Node _name="String Length" inputs="string:tl.trimmed string" uid="len"/>
+    <Node _name="Spreadsheet String To Array" inputs="format string:l2.value,spreadsheet string:tl.trimmed string,array type (2D Dbl):l4.value,delimiter (Tab):l3.value" uid="split"/>
+    <Node _name="Index Array" inputs="array:split.array,index:,index:,index:,index:" outputs="element:e0.v,element:e1.v,element:e2.v,element:e3.v" uid="ix"/>
+    <Node _name="Array Size" inputs="array:split.array" uid="cnt"/>
+    <Call target="Trim Whitespace.vi" adapt="true" instance="Trim Whitespace (string).vi" inputs="string:e0.v" uid="t0"/>
+    <Call target="Trim Whitespace.vi" adapt="true" instance="Trim Whitespace (string).vi" inputs="string:e1.v" uid="t1"/>
+    <Call target="Trim Whitespace.vi" adapt="true" instance="Trim Whitespace (string).vi" inputs="string:e2.v" uid="t2"/>
+    <Constant _name="use system decimal point (T)" type="bool" uid="pt" value="false"/>
+    <Node _name="Fract/Exp String To Number" inputs="string:e3.v,offset:,default (0 dbl):,use system decimal point (T):pt.value" uid="num"/>
+    <Node _name="String Length" inputs="string:e3.v" uid="bl"/>
+    <Node _name="Formula Node" inputs="line:len.length,fields:cnt.size(s),chars:bl.length,used:num.offset past number,v:num.number" uid="chk" text="int32 code;\0Acode = (line == 0 || (fields == 4 &amp;&amp; chars &gt; 0 &amp;&amp; used == chars &amp;&amp; v - v == 0)) ? 0 : 1;"/>
+    <Node _name="Bundle By Name" fields="Account Number,First Name,Last Name,Balance" inputs="Account Number:t0.trimmed string,First Name:t1.trimmed string,Last Name:t2.trimmed string,Balance:num.number,input cluster:l5.value" uid="acc"/>
+    <Node _name="Not Equal To 0?" inputs="x:len.length" uid="keep"/>
+    <Node _name="Increment" inputs="x:loop.value" uid="ln"/>
+    <Node _name="Number To Decimal String" inputs="number:ln.x+1" uid="lns"/>
+    <Constant _name="message start" type="string" uid="ms" value="The balance is no number in the accounts file\2C line "/>
+    <Node _name="Concatenate Strings" inputs="string:ms.value,string:lns.decimal integer string" uid="msg"/>
+    <Call target="Error Cluster From Error Code.vi" inputs="error code (0):chk.code,error in (no error):eL.value,error message (&quot;&quot;):msg.concatenated string,is warning? (False):,show call chain? (False):" uid="err"/>
+    <Tunnel _id="Out1" cond="keep.x != 0?" inputs="value:acc.output cluster" mode="index" uid="lo"/>
+  </Structure>
+  <Structure _name="Case Structure" selectin="eR.value" uid="case">
+    <Tunnel _id="In1" inputs="value:lo.value" uid="c1"/>
+    <CaseFrame label="Every line was read" selector="No Error" selectout="" uid="ok"><Tunnel _id="In1" uid="ok1"/><Tunnel _id="Out1" inputs="value:ok1.value" uid="okO"/></CaseFrame>
+    <CaseFrame label="An error\3A no accounts" selector="Error" selectout="" uid="bad"><Tunnel _id="In1" uid="bad1"/><Constant _name="no accounts" type="array{cluster{string.Account Number,string.First Name,string.Last Name,double.Balance}}" ctl="C:\5CATM\5CControls\5CAccount.ctl" uid="na" value="[]"/>
+<Tunnel _id="Out1" inputs="value:na.value" uid="badO"/></CaseFrame>
+    <Tunnel _id="Out1" uid="res"/>
+  </Structure>
+  <Indicator _name="Accounts" conIdx="4" connection="recommended" description="The accounts in file order. Empty with an error." inputs="value:res.value" type="array{cluster{string.Account Number,string.First Name,string.Last Name,double.Balance}}" ctl="C:\5CATM\5CControls\5CAccount.ctl" uid="accs" value="[]"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="error in, or the first error of this VI." inputs="value:eR.value" type="cluster{bool.status,int32.code,string.source}" uid="eout" value="[false,0,]"/>
+</VI>

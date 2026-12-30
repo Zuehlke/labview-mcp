@@ -75,7 +75,9 @@ internal sealed class RunningViTools
         `Control@Disabled` / `@Blinking` / `@Visible` / `@Key Focus` (a panel control's - on a tab
         page too - or a `Cluster.Element`'s state: Disabled reads Enabled, Disabled or Disabled and Grayed Out; the
         others TRUE/FALSE).
-        `expectations` counts passed/failed; ok is false on any failure. A long scenario answers
+        `expectations` counts passed/failed; ok is false on any failure. `atMs` is when a step was done in LabVIEW, from the
+        scenario's start. No other call gets between the steps for 30 s; then waiting calls go first, and `queuedMs` says what
+        a step waited for them (a failed read then says READ LATE: repeat it). A long scenario answers
         stillRunning: call again with the SAME arguments to collect it.
         For a VI that runs to its end, use lvai_run_vi_and_read_values.
         """)]
@@ -566,10 +568,39 @@ internal sealed class RunningViTools
             "to this run and never starts a second one.", ct,
             label: $"lvai_running_vi steps on {Path.GetFileName(vi)}");
 
-    private static async Task<string> RunStepsAsync(string vi, List<RunningViSteps.Step> steps, bool panel,
-                                                    int gapMs, int timeoutSeconds)
+    /// <summary>
+    /// How long a scenario keeps LabVIEW to itself at a stretch. Between two steps another agent's call used to
+    /// take its turn: in ATM run cold-12 a press waited 13 s and 22 s, the ATM's 10 s inactivity time ended the
+    /// session, and two drives of a right VI failed. Every scenario of the four builds before lasted 4 to 30 s by
+    /// itself. The others wait as long, so it stays below the shortest budget a tool has (45 s). A longer scenario
+    /// lets the waiting ones in and takes a new turn; what that cost stands in the step's `queuedMs`.
+    /// </summary>
+    internal const int MaxTurnMs = 30_000;
+
+    /// <summary>A test's <see cref="MaxTurnMs"/>.</summary>
+    internal static readonly AsyncLocal<int?> TurnMs = new();
+
+    /// <summary>Whether a step can begin in a turn held for <paramref name="heldMs"/>: a wait only when it ends in it.</summary>
+    internal static bool FitsTurn(long heldMs, RunningViSteps.Step step, int turnMs) =>
+        heldMs + (step.Kind == "wait" ? step.WaitMs : 0) < turnMs;
+
+    /// <summary>What the steps read or compose from FILES, done before LabVIEW is held: nobody waits for that. A
+    /// failure is the step's own to report.</summary>
+    private static async Task PrepareAsync(List<RunningViSteps.Step> steps, Func<Task> readPanel, int timeoutSeconds, CancellationToken ct)
+    {
+        if (steps.Any(s => s.Kind is "read" or "signal" || s.Values is { Count: > 0 })) await readPanel();
+        var writes = steps.Any(s => s.Kind is "press" or "signal" || s.StopControl is { Length: > 0 });
+        if (writes) await ComposedHelpers.EnsureAsync(SignalHelperFileName, timeoutSeconds, ct);
+        if (writes || steps.Any(s => s.Kind == "closeBox")) await ComposedHelpers.EnsureAsync(FocusHelperFileName, timeoutSeconds, ct);
+        if (steps.Any(s => s.Kind == "read" && s.Controls!.Any(c => c.Contains('@'))))
+            await ComposedHelpers.EnsureAsync(PropsHelperFileName, timeoutSeconds, ct);
+    }
+
+    internal static async Task<string> RunStepsAsync(string vi, List<RunningViSteps.Step> steps, bool panel,
+                                                     int gapMs, int timeoutSeconds)
     {
         var ct = CancellationToken.None;   // the job outlives the call that started it
+        long begun = 0;
         var results = new JsonArray();
         int passed = 0, failed = 0, state = -1;
         string? firstFailure = null;
@@ -580,58 +611,100 @@ internal sealed class RunningViTools
                 panelItems = (await AixmlComposer.ReadPanelAsync(setup, vi, timeoutSeconds, ct)).Items;
             return panelItems;
         }
-        async Task<JsonObject> Run(RunningViSteps.Step step)
+        async Task<JsonObject> Run(RunningViSteps.Step step, long queuedMs = 0)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
+            var timing = new LabViewCom.Timing();
+            LabViewCom.Timed.Value = timing;
             var r = await RunStepAsync(vi, step, panel, gapMs, timeoutSeconds, Panel, ct);
+            LabViewCom.Timed.Value = null;
             r["ms"] = clock.ElapsedMilliseconds;
+            // when it was done IN LabVIEW, on the scenario's clock: a value belongs to that moment
+            if (timing.DoneAt != 0) r["atMs"] = (long)System.Diagnostics.Stopwatch.GetElapsedTime(begun, timing.DoneAt).TotalMilliseconds;
+            if (queuedMs + timing.QueuedMs is var queued and >= LateReadMs) r["queuedMs"] = queued;
             return r;
         }
-        for (var i = 0; i < steps.Count; i++)
+        await PrepareAsync(steps, Panel, timeoutSeconds, ct);
+        var turnMs = TurnMs.Value ?? MaxTurnMs;
+        LabViewCom.Turn? turn = null;
+        try
         {
-            var step = steps[i];
-            var result = await Run(step);
-            state = result["execState"]?.GetValue<int>() ?? state;
-            var ok = result["ok"]?.GetValue<bool>() ?? false;
-            if (ok && result[EndedAlready] is not null && RunningViSteps.NeedsItRunning(steps.Skip(i + 1)) is { } driven)
+            for (var i = 0; i < steps.Count; i++)
             {
-                ok = false;
-                result["ok"] = false;
-                result["note"] = $"The VI ran and had already ended within 300 ms, so step {driven.Index} ({driven.Kind}) " +
-                                 "has nothing to drive: its loop stopped at once, or it is no VI that keeps running.";
-            }
-            if (step.Kind == "read" && step.Expect is { Count: > 0 } expect)
-            {
-                var values = result["values"] as JsonObject;
-                var checks = new JsonObject();
-                foreach (var (name, wanted) in expect)
+                var step = steps[i];
+                if (turn is not null && !FitsTurn(turn.HeldMs, step, turnMs))
                 {
-                    var actual = values?[name]?.GetValue<string>();
-                    var meets = actual is not null && RunningViSteps.Meets(actual, wanted);
-                    if (meets) passed++; else failed++;
-                    checks[name] = meets ? "pass" : $"FAIL: expected {wanted}, read {actual ?? "(no value)"}";
-                    if (!meets) firstFailure ??= $"step {step.Index}: {name} expected {wanted}, read {actual ?? "(no value)"}";
+                    turn.Dispose();
+                    turn = null;
                 }
-                result["expect"] = checks;
-            }
-            results.Add(result);
-            if (ok) continue;
+                JsonObject? notFree = null;
+                long queued = 0;
+                if (turn is null && step.Kind != "wait")
+                {
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    try
+                    {
+                        turn = await LabViewCom.TakeTurnAsync(timeoutSeconds, ct);
+                        turn.Enter();
+                    }
+                    catch (LabViewCom.ComException e)
+                    {
+                        notFree = new JsonObject
+                        {
+                            ["step"] = step.Index, ["action"] = step.Kind, ["ok"] = false, ["errorKind"] = e.Kind,
+                            ["error"] = e.Message + " The step was not done.",
+                        };
+                    }
+                    queued = clock.ElapsedMilliseconds;
+                }
+                if (begun == 0) begun = System.Diagnostics.Stopwatch.GetTimestamp();     // the scenario's clock: from its first step
+                var result = notFree ?? await Run(step, queued);
+                state = result["execState"]?.GetValue<int>() ?? state;
+                var ok = result["ok"]?.GetValue<bool>() ?? false;
+                if (ok && result[EndedAlready] is not null && RunningViSteps.NeedsItRunning(steps.Skip(i + 1)) is { } driven)
+                {
+                    ok = false;
+                    result["ok"] = false;
+                    result["note"] = $"The VI ran and had already ended within 300 ms, so step {driven.Index} ({driven.Kind}) " +
+                                     "has nothing to drive: its loop stopped at once, or it is no VI that keeps running.";
+                }
+                if (step.Kind == "read" && step.Expect is { Count: > 0 } expect)
+                {
+                    var values = result["values"] as JsonObject;
+                    var checks = new JsonObject();
+                    foreach (var (name, wanted) in expect)
+                    {
+                        var actual = values?[name]?.GetValue<string>();
+                        var meets = actual is not null && RunningViSteps.Meets(actual, wanted);
+                        if (meets) passed++; else failed++;
+                        checks[name] = meets ? "pass" : $"FAIL: expected {wanted}, read {actual ?? "(no value)"}";
+                        if (!meets) firstFailure ??= $"step {step.Index}: {name} expected {wanted}, read {actual ?? "(no value)"}" + Late(result);
+                    }
+                    result["expect"] = checks;
+                }
+                results.Add(result);
+                if (ok) continue;
 
-            firstFailure ??= $"step {step.Index} ({step.Kind}): " + (result["error"] ?? result["problems"] ?? result["note"])?.ToString();
-            // a failed action ends the scenario; the last stop step still runs, so a VI is not left running
-            var cleanup = steps.Skip(i + 1).LastOrDefault(s => s.Kind == "stop");
-            for (var j = i + 1; j < steps.Count; j++)
-                if (steps[j] != cleanup || state is not (2 or 3))
-                    results.Add(new JsonObject { ["step"] = steps[j].Index, ["action"] = steps[j].Kind, ["skipped"] = true });
-            if (cleanup is not null && state is 2 or 3)
-            {
-                var stop = await Run(cleanup);
-                stop["cleanup"] = true;
-                results.Add(stop);
-                state = stop["execState"]?.GetValue<int>() ?? state;
+                firstFailure ??= $"step {step.Index} ({step.Kind}): " + (result["error"] ?? result["problems"] ?? result["note"])?.ToString();
+                // a failed action ends the scenario; the last stop step still runs, so a VI is not left running
+                var cleanup = steps.Skip(i + 1).LastOrDefault(s => s.Kind == "stop");
+                for (var j = i + 1; j < steps.Count; j++)
+                    if (steps[j] != cleanup || state is not (2 or 3))
+                        results.Add(new JsonObject { ["step"] = steps[j].Index, ["action"] = steps[j].Kind, ["skipped"] = true });
+                if (cleanup is not null && state is 2 or 3)
+                {
+                    // the step's call still hangs in LabVIEW, behind a dialog: inside the turn the stop would give up
+                    // at once, outside it waits for that call to end
+                    if (result["errorKind"]?.GetValue<string>() == "comCallTimedOut") turn?.Dispose();
+                    var stop = await Run(cleanup);
+                    stop["cleanup"] = true;
+                    results.Add(stop);
+                    state = stop["execState"]?.GetValue<int>() ?? state;
+                }
+                break;
             }
-            break;
         }
+        finally { turn?.Dispose(); }
         var allOk = firstFailure is null;
         return Answer(vi, "steps", state, allOk, new JsonObject
         {
@@ -643,6 +716,16 @@ internal sealed class RunningViTools
                   "expectation is recorded and the scenario goes on.",
         });
     }
+
+    /// <summary>What a step waited for other calls' LabVIEW work before it is worth a word.</summary>
+    internal const int LateReadMs = 500;
+
+    /// <summary>Said behind a failed expectation whose read had to queue: the VI may simply have moved on.</summary>
+    internal static string Late(JsonObject step) => step["queuedMs"] is { } queued
+        ? $" - READ LATE: it waited {queued} ms for other calls and read the VI at {step["atMs"]} ms of the scenario, " +
+          "so with a timeout in the VI this proves nothing. A scenario has LabVIEW to itself for 30 s at a time: repeat " +
+          "it, split where nothing in the VI runs out."
+        : "";
 
     /// <summary>
     /// A steps `set` of `Cluster.Element`: the cluster is read as it is now, the field replaced, and
