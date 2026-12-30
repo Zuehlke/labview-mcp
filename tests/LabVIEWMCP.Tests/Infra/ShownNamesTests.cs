@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tests.Support;
@@ -71,6 +72,22 @@ public sealed class ShownNamesTests
         Assert.Equal(@"Türe\2C offen", after["lamp"]);
     }
 
+    /// <summary>The composer, the lint and the check know the same visible items.</summary>
+    [Fact]
+    public void The_visible_items_are_the_composers()
+    {
+        string[] Quoted(string file, string from, string to)
+        {
+            var text = File.ReadAllText(Path.Combine(RepoTree.Root, "scripts", file)).ReplaceLineEndings("\n");
+            var at = text.IndexOf(from, StringComparison.Ordinal) + from.Length;
+            return Regex.Matches(text[at..text.IndexOf(to, at, StringComparison.Ordinal)], "\"([A-Z][A-Za-z ]+)\"").Select(m => m.Groups[1].Value)
+                .Distinct().Order(StringComparer.Ordinal).ToArray();
+        }
+        var known = FrontPanelState.VisibleItems.Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(known, Quoted(Path.Combine("aixml-pylabview", "panel_objects.py"), "\nVISIBLE_ITEMS = {", "\n}"));
+        Assert.Equal(known, Quoted("aixml_lint.py", "\nVISIBLE_ITEMS = (", ")\n"));
+    }
+
     [Fact]
     public void A_text_where_none_belongs_is_an_error_before_the_composer_refuses_it()
     {
@@ -81,8 +98,15 @@ public sealed class ShownNamesTests
               <Control _name="c" type="bool" nodeLabel="Go" uid="4203" uid_parent="root" value="false" outputs="value:"/>
               <Node _name="Not" nodeLabel="" uid="4204" uid_parent="root" inputs="x:" outputs=".not. x?:"/>
               <Control _name="ok" type="bool" buttonText="Off,On" uid="4205" uid_parent="root" value="false" outputs="value:"/>
+              <Indicator _name="g" type="array{double}" show="Legend" uid="4206" uid_parent="root" value="[]" inputs="value:"/>
+              <Indicator _name="h" type="array{double}" hide="Plot Legend, X Scale" show="Digital Display 3" uid="4207" uid_parent="root" value="[]" inputs="value:"/>
+              <Control _name="s" type="string" limits="0,1" uid="4208" uid_parent="root" value="" outputs="value:"/>
+              <Control _name="m" type="double" limits=",5" look="Vertical Scrollbar" scale="0,10" uid="4209" uid_parent="root" value="0" outputs="value:"/>
+              <Control _name="k" type="double" look="Knob" scale="0,100,20,5,log" uid="4210" uid_parent="root" value="0" outputs="value:"/>
+              <Control _name="t" type="double" look="Tank" limits="0,10,0.5" scale="1,1000,10,1,log" uid="4211" uid_parent="root" value="1" outputs="value:"/>
             </VI>
-            """).Where(f => f.Code is "buttonTextInvalid" or "nodeLabelInvalid").Select(f => $"{f.Code} {f.Uid}").Order().ToArray();
-        Assert.Equal(["buttonTextInvalid 4201", "buttonTextInvalid 4202", "nodeLabelInvalid 4203", "nodeLabelInvalid 4204"], codes);
+            """).Where(f => f.Code is "buttonTextInvalid" or "nodeLabelInvalid" or "visibleItemUnknown" or "limitsInvalid" or "scaleInvalid").Select(f => $"{f.Code} {f.Uid}").Order().ToArray();
+        Assert.Equal(["buttonTextInvalid 4201", "buttonTextInvalid 4202", "limitsInvalid 4208", "nodeLabelInvalid 4203", "nodeLabelInvalid 4204",
+                      "scaleInvalid 4209", "scaleInvalid 4210", "visibleItemUnknown 4206"], codes);
     }
 }

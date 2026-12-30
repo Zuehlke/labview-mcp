@@ -4204,18 +4204,21 @@ does NOT check that LabVIEW knows the unit or that it fits the type. A unit on a
 
 ### A control's palette look: `look=` (measured 2026-12-08, issue #186)
 
-A Boolean's or a ring's palette object is authored as one attribute:
+A Boolean's, a ring's and, since 2026-12-29, a number's palette object is authored as one attribute:
 
 ```xml
 <Control _name="stop" type="bool" style="latchWhenReleased" look="Stop Button" ... />
 <Indicator _name="Lamp" type="bool" look="Round LED" ... />
 <Control _name="Speed" type="uint16" items="Off,Slow,Fast" style="Ring" look="Menu Ring" ... />
+<Control _name="Level" type="double" look="Tank" scale="0,2500,500,100" ... />
 ```
 
 **`palette="Silver Stop Button"`** (2026-12-28, issue #325) names an object of NI's Silver or Fuse palette
 instead, built from NI's own `.ctl` in this installation - its look only, no link. The reader writes it for a control whose
 drawing is one of them. A name this installation does not have is composed in LabVIEW's own look, with a `NOTE` line.
-`look` beside it is the stand-in.
+`look` beside it is the stand-in. Since 2026-12-29 it also holds for extended and complex numerics, arrays of any number of
+dimensions, graphs and charts with any data their kind takes, listboxes with several selected rows, and beside an array's
+`ctl=`; until then these came in LabVIEW's own look.
 
 **The symptom.** Issue #186: an export and regeneration turned a Modern Menu Ring into a Text Ring
 and a Modern Stop Button into a plain button without "STOP" - and said nothing. The export had no
@@ -4236,11 +4239,19 @@ ring gives the name (read off that ring in an export of NI's `Creating New VI Fr
 | OK Button (modern), Cancel Button (modern), Stop Button | stdBool | 21738, 21739, 21230 |
 | Text Ring (modern) - the default ring | stdRing | 21601 |
 | Menu Ring (modern) | stdRing | 21600 |
+| the Classic and System Booleans and rings, e.g. OK Button (system), Checkbox (system), Round LED (classic), Text Ring (classic) | stdBool, stdRing | 31xx, 219xx, 30xx |
+| Vertical / Horizontal Fill Slide, Pointer Slide, Slide, Progress Bar, Graduated Bar, Tank, Thermometer - (modern), (classic), (system) | stdSlide | 210xx, 211xx, 219xx, 30xx |
+| Knob, Dial, Gauge, Meter - (modern), (classic) | stdKnob | 21000, 21732, 21009, 21008, 30xx |
+| Horizontal Scrollbar, Vertical Scrollbar | scrollbar | 21110, 21111 |
+
+The table names the kinds; the 97 names themselves are in the message of `lookUnknown`. The looks beyond the first
+fourteen came on 2026-12-29 (issue #325): a slide lying down came back standing (some 45 in NI's examples), a knob as a
+plain number, an OK Button (system) as a Push Button (91).
 
 `aixml2vi.CONTROL_LOOKS` is the authority; `aixml_lint.CONTROL_LOOKS` and `ControlLooks.Names`
 are held equal to it by `ControlLookTests`. Left out on purpose: Enum (21605; `type="enum"`),
 Pict Ring and Text & Pict Ring (21602, 21603: a picture per item), Radio Buttons (22001: a
-cluster).
+cluster), and Menu-Popup Ring (3017): LabVIEW 2026 ended with 0xC0000005 while loading a VI composed with it.
 
 **The parts.** The composer builds a look from a part cut off a real panel object:
 `fpdco__<class>@<id>__<ctl|ind>__<type>.xml`. The Modern objects exist in no `.ctl`, and NI's
@@ -4257,19 +4268,19 @@ mechanical-action `style` the composer clears the action bits (Switch When Press
 
 **Refused** by name in the composer and in `lvai_check_aixml`: an unknown look (`lookUnknown`,
 the message lists the known ones), a Boolean look on a non-Boolean and a ring look on anything
-but `style="Ring"` with `items` (`lookWrongType`), `look=""`. On a `Constant` it is ignored
+but `style="Ring"` with `items`, a slide's or knob's on no number (`lookWrongType`), `look=""`. On a `Constant` it is ignored
 (`lookOnConstant`, warning). NI's schema has no such attribute.
 
 **The reader** writes `look=` for every catalogued look except the class default, so a plain
-export stays clean. A Boolean or ring whose look is NOT catalogued (a System or Classic object, a
-Pict Ring, ...) gets a note in the export, `<!-- vi2aixml: look not carried: Control 'Boolean 10'
-is OK Button (system) (style id 3130), ... -->`, and the conversion's answer names it under
+export stays clean. A Boolean, ring, slide or knob whose look is NOT catalogued (a
+Pict Ring, until 2026-12-29 every System and Classic object) gets a note in the export, `<!-- vi2aixml: look not carried:
+Control 'a' is Pict Ring (modern) (style id 21602), ... -->`, and the conversion's answer names it under
 `lookNotCarried` with `lookNote`: composed again it is the default Boolean or Text Ring. Such a
 panel is kept with `lvai_graft_diagram`, not regenerated.
 
 **Evidence.** (a) `Palette Looks.vi`, made by LabVIEW through the helper - the fourteen looks plus
 OK Button (system) 3130 and Menu Ring (classic) 3018: the reader writes every catalogued look,
-none on the defaults, and two notes. (b) Each of the twelve Boolean looks and the Menu Ring,
+none on the defaults, and until 2026-12-29 two notes for the last two. (b) Each of the twelve Boolean looks and the Menu Ring,
 composed alone (control, and indicator by flip), loaded executable. (c) `Looks Composed.vi`, a VI
 composed with a Menu Ring control and indicator, a Stop Button indicator and a Round LED control:
 executable, it RAN, the reader writes the looks back exactly, and a panel image (`FP.Get Image`)
@@ -4314,6 +4325,46 @@ scripting finds nodes by such names (`DQMH_BBN`, `DQMH_FSS`, `DQMH_NANCASE`). Ev
 the composer writes it as LabVIEW saves it.
 
 `lvai_edit_vi` changes both in the original file. `lvai_check_aixml`: `buttonTextInvalid`, `nodeLabelInvalid`.
+
+### What a control shows, its limits and its scale: `show=`, `hide=`, `limits=`, `scale=` (2026-12-29, issue #325)
+
+```xml
+<Indicator _name="Data" type="array{double}" style="graph21703" hide="Plot Legend" ... />
+<Control _name="Gain" type="double" look="Horizontal Pointer Slide" limits="0,100,5" scale="0,100,20,5" show="Digital Display" ... />
+<Indicator _name="Level" type="double" look="Vertical Fill Slide" scale="1,1000,10,1,log" ... />
+<Indicator _name="Samples" type="array{double}" show="Vertical Scrollbar" hide="Index Display" ... />
+```
+
+**The symptom.** Of 97 graphs in 45 of NI's examples 75 came back with an empty box above the plot, a slide without its
+number, an array without its scroll bar, and every slide and knob from 0 to 10 whatever its scale had been: 315 of 387.
+None of it was said.
+
+**`show`, `hide`** list what LabVIEW's menu *Visible Items* calls so and what differs from the usual:
+
+| control | items | shown when nothing is said |
+|---|---|---|
+| graph, chart | Plot Legend, Digital Display (a chart's), Graph Palette, X Scrollbar, X Scale, Y Scale | Plot Legend, X Scale, Y Scale |
+| slide, knob | Digital Display, Scale | Scale (a progress or graduated bar: none) |
+| array | Index Display, Vertical Scrollbar, Horizontal Scrollbar | Index Display (Silver and Fuse numeric and string arrays: Vertical Scrollbar) |
+| listbox, table, tree | Vertical Scrollbar, Horizontal Scrollbar | as in the palette |
+| number / string | Radix / Display Style | none |
+
+`Digital Display 3` is one for each of a chart's three plots. In the heap an item is the hidden bit (`0x8`) of one part or
+of several (`panel_objects.VISIBLE_ITEMS`). A hidden scroll bar lies inside the cells' last 17 px, a shown one beside them,
+and the frame reaches round it: 190 of 190 arrays, lists and tables. An item a control does not have is left out with a
+`WARNING` line where it is to be shown. Where a digital display or a legend was dragged to is in the `place` trailer:
+`d<top>,<left>s<height>x<width>` and `g<top>,<left>`, from the body's top left. NOT carried: the names in a plot legend.
+
+**`limits`** are the data entry limits: least, greatest and, if wanted, increment; an empty place is the type's own (`"0,"`).
+What LabVIEW does with a value outside them (coerce or ignore) was not found in the file and is not carried.
+
+**`scale`** is least, greatest, the distance of the marks and of the small ones, and `log` for a logarithmic one; the last two
+may be left out. The export always writes it whole. In the heap: `scaleDMin`, `scaleDMax`, `scaleDIncr`, `scaleDMinInc`,
+`scaleFunIdx`. A knob's scale turns about `scaleCenter`, an ABSOLUTE place on the panel: the middle of the body on 60 knobs,
+dials and gauges, far below it on a meter. Until 2026-12-29 a composed gauge had neither scale nor needle, and a meter's
+stood above its housing. NOT carried: a turn of the scale other than the look's own (8 knobs in NI's examples).
+
+`lvai_check_aixml`: `visibleItemUnknown`, `limitsInvalid`, `scaleInvalid`.
 
 ### What the user forum saw on generated diagrams, and what answers it (2026-11-11)
 
@@ -4419,16 +4470,23 @@ The reader writes them after `</VI>` and the pylabview composer builds them agai
 **What is not carried is named**, one line each, `<!-- vi2aixml: panel not carried: ... -->`, and in
 `panelNotCarried` with `panelNote` in the answers of `lvai_convert_vi_to_aixml` and `lvai_convert_vis_to_aixml`:
 an embedded picture, a text or drawing inside a cluster, a group (its members come back as single objects),
-splitter bars (one pane comes back), and a tab control with everything on its pages.
+splitter bars (one pane comes back).
 
-**Tab controls are read, not composed by default.** The export has `<?lvmcp tab uid= size= look= ...?>` and
-`page="<tab uid>:<page>"` on the other trailers, and with the environment variable `AIXML2VI_TABS=1` the composer
-builds the control with its pages. LabVIEW 2026 ENDED while loading such a copy,
-twice on 2026-12-25, with no dump and no line in its log: NI's Programmatically Manipulate a Tab Control.vi, and
-Numeric Functions.vi after the parts' arrow-button pictures (one of two was missing) had been put right. Both copies
-counted the objects moved onto the pages as still on the panel - `zPlaneList` said 44 elements and held 2. That is
-corrected, but NOT YET LOADED: it is the likely cause, not a proven one. Until a copy loads, the tab control comes
-back as its enum, as before.
+**Tab controls are composed with their pages** (since 2026-12-29). The export has `<?lvmcp tab uid= size= look= ...?>`
+and `page="<tab uid>:<page>"` on the other trailers. The environment variable `AIXML2VI_TABS=0` composes the bare enum, as
+was the rule until then: LabVIEW 2026 had ENDED while loading a copy, twice on 2026-12-25, with no dump and no line in its
+log, and this text said that no copy had been loaded since. Three faults, each found by loading in a LabVIEW process of
+its own:
+
+- the objects moved onto the pages were still counted on the panel (`zPlaneList` said 44 elements and held 2). With that
+  put right the first of the two, Programmatically Manipulate a Tab Control.vi, loads;
+- the row of tabs names the chosen page (`index` of part 99, absent for the first), and the parts of the looks 3330 and
+  3331 and of the indicator brought their donor's 7, 3 and 5. Past the last page LabVIEW never finished loading (Channel
+  Basics Lesson 3.vi, two pages: 90 s of processor time, no window). It is left out now, so the first page is shown;
+- the part of look 3331 stands on two rows of tabs, and the page began 21 px too high.
+
+All 58 of NI's examples with a tab control that compose were then loaded, each in a LabVIEW process of its own: every one
+opened its panel, among them Numeric Functions.vi, the second of 2026-12-25.
 
 **Two ways to a broken VI, both found by loading** (LabVIEW 2026, copies beside their originals): a line without its
 `PICC` section (Weather Simulator.vi), and a text whose first run is in the plain style written as an empty leaf -
@@ -4440,8 +4498,18 @@ stretched, held at the far edge, or centred. An array shows WHOLE elements only,
 `Insane Type Definition {graphics}`. A graph's axis stays at its side of the plot, and its tick marks (parts 40 and 45, a
 `PICC` in ABSOLUTE coordinates) move along: left behind, LabVIEW drew the plot too small.
 
-**Not carried and not named:** a graph's plot names and legend rows, bold scale names, extra scales, a slide's digital
-display. This list named the control's SIZE and its label's place until 2026-12-28.
+**Not carried and not named:** a graph's plot names and the rows of its legend, bold scale names, extra scales. This list
+named the control's SIZE and its label's place until 2026-12-28, a slide's digital display until 2026-12-29 (`show=`).
+
+**A part's font is named, not numbered** (2026-12-29). A text in the heap has a `fontid`, a number into the VI's own `FTAB`, and
+a shipped part came with its donor's. In the composed VI number 2 is the BOLD application font: every composed graph said
+"Amplitud" and "Tim", and the longer names of the Classic Booleans were cut. NI's own graphs have plain axis names. A part now says
+what its numbers meant (`fonts="1=font:2;2=font:1"`, 1 the system font, 2 the dialog font), `harvest_parts.font_styles`
+writes that, also for an object cut from a `.ctl`, and `instantiate` looks the font up in the VI's table or adds it. For some 25 graph
+parts whose donor no longer exists the font was inferred from the width of their label, which is that of plain text.
+A text in font 0 has no `fontid`, and a run left with nothing in it must say so (`ScopeInfo="0"`): written as an empty leaf it cost the
+panel ("Could not load front panel", Register For Hotel.vi and Multi Channel PID.vi, two of the first 14 loaded; of 40 more drawn at
+random after the fix all loaded).
 
 **Clean Up Panel** moves texts and shapes with the controls that are off the pane, as one block, below the
 others (`docs/panel-layout.md`); it is skipped where the `window` trailer names the window, as nearly every NI

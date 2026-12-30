@@ -1,0 +1,85 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="fpdco" key="fpdco/stdRing@3019/ctl/NumUInt16" source="Looks rin.vi" clean="1" fonts="2=font:1"><types><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Ring 3" /><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Ring 3" /></types><heap><SL__arrayElement class="fPDCO" uid="97">
+          <typeDesc>TypeID(5)</typeDesc>
+          <ddo class="stdRing" uid="46">
+            <objFlags>262148</objFlags>
+            <bounds>(20, 500, 58, 616)</bounds>
+            <partsList elements="5">
+              <SL__arrayElement class="label" uid="90">
+                <objFlags>1507650</objFlags>
+                <partID>16</partID>
+                <masterPart>28</masterPart>
+                <howGrow>4096</howGrow>
+                <bounds>(0, 0, 15, 36)</bounds>
+                <image class="Image">
+                  <ImageResID>-9</ImageResID>
+                  </image>
+                <fgColor>01000000</fgColor>
+                <bgColor>01000000</bgColor>
+                <textRec class="textHair">
+                  <mode>1028</mode>
+                  <text>"Ring 3"</text>
+                  <bgColor>01000000</bgColor>
+                  </textRec>
+                </SL__arrayElement>
+              <SL__arrayElement class="multiLabel" uid="91">
+                <objFlags>2359</objFlags>
+                <partID>12</partID>
+                <masterPart>28</masterPart>
+                <howGrow>240</howGrow>
+                <bounds>(19, 2, 37, 99)</bounds>
+                <image class="Image">
+                  <ImageResID>-10</ImageResID>
+                  </image>
+                <fgColor>00B3B3B3</fgColor>
+                <bgColor>00B3B3B3</bgColor>
+                <textRec class="textHair">
+                  <mode>8913956</mode>
+                  <bgColor>00B3B3B3</bgColor>
+                  <fr elements="1">
+                    <SL__arrayElement class="fontRun">
+                      <fontid>2</fontid>
+                      </SL__arrayElement>
+                    </fr>
+                  </textRec>
+                <buf>(1)"Item"</buf>
+                </SL__arrayElement>
+              <SL__arrayElement class="cosm" uid="92">
+                <objFlags>537135410</objFlags>
+                <partID>47</partID>
+                <masterPart>28</masterPart>
+                <howGrow>14</howGrow>
+                <bounds>(25, 100, 32, 113)</bounds>
+                <image class="Image">
+                  <ImageResID>-113</ImageResID>
+                  </image>
+                </SL__arrayElement>
+              <SL__arrayElement class="cosm" uid="93">
+                <objFlags>537135382</objFlags>
+                <partID>28</partID>
+                <howGrow>240</howGrow>
+                <bounds>(18, 1, 38, 116)</bounds>
+                <image class="Image">
+                  <ImageResID>-15</ImageResID>
+                  </image>
+                <fgColor>00B3B3B3</fgColor>
+                <bgColor>00B3B3B3</bgColor>
+                </SL__arrayElement>
+              <SL__arrayElement class="annex" uid="94">
+                <partID>66</partID>
+                <refListLength>0</refListLength>
+                <hGrowNodeListLength>0</hGrowNodeListLength>
+                <rsrcID>3019</rsrcID>
+                </SL__arrayElement>
+              </partsList>
+            <typeDesc>TypeID(6)</typeDesc>
+            <MouseWheelSupport>2</MouseWheelSupport>
+            <StdNumMin>0</StdNumMin>
+            <StdNumMax>65535</StdNumMax>
+            <StdNumInc>0</StdNumInc>
+            <ringDisabledIndicies elements="0" />
+            </ddo>
+          <conNum>-1</conNum>
+          <termListLength>1</termListLength>
+          </SL__arrayElement>
+        </heap></part>

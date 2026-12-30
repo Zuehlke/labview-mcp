@@ -1,0 +1,109 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="fpdco" key="fpdco/stdRing@3060/ctl/NumUInt16" source="Looks rin.vi" clean="1" fonts="1=font:2"><types><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Ring 4" /><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="Ring 4" /></types><heap><SL__arrayElement class="fPDCO" uid="110">
+          <typeDesc>TypeID(3)</typeDesc>
+          <ddo class="stdRing" uid="47">
+            <objFlags>262148</objFlags>
+            <bounds>(20, 660, 57, 776)</bounds>
+            <partsList elements="5">
+              <SL__arrayElement class="label" uid="103">
+                <objFlags>1507650</objFlags>
+                <partID>16</partID>
+                <masterPart>28</masterPart>
+                <howGrow>4096</howGrow>
+                <bounds>(0, 0, 15, 36)</bounds>
+                <image class="Image">
+                  <ImageResID>-12</ImageResID>
+                  </image>
+                <fgColor>01000000</fgColor>
+                <bgColor>01000000</bgColor>
+                <textRec class="textHair">
+                  <mode>1028</mode>
+                  <text>"Ring 4"</text>
+                  <bgColor>01000000</bgColor>
+                  <fr elements="1">
+                    <SL__arrayElement class="fontRun">
+                      <fontid>1</fontid>
+                      <fontcolor>0100000C</fontcolor>
+                      </SL__arrayElement>
+                    </fr>
+                  </textRec>
+                </SL__arrayElement>
+              <SL__arrayElement class="numLabel" uid="104">
+                <objFlags>264522</objFlags>
+                <partID>10</partID>
+                <masterPart>28</masterPart>
+                <howGrow>4096</howGrow>
+                <bounds>(21, 118, 36, 134)</bounds>
+                <image class="Image">
+                  <ImageResID>-301</ImageResID>
+                  </image>
+                <fgColor>0100000A</fgColor>
+                <bgColor>0100000A</bgColor>
+                <textRec class="textHair">
+                  <mode>8389634</mode>
+                  <bgColor>0100000A</bgColor>
+                  <fr elements="1">
+                    <SL__arrayElement class="fontRun">
+                      <fontid>1</fontid>
+                      <fontcolor>0100000C</fontcolor>
+                      </SL__arrayElement>
+                    </fr>
+                  </textRec>
+                <format>"%.0f"</format>
+                </SL__arrayElement>
+              <SL__arrayElement class="multiLabel" uid="105">
+                <objFlags>2358</objFlags>
+                <partID>12</partID>
+                <masterPart>28</masterPart>
+                <howGrow>240</howGrow>
+                <bounds>(19, 2, 35, 97)</bounds>
+                <image class="Image">
+                  <ImageResID>-239</ImageResID>
+                  </image>
+                <fgColor>0100000A</fgColor>
+                <bgColor>01000000</bgColor>
+                <textRec class="textHair">
+                  <mode>8913924</mode>
+                  <bgColor>01000000</bgColor>
+                  <fr elements="1">
+                    <SL__arrayElement class="fontRun">
+                      <fontid>1</fontid>
+                      <fontcolor>0100000C</fontcolor>
+                      </SL__arrayElement>
+                    </fr>
+                  </textRec>
+                <buf>(1)""</buf>
+                </SL__arrayElement>
+              <SL__arrayElement class="multiCosm" uid="106">
+                <objFlags>537135382</objFlags>
+                <partID>28</partID>
+                <howGrow>240</howGrow>
+                <bounds>(17, 0, 37, 116)</bounds>
+                <bgColor>01000000</bgColor>
+                <table elements="2">
+                  <SL__arrayElement class="Image">
+                    <ImageResID>-277</ImageResID>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="Image">
+                    <ImageResID>-703</ImageResID>
+                    </SL__arrayElement>
+                  </table>
+                </SL__arrayElement>
+              <SL__arrayElement class="annex" uid="107">
+                <partID>66</partID>
+                <refListLength>0</refListLength>
+                <hGrowNodeListLength>0</hGrowNodeListLength>
+                <rsrcID>3060</rsrcID>
+                </SL__arrayElement>
+              </partsList>
+            <typeDesc>TypeID(4)</typeDesc>
+            <MouseWheelSupport>2</MouseWheelSupport>
+            <StdNumMin>0</StdNumMin>
+            <StdNumMax>65535</StdNumMax>
+            <StdNumInc>0</StdNumInc>
+            <ringDisabledIndicies elements="0" />
+            </ddo>
+          <conNum>-1</conNum>
+          <termListLength>1</termListLength>
+          </SL__arrayElement>
+        </heap></part>

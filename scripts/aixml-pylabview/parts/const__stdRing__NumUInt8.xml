@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="const" key="const/stdRing/NumUInt8" source="&lt;labview&gt;\vi.lib\Waveform\DWDTOps.llb\Digital Pattern Generator (Ramp).vi"><types><TypeDesc Type="NumUInt8" Prop1="0" Format="inline" Label="Digital Values" /><TypeDesc Type="NumUInt8" Prop1="0" Format="inline" Label="Digital Values" /></types><heap><SL__arrayElement class="term" uid="464">
+<part kind="const" key="const/stdRing/NumUInt8" source="&lt;labview&gt;\vi.lib\Waveform\DWDTOps.llb\Digital Pattern Generator (Ramp).vi" fonts="4=font:2"><types><TypeDesc Type="NumUInt8" Prop1="0" Format="inline" Label="Digital Values" /><TypeDesc Type="NumUInt8" Prop1="0" Format="inline" Label="Digital Values" /></types><heap><SL__arrayElement class="term" uid="464">
                                     <objFlags>131136</objFlags>
                                     <dco class="bDConstDCO" uid="461">
                                       <typeDesc>TypeID(101)</typeDesc>

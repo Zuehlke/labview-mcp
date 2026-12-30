@@ -33,11 +33,16 @@ internal static class PaletteLookReplace
         (the .ctl or the style id), then saved by LabVIEW
         """;
 
+    /// <summary>The looks this tool replaces: Booleans' and rings'. <see cref="ControlLooks"/> has slides and knobs too.</summary>
+    internal static string Known => string.Join(", ", ControlLooks.Names
+        .Where(n => n.Value.Class is "stdBool" or "stdRing").Select(n => n.Key).Order(StringComparer.Ordinal));
+
     /// <summary>A `look` value as (canonical name, class, style id), or null.</summary>
     internal static Look? Resolve(string label, string? value)
     {
         if (ControlLooks.Resolve(value) is not { } name) return null;
         var (cls, id) = ControlLooks.Names[name];
+        if (cls is not ("stdBool" or "stdRing")) return null;       // a slide's or knob's was not measured
         return new Look(label, name, cls, id);
     }
 

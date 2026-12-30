@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/treeControl/ind/String" source="&lt;labview&gt;\resource\Framework\Providers\LVClassLibrary\libpropPage_Inheritance.vi"><types><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="Parent Interfaces" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="Parent Interfaces" /></types><heap><SL__arrayElement class="fPDCO" uid="5086">
+<part kind="fpdco" key="fpdco/treeControl/ind/String" source="&lt;labview&gt;\resource\Framework\Providers\LVClassLibrary\libpropPage_Inheritance.vi" fonts="1=font:2"><types><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="Parent Interfaces" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="Parent Interfaces" /></types><heap><SL__arrayElement class="fPDCO" uid="5086">
           <objFlags>1</objFlags>
           <typeDesc>TypeID(25)</typeDesc>
           <ddo class="treeControl" uid="5022">

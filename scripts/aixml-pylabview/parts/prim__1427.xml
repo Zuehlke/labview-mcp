@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="prim" key="prim/1427" source="&lt;labview&gt;\examples\Connectivity\Libraries and Executables\Command Line Execution.vi"><types><TypeDesc Type="Path" Prop1="0xFFFFFFFF" Format="inline" Label="path" /></types><heap><SL__arrayElement class="prim" uid="217">
+<part kind="prim" key="prim/1427" source="&lt;labview&gt;\examples\Connectivity\Libraries and Executables\Command Line Execution.vi" fonts="2="><types><TypeDesc Type="Path" Prop1="0xFFFFFFFF" Format="inline" Label="path" /></types><heap><SL__arrayElement class="prim" uid="217">
                 <objFlags>512</objFlags>
                 <termList elements="1">
                   <SL__arrayElement class="term" uid="223">

@@ -11,7 +11,7 @@ namespace LabVIEWMcp.Tests.Infra;
 /// A Boolean's or ring's palette LOOK, <c>look="Stop Button"</c> (issue #186, 2026-12-08). THE
 /// FIXTURES are real: Fixtures/reader/looks/Palette Looks.vi was made by LabVIEW itself - New VI
 /// Object with each style id, then Save Instrument (make_look_donor.py) - and holds the fourteen
-/// catalogued looks plus two it does not carry (OK Button (system), Menu Ring (classic)); Looks
+/// looks first catalogued plus OK Button (system) and Menu Ring (classic), carried since 2026-12-29; Looks
 /// Composed.vi is a VI the composer built from look= and LabVIEW loaded executable, and its panel
 /// image showed a Menu Ring, a Stop Button and a Round LED. The pylabview cases skip without the
 /// bundled interpreter.
@@ -29,7 +29,7 @@ public sealed class ControlLookTests
         ["Boolean 7"] = "Vertical Toggle Switch (modern)", ["Boolean 8"] = "Slide Switch",
         ["Boolean 9"] = "Vertical Slide Switch (modern)", ["OK Button"] = "OK Button (modern)",
         ["Cancel Button"] = "Cancel Button (modern)", ["stop"] = "Stop Button", ["Ring"] = null,
-        ["Ring 2"] = "Menu Ring (modern)", ["Boolean 10"] = null, ["Ring 3"] = null,
+        ["Ring 2"] = "Menu Ring (modern)", ["Boolean 10"] = "OK Button (system)", ["Ring 3"] = "Menu Ring (classic)",
     };
 
     private const string Probe = """
@@ -65,23 +65,24 @@ public sealed class ControlLookTests
                                               && (string?)e.Attribute("_name") == label).Attribute("look");
 
     [Fact]
-    public async Task The_reader_names_every_catalogued_look_LabVIEW_drew_and_notes_the_others()
+    public async Task The_reader_names_every_look_LabVIEW_drew()
     {
         if (AixmlComposer.Locate(out _) is null) return;
         var (vi, text) = await ReadAsync(Fixture("Palette Looks.vi"));
 
         foreach (var (label, look) in PaletteLooks)
             Assert.True(look == LookOf(vi, label), $"{label}: {LookOf(vi, label)}");
-        Assert.Contains("'Boolean 10' is OK Button (system) (style id 3130)", text);
-        Assert.Contains("'Ring 3' is Menu Ring (classic) (style id 3018)", text);
+        Assert.DoesNotContain("look not carried", text);
+    }
 
+    [Fact]
+    public void A_look_no_attribute_names_is_answered_as_lookNotCarried()
+    {
         var path = Path.Combine(Path.GetTempPath(), "look-notes-" + Guid.NewGuid().ToString("n")[..8] + ".xml");
         try
         {
-            File.WriteAllText(path, text);
-            var notCarried = ControlLooks.NotCarriedIn(path);
-            Assert.NotNull(notCarried);
-            Assert.Equal(2, notCarried!.Count);
+            File.WriteAllText(path, "<VI/>\n<!-- vi2aixml: look not carried: Control 'a' is Pict Ring (modern) (style id 21602), which no look= names -->\n");
+            Assert.Single(ControlLooks.NotCarriedIn(path)!);
         }
         finally { File.Delete(path); }
     }
@@ -164,7 +165,7 @@ public sealed class ControlLookTests
         Assert.Empty(AixmlCheck.Check(Probe).Where(f => f.Code.StartsWith("look", StringComparison.Ordinal)));
     }
 
-    private static readonly Regex Entry = new(@"""([^""]+)"":\s*\(""(std\w+)"",\s*(\d+)\)", RegexOptions.Compiled);
+    private static readonly Regex Entry = new(@"""([^""]+)"":\s*\(""(std\w+|scrollbar)"",\s*(\d+)\)", RegexOptions.Compiled);
 
     private static Dictionary<string, (string, int)> Table(string text, string start)
     {
@@ -205,7 +206,8 @@ public sealed class ControlLookTests
     {
         Assert.Equal("Menu Ring (modern)", ControlLooks.Resolve("menu ring"));
         Assert.Equal("Stop Button", ControlLooks.Resolve("STOP BUTTON"));
-        Assert.Null(ControlLooks.Resolve("Menu Ring (classic)"));
+        Assert.Equal("Menu Ring (classic)", ControlLooks.Resolve("menu ring (classic)"));
+        Assert.Null(ControlLooks.Resolve("Menu-Popup Ring"));   // LabVIEW 2026 ends on loading one
         Assert.Null(ControlLooks.Resolve(""));
     }
 

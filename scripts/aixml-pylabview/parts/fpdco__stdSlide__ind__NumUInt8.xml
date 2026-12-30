@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/stdSlide/ind/NumUInt8" source="&lt;labview&gt;\resource\Framework\Providers\Builds\RemoteWindows\Protocol\RWT_Progress_Dialog.vi"><types><TypeDesc Type="NumUInt8" Prop1="0" Format="inline" Label="File Progress" /><TypeDesc Type="NumUInt8" Prop1="0" Format="inline" /><TypeDesc Type="NumUInt8" Prop1="0" Format="inline" Label="File Progress" /></types><heap><SL__arrayElement class="fPDCO" uid="210">
+<part kind="fpdco" key="fpdco/stdSlide/ind/NumUInt8" source="&lt;labview&gt;\resource\Framework\Providers\Builds\RemoteWindows\Protocol\RWT_Progress_Dialog.vi" fonts="1=font:2"><types><TypeDesc Type="NumUInt8" Prop1="0" Format="inline" Label="File Progress" /><TypeDesc Type="NumUInt8" Prop1="0" Format="inline" /><TypeDesc Type="NumUInt8" Prop1="0" Format="inline" Label="File Progress" /></types><heap><SL__arrayElement class="fPDCO" uid="210">
           <objFlags>1</objFlags>
           <typeDesc>TypeID(33)</typeDesc>
           <ddo class="stdSlide" uid="182">

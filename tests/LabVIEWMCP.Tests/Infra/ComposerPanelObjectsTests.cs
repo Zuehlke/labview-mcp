@@ -8,8 +8,8 @@ namespace LabVIEWMcp.Tests.Infra;
 /// <summary>
 /// Free texts, lines and boxes of a front panel, and the places of the controls among them, survive an export
 /// and a composition; until 2026-12-25 they were gone without a word (794 of the 1607 VIs of NI's LabVIEW 2026
-/// examples have a free text). A TAB CONTROL is composed only with AIXML2VI_TABS=1: LabVIEW ended on two
-/// copies with one, and none has been loaded since the fault found in both was corrected. SKIPS without the bundled interpreter.
+/// examples have a free text). A TAB CONTROL is composed since 2026-12-29 (AIXML2VI_TABS=0: as its enum): LabVIEW ended on two
+/// copies of 2026-12-25 and hung on others, until their faults were found. SKIPS without the bundled interpreter.
 /// </summary>
 public sealed class ComposerPanelObjectsTests
 {
@@ -31,16 +31,16 @@ public sealed class ComposerPanelObjectsTests
         <?lvmcp tab uid="4210" size="200,300" look="3332"?>
         """;
 
-    /// <summary>Runs a script of the composer, with AIXML2VI_TABS=1 for its own process only when asked.</summary>
+    /// <summary>Runs a script of the composer, with AIXML2VI_TABS=0 for its own process only when asked.</summary>
     private static async Task RunAsync(TempTree tree, string script, bool tabs, params string[] args)
     {
         var setup = AixmlComposer.Locate(out _)!;
         var path = Path.Combine(setup.ComposerDirectory, script);
-        if (tabs)
+        if (!tabs)
         {
-            var shim = tree.PathOf("with_tabs.py");
+            var shim = tree.PathOf("without_tabs.py");
             await File.WriteAllTextAsync(shim,
-                "import os, runpy, sys\nos.environ['AIXML2VI_TABS'] = '1'\nsys.argv = sys.argv[1:]\n" +
+                "import os, runpy, sys\nos.environ['AIXML2VI_TABS'] = '0'\nsys.argv = sys.argv[1:]\n" +
                 "try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\nfinally:\n    del os.environ['AIXML2VI_TABS']\n");
             args = [path, .. args];
             path = shim;
@@ -53,7 +53,7 @@ public sealed class ComposerPanelObjectsTests
     private const string Window = "<?lvmcp window left=\"100\" top=\"100\" width=\"600\" height=\"400\"?>\n";
 
     /// <summary>The front panel composed of a document, and the document read back.</summary>
-    private static async Task<(XDocument Panel, string Read)?> ComposeAsync(string elements, string trailers, bool tabs = false)
+    private static async Task<(XDocument Panel, string Read)?> ComposeAsync(string elements, string trailers, bool tabs = true)
     {
         if (AixmlComposer.Locate(out _) is null) return null;
         using var tree = new TempTree("lvmcp-panel-");
@@ -141,18 +141,18 @@ public sealed class ComposerPanelObjectsTests
     }
 
     [Fact]
-    public async Task A_tab_control_is_its_enum_and_nothing_of_its_pages_is_strewn_over_the_panel()
+    public async Task Switched_off_a_tab_control_is_its_enum_and_nothing_of_its_pages_is_strewn_over_the_panel()
     {
-        if (await ComposeAsync(Controls + TabControl, Window + TabTrailers) is not { } vi) return;
+        if (await ComposeAsync(Controls + TabControl, Window + TabTrailers, tabs: false) is not { } vi) return;
         Assert.DoesNotContain(vi.Panel.Descendants(), e => Class(e) == "tabControl");
         Assert.All(OnPanel(vi.Panel), o => Assert.Equal("fPDCO", Class(o)));
         Assert.Contains("uint32{One,Two}", vi.Read);
     }
 
     [Fact]
-    public async Task On_request_a_tab_control_has_its_pages_with_their_controls_and_texts()
+    public async Task A_tab_control_has_its_pages_with_their_controls_and_texts()
     {
-        if (await ComposeAsync(Controls + TabControl, Window + TabTrailers, tabs: true) is not { } vi) return;
+        if (await ComposeAsync(Controls + TabControl, Window + TabTrailers) is not { } vi) return;
         AssertCounted(vi.Panel);
         var tab = Assert.Single(vi.Panel.Descendants(), e => Class(e) == "tabControl");
         var pages = tab.Element("pageList")!.Elements().Select(p => p.Element("zPlaneList")!.Elements().Select(Class).ToArray()).ToArray();
@@ -169,19 +169,47 @@ public sealed class ComposerPanelObjectsTests
                    t => Assert.Equal(2, t.Elements().Count()));
     }
 
+    /// <summary>The parts of the looks 3330, 3331 and of an indicator have a page chosen that their donor had: past the last
+    /// page of the tab control made of them, LabVIEW 2026 never finished loading the VI (NI's Channel Basics Lesson 3.vi).</summary>
+    [Theory]
+    [InlineData("3330")]
+    [InlineData("3331")]
+    [InlineData("3332")]
+    public async Task A_tab_control_has_no_page_chosen_that_it_lacks(string look)
+    {
+        if (await ComposeAsync(Controls + TabControl, Window + TabTrailers.Replace("look=\"3332\"", $"look=\"{look}\"")) is not { } vi) return;
+        var row = vi.Panel.Descendants().Single(e => Class(e) == "tabArray");
+        Assert.All(row.Element("partsList")!.Elements().Elements("index"), i => Assert.True(int.Parse(i.Value) < 2, i.Value));
+    }
+
+    /// <summary>An export of a VI without elements ended in <c>/&gt;</c>, and all that stands behind the VI was lost.</summary>
     [Fact]
-    public async Task An_NI_example_keeps_its_overview_and_names_its_tab_control()
+    public async Task A_VI_with_nothing_but_a_text_keeps_it()
+    {
+        if (await ComposeAsync("", Window + "<?lvmcp paneltext z=\"0\" bounds=\"10,20,60,400\" text=\"Read me\"?>") is not { } vi) return;
+        Assert.Contains("</VI>", vi.Read);
+        Assert.Contains("text=\"Read me\"", vi.Read);
+    }
+
+    [Fact]
+    public async Task An_NI_example_keeps_its_overview_and_its_tab_control()
     {
         if (AixmlComposer.Locate(out _) is null || ShippingExamples.Find(@"Numerics\Numeric Functions.vi") is not { } ni) return;
         using var tree = new TempTree("lvmcp-panel-");
         var (xml, vi, back) = (tree.PathOf("a.xml"), tree.PathOf("Numeric Functions.vi"), tree.PathOf("b.xml"));
-        await RunAsync(tree, "vi2aixml.py", false, ni, xml);
-        await RunAsync(tree, "aixml2vi.py", false, xml, vi);
-        await RunAsync(tree, "vi2aixml.py", false, vi, back);
+        await RunAsync(tree, "vi2aixml.py", true, ni, xml);
+        await RunAsync(tree, "aixml2vi.py", true, xml, vi);
+        await RunAsync(tree, "vi2aixml.py", true, vi, back);
         static string Overview(string path) => File.ReadLines(path)
             .Single(l => l.StartsWith("<?lvmcp paneltext z=") && l.Contains("Overview")).Split(" bounds=")[1];
         Assert.Equal(Overview(xml), Overview(back));
-        Assert.Contains("panel not carried: tab control 'Tab Control': its pages 'Number + Number' (3 controls)", await File.ReadAllTextAsync(xml));
+        static string[] Pages(string path) => [.. File.ReadLines(path)
+            .Where(l => l.StartsWith("<?lvmcp tab ") || l.StartsWith("<?lvmcp place page="))
+            // the places, not the sizes: the matrix typedef on the third page snaps to whole rows and columns
+            .Select(l => l.StartsWith("<?lvmcp tab ") ? l : System.Text.RegularExpressions.Regex.Replace(l, ",s\\d+x\\d+", ""))
+            .Order(StringComparer.Ordinal)];
+        Assert.NotEmpty(Pages(xml));
+        Assert.Equal(Pages(xml), Pages(back));
     }
 
     [Theory]

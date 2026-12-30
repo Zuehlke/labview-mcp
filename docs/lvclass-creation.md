@@ -2771,6 +2771,28 @@ already written are removed and the wizard gets the whole call. 86 accessors wer
 **A class WITHOUT FIELDS needs a real private data control as well**: the first attempt left the empty cluster out
 and LabVIEW ended while loading it. `pylv-compose-ctl.py --empty` writes the one LabVIEW writes.
 
+**AN EXE OF LabVIEW 2025 ENDED AT STARTUP ON SUCH A CLASS** (issue #333, reported with 25.3.7f7 64-bit: `Fatal Internal
+Error 0x0F1903CE`, `OMUDClassLinker.cpp` 5528, once the class had a field; the provider's class ran). The reporter's
+own experiments put the cause in the private data control: with LabVIEW's control in our class the EXE ran, and a save
+through LabVIEW, which adds the compiled blocks, did not cure ours. So it was in what such a save leaves alone. Compared
+with the ten classes LabVIEW made (`Fixtures/new-class`), the shell round the fields is one and the same there and was a
+panel's ordinary cluster in ours:
+
+| | ours until 2026-12-29 | LabVIEW |
+|---|---|---|
+| the cluster's `objFlags` | 0x602004 | 0x2600004 |
+| types the panel lists | two error clusters of the composer's part as well | the used ones, the cluster first |
+| `rsrcID` on the cluster's annex, `howGrow`, corner image, colours, an empty `description`, `blinkList` | a panel's | its own |
+
+`pylv-compose-ctl.py` (`labview_shell`, `used_types`) now writes LabVIEW's; what still differs is places. `conId`/`cons`,
+`DefaultErrorHandling` and `CtrlIndStyle` of the report are the station's settings (LabVIEW's own classes here have 4833,
+0 and 0), and `FPSE` is counted from the heap.
+
+NOT REPRODUCED HERE: LabVIEW 2026 (32-bit, the only one installed) built and ran the EXE from the OLD control too - object
+constant, accessor, parent and child with an override, also pinned to 25.0. So which difference ended 2025, and that this
+cures it, is inferred. A class made before keeps its old control; `lvai_create_class` with `route: "labview"` is the
+workaround.
+
 **ONE QUALIFIED CLASS NAME IS ONE CLASS.** A VI linking `Bare.lvclass` at two paths was eBad and ended LabVIEW 2026
 on load, four times out of four, with no dump. The composer refuses such a VI ("two classes of one name") and
 names both files.

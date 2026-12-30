@@ -1,0 +1,95 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="fpdco" key="fpdco/stdBool@3133/ctl/Boolean" source="Looks boo.vi" clean="1" fonts="1=font:2"><types><TypeDesc Type="Boolean" Format="inline" Label="Boolean 30" /><TypeDesc Type="Boolean" Format="inline" Label="Boolean 30" /></types><heap><SL__arrayElement class="fPDCO" uid="410">
+          <typeDesc>TypeID(7)</typeDesc>
+          <ddo class="stdBool" uid="330">
+            <objFlags>262180</objFlags>
+            <bounds>(740, 180, 771, 241)</bounds>
+            <partsList elements="4">
+              <SL__arrayElement class="label" uid="404">
+                <objFlags>1507651</objFlags>
+                <partID>16</partID>
+                <masterPart>21</masterPart>
+                <howGrow>4096</howGrow>
+                <bounds>(0, 0, 15, 61)</bounds>
+                <image class="Image">
+                  <ImageResID>-12</ImageResID>
+                  </image>
+                <fgColor>01000000</fgColor>
+                <bgColor>01000000</bgColor>
+                <textRec class="textHair">
+                  <mode>1028</mode>
+                  <text>"Boolean 30"</text>
+                  <bgColor>01000000</bgColor>
+                  <fr elements="1">
+                    <SL__arrayElement class="fontRun">
+                      <fontid>1</fontid>
+                      <fontcolor>0100000C</fontcolor>
+                      </SL__arrayElement>
+                    </fr>
+                  </textRec>
+                </SL__arrayElement>
+              <SL__arrayElement class="multiLabel" uid="405">
+                <objFlags>919906</objFlags>
+                <partID>22</partID>
+                <masterPart>21</masterPart>
+                <howGrow>4096</howGrow>
+                <bounds>(16, 15, 31, 60)</bounds>
+                <image class="Image">
+                  <ImageResID>0</ImageResID>
+                  </image>
+                <fgColor>01000000</fgColor>
+                <bgColor>01000000</bgColor>
+                <textRec class="textHair">
+                  <mode>1028</mode>
+                  <text>"OFF/ON"</text>
+                  <bgColor>01000000</bgColor>
+                  <fr elements="1">
+                    <SL__arrayElement class="fontRun">
+                      <fontid>1</fontid>
+                      <fontcolor>0100003C</fontcolor>
+                      </SL__arrayElement>
+                    </fr>
+                  </textRec>
+                <buf>(1)"OFF/ON"</buf>
+                </SL__arrayElement>
+              <SL__arrayElement class="multiCosm" uid="406">
+                <objFlags>2356</objFlags>
+                <partID>21</partID>
+                <bounds>(17, 0, 30, 13)</bounds>
+                <bgColor>00FFFFFF</bgColor>
+                <table elements="6">
+                  <SL__arrayElement class="Image">
+                    <ImageResID>-292</ImageResID>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="Image">
+                    <ImageResID>-293</ImageResID>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="Image">
+                    <ImageResID>-294</ImageResID>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="Image">
+                    <ImageResID>-295</ImageResID>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="Image">
+                    <ImageResID>-687</ImageResID>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="Image">
+                    <ImageResID>-688</ImageResID>
+                    </SL__arrayElement>
+                  </table>
+                </SL__arrayElement>
+              <SL__arrayElement class="annex" uid="407">
+                <partID>66</partID>
+                <refListLength>0</refListLength>
+                <hGrowNodeListLength>0</hGrowNodeListLength>
+                <rsrcID>3133</rsrcID>
+                </SL__arrayElement>
+              </partsList>
+            <typeDesc>TypeID(8)</typeDesc>
+            <MouseWheelSupport>0</MouseWheelSupport>
+            <MinButSize>(13, 13)</MinButSize>
+            </ddo>
+          <conNum>-1</conNum>
+          <termListLength>1</termListLength>
+          </SL__arrayElement>
+        </heap></part>

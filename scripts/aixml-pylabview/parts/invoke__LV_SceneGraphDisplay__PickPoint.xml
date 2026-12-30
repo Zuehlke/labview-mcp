@@ -1,0 +1,131 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="invoke" key="invoke/LV.SceneGraphDisplay/PickPoint" source="&lt;labview&gt;\examples\MATLAB Node\Cell Phone Towers\SubVIs\Hit Detection.vi"><types><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0064" HasItem="0" Format="inline" Label="SceneGraphDisp Refnum"><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0068" HasItem="0" Format="inline" /></TypeDesc><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0064" HasItem="0" Format="inline" Label="SceneGraphDisp Refnum"><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0068" HasItem="0" Format="inline" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Void" Format="inline" Label="PickPoint" /><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="Cluster" Nested="True" Format="inline" Label="PickPoint"><TypeDesc Type="NumFloat32" Prop1="0" Format="inline" Label="X" /><TypeDesc Type="NumFloat32" Prop1="0" Format="inline" Label="Y" /><TypeDesc Type="NumFloat32" Prop1="0" Format="inline" Label="Z" /></TypeDesc><Label Text="LV3DPointTypeDef.ctl" />
+        </TypeDesc><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="Cluster" Nested="True" Format="inline" Label="PickPoint"><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="Horizontal" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="Vertical" /></TypeDesc><Label Text="LVPoint32TypeDef.ctl" />
+        </TypeDesc><TypeDesc Type="Void" Format="inline" Label="PickPoint" /><TypeDesc Type="Void" Format="inline" Label="Hit" /><TypeDesc Type="Boolean" Format="inline" Label="Hit" /></types><heap><SL__arrayElement class="invokeNode" uid="77">
+                <objFlags>66176</objFlags>
+                <termList elements="10">
+                  <SL__arrayElement class="term" uid="80">
+                    <objFlags>32768</objFlags>
+                    <dco class="hGrowCItem" uid="81">
+                      <objFlags>65536</objFlags>
+                      <typeDesc>TypeID(48)</typeDesc>
+                      <termBounds>(0, 0, 9, 13)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="83">
+                    <dco class="hGrowCItem" uid="84">
+                      <objFlags>262145</objFlags>
+                      <typeDesc>TypeID(49)</typeDesc>
+                      <termBounds>(0, 149, 9, 162)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="86">
+                    <objFlags>32769</objFlags>
+                    <dco class="hGrowCItem" uid="87">
+                      <objFlags>131072</objFlags>
+                      <typeDesc>TypeID(50)</typeDesc>
+                      <termBounds>(9, 0, 18, 13)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="89">
+                    <dco class="hGrowCItem" uid="90">
+                      <objFlags>524289</objFlags>
+                      <typeDesc>TypeID(51)</typeDesc>
+                      <termBounds>(9, 149, 18, 162)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="92">
+                    <objFlags>1</objFlags>
+                    <dco class="invokeItem" uid="93">
+                      <objFlags>196608</objFlags>
+                      <typeDesc>TypeID(52)</typeDesc>
+                      <termBounds>(18, 0, 34, 81)</termBounds>
+                      <privDataList elements="0" />
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="96">
+                    <objFlags>1</objFlags>
+                    <dco class="invokeItem" uid="97">
+                      <objFlags>65537</objFlags>
+                      <typeDesc>TypeID(53)</typeDesc>
+                      <termBounds>(18, 81, 34, 162)</termBounds>
+                      <privDataList elements="0" />
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="100">
+                    <objFlags>32768</objFlags>
+                    <dco class="invokeItem" uid="101">
+                      <typeDesc>TypeID(54)</typeDesc>
+                      <termBounds>(34, 0, 50, 81)</termBounds>
+                      <privDataList elements="0" />
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="104">
+                    <dco class="invokeItem" uid="105">
+                      <objFlags>131073</objFlags>
+                      <typeDesc>TypeID(55)</typeDesc>
+                      <termBounds>(34, 81, 50, 162)</termBounds>
+                      <privDataList elements="0" />
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="108">
+                    <objFlags>1</objFlags>
+                    <dco class="invokeItem" uid="109">
+                      <objFlags>393216</objFlags>
+                      <typeDesc>TypeID(56)</typeDesc>
+                      <termBounds>(50, 0, 66, 81)</termBounds>
+                      <privDataList elements="0" />
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="112">
+                    <objFlags>1</objFlags>
+                    <dco class="invokeItem" uid="113">
+                      <objFlags>262145</objFlags>
+                      <typeDesc>TypeID(57)</typeDesc>
+                      <termBounds>(50, 81, 66, 162)</termBounds>
+                      <privDataList elements="0" />
+                      </dco>
+                    </SL__arrayElement>
+                  </termList>
+                <label class="label" uid="78">
+                  <objFlags>1507658</objFlags>
+                  <partID>16</partID>
+                  <howGrow>4096</howGrow>
+                  <bounds>(-17, 0, 0, 70)</bounds>
+                  <image class="Image">
+                    <ImageResID>-619</ImageResID>
+                    </image>
+                  <fgColor>01000000</fgColor>
+                  <bgColor>01000000</bgColor>
+                  <textRec class="textHair">
+                    <mode>82948</mode>
+                    <text>"Invoke Node"</text>
+                    <bgColor>01000000</bgColor>
+                    </textRec>
+                  </label>
+                <bounds>(113, 321, 180, 483)</bounds>
+                <shortCount>6</shortCount>
+                <clumpNum>262147</clumpNum>
+                <dcoList elements="6">
+                  <SL__arrayElement uid="93" />
+                  <SL__arrayElement uid="97" />
+                  <SL__arrayElement uid="101" />
+                  <SL__arrayElement uid="105" />
+                  <SL__arrayElement uid="109" />
+                  <SL__arrayElement uid="113" />
+                  </dcoList>
+                <permDCOList elements="4">
+                  <SL__arrayElement uid="81" />
+                  <SL__arrayElement uid="84" />
+                  <SL__arrayElement uid="87" />
+                  <SL__arrayElement uid="90" />
+                  </permDCOList>
+                <nodeName>"SceneGraphDisp (strict)"</nodeName>
+                <oMId>0005</oMId>
+                <methName>"PickPoint"</methName>
+                <methCode>1358065672</methCode>
+                <invokeFlags>08</invokeFlags>
+                <propList elements="0" />
+                <privDataList elements="0" />
+                </SL__arrayElement>
+              </heap></part>

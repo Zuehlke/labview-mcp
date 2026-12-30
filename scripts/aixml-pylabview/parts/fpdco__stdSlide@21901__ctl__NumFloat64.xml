@@ -1,0 +1,278 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="fpdco" key="fpdco/stdSlide@21901/ctl/NumFloat64" source="Looks num.vi" clean="1" fonts="1=font:2"><types><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="Slide 17" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="Slide 17" /></types><heap><SL__arrayElement class="fPDCO" uid="1137">
+          <typeDesc>TypeID(16)</typeDesc>
+          <ddo class="stdSlide" uid="934">
+            <objFlags>4456452</objFlags>
+            <bounds>(860, 20, 993, 84)</bounds>
+            <partsList elements="7">
+              <SL__arrayElement class="label" uid="1116">
+                <objFlags>1507650</objFlags>
+                <partID>16</partID>
+                <masterPart>8</masterPart>
+                <howGrow>4096</howGrow>
+                <bounds>(0, 21, 15, 64)</bounds>
+                <image class="Image">
+                  <ImageResID>-12</ImageResID>
+                  </image>
+                <fgColor>01000000</fgColor>
+                <bgColor>01000000</bgColor>
+                <textRec class="textHair">
+                  <mode>1028</mode>
+                  <text>"Slide 17"</text>
+                  <bgColor>01000000</bgColor>
+                  <fr elements="1">
+                    <SL__arrayElement class="fontRun">
+                      <fontid>1</fontid>
+                      <fontcolor>0100000C</fontcolor>
+                      </SL__arrayElement>
+                    </fr>
+                  </textRec>
+                </SL__arrayElement>
+              <SL__arrayElement class="stdNum" uid="1117">
+                <objFlags>917772</objFlags>
+                <partID>8001</partID>
+                <masterPart>8</masterPart>
+                <howGrow>4096</howGrow>
+                <bounds>(26, 50, 46, 108)</bounds>
+                <partsList elements="5">
+                  <SL__arrayElement class="numLabel" uid="1119">
+                    <objFlags>2354</objFlags>
+                    <partID>10</partID>
+                    <masterPart>9</masterPart>
+                    <howGrow>240</howGrow>
+                    <bounds>(2, 2, 18, 41)</bounds>
+                    <image class="Image">
+                      <ImageResID>-239</ImageResID>
+                      </image>
+                    <fgColor>0100000A</fgColor>
+                    <bgColor>0100000A</bgColor>
+                    <textRec class="textHair">
+                      <mode>8913922</mode>
+                      <view>(0, 0, -1, 0)</view>
+                      <bgColor>0100000A</bgColor>
+                      <fr elements="1">
+                        <SL__arrayElement class="fontRun">
+                          <fontid>1</fontid>
+                          <fontcolor>0100000C</fontcolor>
+                          </SL__arrayElement>
+                        </fr>
+                      </textRec>
+                    <format>"%#_g"</format>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="multiCosm" uid="1120">
+                    <objFlags>2352</objFlags>
+                    <partID>2</partID>
+                    <masterPart>9</masterPart>
+                    <howGrow>6208</howGrow>
+                    <bounds>(2, 41, 10, 56)</bounds>
+                    <fgColor>0100000C</fgColor>
+                    <bgColor>01000016</bgColor>
+                    <table elements="3">
+                      <SL__arrayElement class="Image">
+                        <ImageResID>-622</ImageResID>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="Image">
+                        <ImageResID>-626</ImageResID>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="Image">
+                        <ImageResID>-691</ImageResID>
+                        </SL__arrayElement>
+                      </table>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="multiCosm" uid="1121">
+                    <objFlags>2352</objFlags>
+                    <partID>3</partID>
+                    <masterPart>9</masterPart>
+                    <howGrow>5248</howGrow>
+                    <bounds>(10, 41, 18, 56)</bounds>
+                    <fgColor>0100000C</fgColor>
+                    <bgColor>01000016</bgColor>
+                    <table elements="3">
+                      <SL__arrayElement class="Image">
+                        <ImageResID>-623</ImageResID>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="Image">
+                        <ImageResID>-627</ImageResID>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="Image">
+                        <ImageResID>-692</ImageResID>
+                        </SL__arrayElement>
+                      </table>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="cosm" uid="1122">
+                    <objFlags>2067</objFlags>
+                    <partID>9</partID>
+                    <howGrow>240</howGrow>
+                    <bounds>(0, 0, 20, 58)</bounds>
+                    <image class="Image">
+                      <ImageResID>-301</ImageResID>
+                      </image>
+                    <fgColor>0100000A</fgColor>
+                    <bgColor>0100000A</bgColor>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="annex" uid="1123">
+                    <partID>66</partID>
+                    <refListLength>0</refListLength>
+                    <hGrowNodeListLength>0</hGrowNodeListLength>
+                    <rsrcID>21907</rsrcID>
+                    </SL__arrayElement>
+                  </partsList>
+                <typeDesc>TypeID(17)</typeDesc>
+                <MouseWheelSupport>2</MouseWheelSupport>
+                </SL__arrayElement>
+              <SL__arrayElement class="bigMultiCosm" uid="1126">
+                <objFlags>2354</objFlags>
+                <partID>23</partID>
+                <masterPart>8</masterPart>
+                <bounds>(120, 21, 131, 41)</bounds>
+                <table elements="5">
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 11, 20)</Bounds>
+                    <FGColor>00000000</FGColor>
+                    <BGColor>00000000</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-628</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 11, 20)</Bounds>
+                    <FGColor>00000000</FGColor>
+                    <BGColor>00000000</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-628</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 11, 20)</Bounds>
+                    <FGColor>00000000</FGColor>
+                    <BGColor>00000000</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-632</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 11, 20)</Bounds>
+                    <FGColor>00000000</FGColor>
+                    <BGColor>00000000</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-693</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 11, 20)</Bounds>
+                    <FGColor>00000000</FGColor>
+                    <BGColor>00000000</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-693</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  </table>
+                </SL__arrayElement>
+              <SL__arrayElement class="cosm" uid="1127">
+                <objFlags>2362</objFlags>
+                <partID>31</partID>
+                <masterPart>8</masterPart>
+                <howGrow>48</howGrow>
+                <bounds>(26, 29, 127, 33)</bounds>
+                <image class="Image">
+                  <ImageResID>-14</ImageResID>
+                  </image>
+                <fgColor>00CC0000</fgColor>
+                <bgColor>00CC0000</bgColor>
+                </SL__arrayElement>
+              <SL__arrayElement class="cosm" uid="1128">
+                <objFlags>2322</objFlags>
+                <partID>8</partID>
+                <howGrow>192</howGrow>
+                <bounds>(26, 29, 127, 33)</bounds>
+                <image class="Image">
+                  <ImageResID>-641</ImageResID>
+                  </image>
+                <fgColor>01000016</fgColor>
+                <bgColor>01000016</bgColor>
+                </SL__arrayElement>
+              <SL__arrayElement class="scale" uid="1129">
+                <objFlags>524288304</objFlags>
+                <partID>17</partID>
+                <masterPart>8</masterPart>
+                <howGrow>4288</howGrow>
+                <bounds>(20, 0, 133, 20)</bounds>
+                <partsList elements="3">
+                  <SL__arrayElement class="cosm" uid="1131">
+                    <objFlags>3378</objFlags>
+                    <partID>40</partID>
+                    <masterPart>27</masterPart>
+                    <howGrow>4096</howGrow>
+                    <bounds>(27, 14, 28, 20)</bounds>
+                    <image class="Image">
+                      <ImageResID>-643</ImageResID>
+                      <ImageInternalsResID>12</ImageInternalsResID>
+                      </image>
+                    <fgColor>0100000C</fgColor>
+                    <bgColor>0100000C</bgColor>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="cosm" uid="1132">
+                    <objFlags>3376</objFlags>
+                    <partID>45</partID>
+                    <masterPart>27</masterPart>
+                    <howGrow>4096</howGrow>
+                    <bounds>(12, 17, 13, 20)</bounds>
+                    <image class="Image">
+                      <ImageResID>-643</ImageResID>
+                      <ImageInternalsResID>13</ImageInternalsResID>
+                      </image>
+                    <fgColor>0100000C</fgColor>
+                    <bgColor>0100000C</bgColor>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="label" uid="1133">
+                    <objFlags>395570</objFlags>
+                    <partID>27</partID>
+                    <howGrow>4096</howGrow>
+                    <bounds>(20, 6, 35, 15)</bounds>
+                    <image class="Image">
+                      <ImageResID>0</ImageResID>
+                      </image>
+                    <fgColor>0100000C</fgColor>
+                    <bgColor>01000000</bgColor>
+                    <textRec class="textHair">
+                      <mode>1044</mode>
+                      <bgColor>01000000</bgColor>
+                      <fr elements="1">
+                        <SL__arrayElement class="fontRun">
+                          <fontid>1</fontid>
+                          <fontcolor>0100000C</fontcolor>
+                          </SL__arrayElement>
+                        </fr>
+                      </textRec>
+                    </SL__arrayElement>
+                  </partsList>
+                <dynBounds>(20, 0, 133, 20)</dynBounds>
+                <typeCode>10</typeCode>
+                <nMajDivs>6</nMajDivs>
+                <activeMarker>-1</activeMarker>
+                <format>"%#_g"</format>
+                <scaleDMax>4024000000000000</scaleDMax>
+                <scaleDIncr>4000000000000000</scaleDIncr>
+                <scaleDMinInc>3FE0000000000000</scaleDMinInc>
+                <scaleDMultiplier>3FF0000000000000</scaleDMultiplier>
+                <scaleColorData elements="0" />
+                <scaleRMin32>985</scaleRMin32>
+                <scaleRMax32>887</scaleRMax32>
+                </SL__arrayElement>
+              <SL__arrayElement class="annex" uid="1134">
+                <partID>66</partID>
+                <refListLength>0</refListLength>
+                <hGrowNodeListLength>0</hGrowNodeListLength>
+                <rsrcID>21901</rsrcID>
+                </SL__arrayElement>
+              </partsList>
+            <typeDesc>TypeID(18)</typeDesc>
+            <MouseWheelSupport>2</MouseWheelSupport>
+            <StdNumMin>-inf (0xFFF0000000000000)</StdNumMin>
+            <StdNumMax>inf (0x7FF0000000000000)</StdNumMax>
+            <StdNumInc>0 (0x0000000000000000)</StdNumInc>
+            </ddo>
+          <conNum>-1</conNum>
+          <termListLength>1</termListLength>
+          </SL__arrayElement>
+        </heap><piccs><picc index="12">00030001038B0022038B0027</picc><picc index="13">00030001037C0025037C0027</picc></piccs></part>

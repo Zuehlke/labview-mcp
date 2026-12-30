@@ -24,6 +24,7 @@ import csv
 import hashlib
 import html
 import json
+import math
 import os
 import pathlib
 import random
@@ -295,6 +296,7 @@ FP_DISABLED = {"false": 0x000, "true": 0x200, "grayed": 0x280}
 FP_VISIBLE = {"true": 0x000, "false": 0x008}
 FP_DISABLED_MASK = 0x280
 FP_HIDDEN_BIT = 0x008
+METERS = (3030, 21008)          # style ids of the round scales whose centre is not the middle of the body
 
 
 def fp_state_wanted(el):
@@ -390,7 +392,7 @@ def _file_digest(path):
 
 _CUSTOM_PARTS = {}
 # bumped when what custom_control_parts writes changes, so no stale cut is read back
-CUSTOM_PARTS_FORMAT = "f1"
+CUSTOM_PARTS_FORMAT = "f2"
 
 
 def _publish(new, target):
@@ -1135,6 +1137,173 @@ def read_format(ddo, tree):
 
 
 
+# DATA ENTRY LIMITS and the SCALE of a slide or knob (issue #325, 2026-12-29). `limits="5,8,1"` is the least and
+# greatest value a number takes and its increment, an empty place meaning the type's own (StdNumMin/Max/Inc of the
+# control). `scale="0,100"` is what a slide, tank, progress bar, knob or meter spans, with the distance of its marks
+# and of the small ones between them where they are given (`scale="0,8,1,0.25"`), and `log` at the end for a
+# logarithmic one. Neither was carried: a slide of 0 to 100 came back as one of 0 to 10 (232 of 387 in NI's examples).
+_SCALE_CODES = {"NumInt8": 1, "NumInt16": 2, "NumInt32": 3, "NumInt64": 4, "NumUInt8": 5, "NumUInt16": 6,
+                "NumUInt32": 7, "NumUInt64": 8, "NumFloat32": 9, "NumFloat64": 10}
+
+
+def _limit_bodies(ddo):
+    """The records that hold a number's limits: the control's own, and the digital display inside a slide."""
+    owner = typedef_body(ddo) if ddo.get("class") == "typeDef" else ddo
+    if owner is None or owner.get("class") not in ("stdNum", "stdSlide", "stdKnob"):
+        return []
+    return [owner] + [p for p in owner.findall("partsList/SL__arrayElement") if p.get("class") == "stdNum"]
+
+
+def _limit_text(value, t):
+    """A number as pylabview spells it in StdNumMin/Max/Inc."""
+    if t in INT_RANGE:
+        v = int(value)
+        if not INT_RANGE[t][0] <= v <= INT_RANGE[t][1]:
+            raise ValueError("%s is outside its type" % value)
+        return str(v)
+    v = float(value)
+    return "%r (0x%016X)" % (v, struct.unpack(">Q", struct.pack(">d", v))[0]) if t == "NumFloat64" else \
+        "%.9g (0x%08X)" % (v, struct.unpack(">I", struct.pack(">f", v))[0])
+
+
+def _limit_value(text, t):
+    """...and back, as short as it can be written."""
+    m = re.search(r"\(0x([0-9A-Fa-f]+)\)", text or "")
+    if t in INT_RANGE or not m:
+        return (text or "").strip()
+    raw = bytes.fromhex(m[1])
+    v = struct.unpack(">d" if len(raw) == 8 else ">f", raw)[0]
+    return _short(v) if len(raw) == 8 else "%.9g" % v if float("%.7g" % v) != v and \
+        struct.pack(">f", float("%.7g" % v)) != raw else "%.7g" % v
+
+
+def _short(v):
+    return repr(int(v)) if v == v and abs(v) < 1e15 and v == int(v) else repr(v)
+
+
+def _type_limits(t):
+    return ([str(x) for x in INT_RANGE[t]] if t in INT_RANGE else list(FLOAT_RANGE[t][:2])) + \
+        ["0" if t in INT_RANGE else FLOAT_RANGE[t][2]]
+
+
+def set_limits(ddo, text, tree, what):
+    t = tree.get("Type")
+    given = [x.strip() for x in text.split(",")]
+    bodies = _limit_bodies(ddo)
+    if t not in INT_RANGE and t not in FLOAT_RANGE or not bodies or not 2 <= len(given) <= 3:
+        raise Unsupported("%s: limits=%r - least, greatest and, if wanted, increment of an integer, single or double" % (what, text))
+    try:
+        values = [_limit_text(x, t) if x else d for x, d in zip(given + [""] * (3 - len(given)), _type_limits(t))]
+    except (ValueError, OverflowError) as ex:
+        raise Unsupported("%s: limits=%r: %s" % (what, text, ex))
+    for b in bodies:
+        for tag, v in zip(("StdNumMin", "StdNumMax", "StdNumInc"), values):
+            if b.find(tag) is not None:
+                b.find(tag).text = v
+
+
+def read_limits(ddo, tree):
+    """`limits=` of a number, None where they are its type's own."""
+    t = tree.get("Type") if tree is not None else None
+    bodies = _limit_bodies(ddo)
+    if not bodies or t not in INT_RANGE and t not in FLOAT_RANGE:
+        return None
+    got = [_limit_value(bodies[0].findtext(tag), t) for tag in ("StdNumMin", "StdNumMax", "StdNumInc")]
+    own = [_limit_value(x, t) for x in _type_limits(t)]
+    if got == own or not all(got):
+        return None
+    out = ["" if g == o else g for g, o in zip(got, own)]
+    return ",".join(out if out[2] else out[:2])
+
+
+def _dbl(text):
+    return struct.unpack(">d", bytes.fromhex(text))[0] if text else 0.0
+
+
+def scale_of(ddo):
+    return next((p for p in ddo.findall("partsList/SL__arrayElement") if p.get("class") == "scale"), None) \
+        if ddo.get("class") in ("stdSlide", "stdKnob") else None
+
+
+def scale_values(text):
+    """(min, max, major or None, minor or None, logarithmic) of a `scale=`; ValueError says what is wrong."""
+    given = [x.strip() for x in text.split(",")]
+    log = given[-1].lower() == "log"
+    v = [float(x) for x in (given[:-1] if log else given)]
+    if len(v) not in (2, 4) or not all(math.isfinite(x) for x in v) or v[0] == v[1] or any(x <= 0 for x in v[2:]) \
+            or log and min(v[:2]) <= 0:
+        raise ValueError("a least and a greatest value, or those and the distance of the marks and of the small ones "
+                         "(0,100,20,5), `log` behind them for a logarithmic scale")
+    return v[0], v[1], v[2] if len(v) == 4 else None, v[3] if len(v) == 4 else None, log
+
+
+def set_scale(ddo, text, what):
+    scale = scale_of(ddo)
+    if scale is None:
+        raise Unsupported("%s: scale= is for a number with the look= of a slide, tank, progress bar, knob or meter" % what)
+    try:
+        lo, hi, major, minor, log = scale_values(text)
+    except ValueError as ex:
+        raise Unsupported("%s: scale=%r - %s" % (what, text, ex))
+    span = abs(hi - lo)
+    if major is None:
+        raw = span / 5
+        ten = 10.0 ** math.floor(math.log10(raw))
+        major = next(m * ten for m in (1, 2, 5, 10) if m * ten >= raw * 0.999999)
+        minor = major / 4 if round(major / ten) == 2 else major / 5 if round(major / ten) == 5 else major / 2
+        if log:
+            major, minor = 10.0, min(lo, hi)
+    start = min(lo, hi) if log else math.ceil(min(lo, hi) / major - 1e-9) * major
+    old = _dbl(scale.findtext("scaleDMin")), _dbl(scale.findtext("scaleDMax"))
+    order = [c.tag for c in scale]
+    for tag, v, after in (("scaleDMin", lo, "format"), ("scaleDMax", hi, "scaleDMin"), ("scaleDStart", start, "scaleDMax"),
+                          ("scaleDIncr", major, "scaleDStart"), ("scaleDMinInc", minor, "scaleDIncr")):
+        e = scale.find(tag)
+        if v == 0:                      # the heap leaves a zero out
+            if e is not None:
+                scale.remove(e)
+            continue
+        if e is None:
+            e = ET.Element(tag)
+            order = [c.tag for c in scale]
+            at = max(i for i, x in enumerate(order) if x in ("format", "scaleDMin", "scaleDMax", "scaleDStart", "scaleDIncr")
+                     and _SCALE_ORDER.index(x) < _SCALE_ORDER.index(tag))
+            scale.insert(at + 1, e)
+        e.text = struct.pack(">d", v).hex().upper()
+    marks = scale.find("nMajDivs")
+    if marks is not None:
+        marks.text = str(max(2, round(abs(math.log10(hi / lo))) + 1 if log else int((max(lo, hi) - start) / major + 1e-9) + 1))
+    fun = scale.find("scaleFunIdx")
+    if log and fun is None:
+        fun = ET.Element("scaleFunIdx")
+        scale.insert([c.tag for c in scale].index("scaleDMultiplier") + 1, fun)
+    if log:
+        fun.text = "01"
+    elif fun is not None:
+        scale.remove(fun)
+    if old[0] != old[1]:                # the colours along it, from one end to the other
+        for v in scale.iter("value"):
+            v.text = struct.pack(">d", lo + (_dbl(v.text) - old[0]) / (old[1] - old[0]) * (hi - lo)).hex().upper()
+
+
+_SCALE_ORDER = ["format", "scaleDMin", "scaleDMax", "scaleDStart", "scaleDIncr", "scaleDMinInc"]
+
+
+def read_scale(ddo):
+    """`scale=` of a slide or knob, always whole: what a part spans with none is its look's own affair."""
+    scale = scale_of(ddo)
+    if scale is None:
+        return None
+    v = [_dbl(scale.findtext(t)) for t in ("scaleDMin", "scaleDMax", "scaleDIncr", "scaleDMinInc")]
+    text = ",".join(_short(x) for x in (v if v[2] > 0 and v[3] > 0 else v[:2])) + \
+        (",log" if int(scale.findtext("scaleFunIdx") or "0", 16) else "")
+    try:
+        scale_values(text)
+    except ValueError:
+        return None
+    return text
+
+
 def _unit_label(ddo):
     """The unit label (partID 65) of a numeric record, of a typedef holder's body or of an array's
     element, with the record it belongs to; (None, None) for any other."""
@@ -1237,6 +1406,50 @@ CONTROL_LOOKS = {
     "Stop Button": ("stdBool", 21230),
     "Text Ring (modern)": ("stdRing", 21601),
     "Menu Ring (modern)": ("stdRing", 21600),
+    # the Classic and System palettes, and every slide, tank, progress bar, knob and meter (2026-12-29, issue #325): a
+    # horizontal slide came back vertical, or as a plain number, and a dialog's buttons as grey ones. LabVIEW drew them
+    # all, as it had the first fourteen (make_look_donor.py)
+    "Round Button": ("stdBool", 3100), "Square Button": ("stdBool", 3101), "Flat Round Button": ("stdBool", 3102),
+    "Flat Square Button": ("stdBool", 3103), "Round Light": ("stdBool", 3104), "Square Light": ("stdBool", 3105),
+    "Round Radio Button": ("stdBool", 3106), "Square Radio Button": ("stdBool", 3107),
+    "Horizontal Switch": ("stdBool", 3108), "Vertical Switch": ("stdBool", 3109),
+    "Horizontal Toggle Switch (classic)": ("stdBool", 3110), "Vertical Toggle Switch (classic)": ("stdBool", 3111),
+    "Round Push Button (profile)": ("stdBool", 3112), "Square Push Button (profile)": ("stdBool", 3113),
+    "Horizontal Slide Switch": ("stdBool", 3114), "Vertical Slide Switch (classic)": ("stdBool", 3115),
+    "LED Button": ("stdBool", 3116), "Checkbox (classic)": ("stdBool", 3117), "Round Push Button": ("stdBool", 3118),
+    "Square Push Button": ("stdBool", 3119), "Round LED (classic)": ("stdBool", 3120),
+    "Square LED (classic)": ("stdBool", 3121), "Labeled Round Button": ("stdBool", 3122),
+    "Labeled Square Button": ("stdBool", 3123), "Labeled Rectangular Button": ("stdBool", 3124),
+    "Labeled Oblong Button": ("stdBool", 3125), "Round Stop Button": ("stdBool", 3127),
+    "Rectangular Stop Button": ("stdBool", 3128), "OK Button (system)": ("stdBool", 3130),
+    "Cancel Button (system)": ("stdBool", 3131), "Checkbox (system)": ("stdBool", 3132),
+    "Radio Button (system)": ("stdBool", 3133), "Platform Flat Square Button": ("stdBool", 3134),
+    "Text Button": ("stdBool", 21015), "CheckBox (modern)": ("stdBool", 21924),
+    "Text Ring (classic)": ("stdRing", 3014), "Menu Ring (classic)": ("stdRing", 3018),
+ "Recessed Menu Ring": ("stdRing", 3019),
+    "Text Ring (system)": ("stdRing", 3060), "Pulldown Menu Ring": ("stdRing", 3061),
+    "Simple Vertical Slide": ("stdSlide", 3002), "Simple Horizontal Slide": ("stdSlide", 3003),
+    "Vertical Slide": ("stdSlide", 3004), "Knob (classic)": ("stdKnob", 3005),
+    "Vertical Pointer Slide (classic)": ("stdSlide", 3007), "Vertical Fill Slide (classic)": ("stdSlide", 3009),
+    "Horizontal Slide (classic)": ("stdSlide", 3010), "Horizontal Pointer Slide (classic)": ("stdSlide", 3011),
+    "Horizontal Fill Slide (classic)": ("stdSlide", 3012), "Tank (classic)": ("stdSlide", 3020),
+    "Thermometer (classic)": ("stdSlide", 3021), "Meter (classic)": ("stdKnob", 3030),
+    "Gauge (classic)": ("stdKnob", 3040), "Dial (classic)": ("stdKnob", 3050),
+    "Atmospheric Tank (classic)": ("stdSlide", 3070), "Horizontal Tank": ("stdSlide", 3071),
+    "Open Tank (shaded classic)": ("stdSlide", 3074), "Pressure Tank (flat)": ("stdSlide", 3075),
+    "Knob (modern)": ("stdKnob", 21000), "Tank (modern)": ("stdSlide", 21006),
+    "Thermometer (modern)": ("stdSlide", 21007), "Meter (modern)": ("stdKnob", 21008),
+    "Gauge (modern)": ("stdKnob", 21009), "Vertical Fill Slide (modern)": ("stdSlide", 21014),
+    "Vertical Pointer Slide (modern)": ("stdSlide", 21017), "Horizontal Fill Slide (modern)": ("stdSlide", 21100),
+    "Horizontal Pointer Slide (modern)": ("stdSlide", 21101),
+    "Horizontal Progress Bar (modern)": ("stdSlide", 21102), "Vertical Progress Bar (modern)": ("stdSlide", 21104),
+    "Horizontal Graduated Bar": ("stdSlide", 21106), "Vertical Graduated Bar": ("stdSlide", 21107),
+    "Dial (modern)": ("stdKnob", 21732), "Atmospheric Tank (modern)": ("stdSlide", 21751),
+    "Open Tank (flat classic)": ("stdSlide", 21752), "Pressure Tank (shaded)": ("stdSlide", 21753),
+    "Vertical Pointer Slide (system)": ("stdSlide", 21901), "Horizontal Pointer Slide (system)": ("stdSlide", 21902),
+    "Vertical Slide (system)": ("stdSlide", 21903), "Horizontal Slide (system)": ("stdSlide", 21904),
+    "Vertical Progress Bar (system)": ("stdSlide", 21909), "Horizontal Progress Bar (system)": ("stdSlide", 21910),
+    "Horizontal Scrollbar": ("scrollbar", 21110), "Vertical Scrollbar": ("scrollbar", 21111),
 }
 # the look the composer builds with no look= - the class's default part, so the reader writes none
 DEFAULT_LOOKS = {("stdBool", "ctl"): 21001, ("stdBool", "ind"): 21012,
@@ -2229,7 +2442,7 @@ CONTROL_REF_CLASS = {"Boolean": ("0x0008", True), "String": ("0x001B", False), "
 # on them. A part with its DONOR's pages answered `Cannot load front panel` (1013) on 2026-11-19, and it
 # came back as its enum until 2026-12-25; the parts tabControl@<look> have one page, empty.
 FPCLASS_REF = {"stdSlide": ("0x0015", True), "stdKnob": ("0x0020", True),
-               "treeControl": ("0x0042", False), "htmlControl": ("0x008B", False)}
+               "scrollbar": ("0x005A", True), "treeControl": ("0x0042", False), "htmlControl": ("0x008B", False)}
 FPCLASS_PLAIN_DATA = tuple(FPCLASS_REF)
 
 # a LISTBOX's strictly typed reference holds its int32 (an NI example, an event's CtlRef);
@@ -2277,6 +2490,10 @@ def control_ref_type(ctl_tree, label=None, style=None):
         flags, inner = "0x0022", True
     elif t in CONTROL_REF_CLASS:
         flags, inner = CONTROL_REF_CLASS[t]
+    elif t == "MeasureData":
+        # Time Stamp 0x003C with its data inside: LabVIEW's save of Comparison Functions.vi (2026-12-29); a waveform's
+        # and a digital table's flags are parts/refnum-classes.tsv's
+        flags, inner = {"TimeStamp": "0x003C", "Digitaldata": "0x003D"}.get(ctl_tree.get("Flavor"), "0x002F"), True
     elif t == "Refnum" and ctl_tree.get("RefType") != "UDClassInst":
         # a REFNUM control's reference: LVObjectRefNum (0x003B) with the refnum's type inside, as
         # NI's export writes it - ref{LV.LVObjectRefNum}{ref{LV.SceneWindow}} - and the 3D Math
@@ -3253,6 +3470,64 @@ def adapt_numeric(ddo, t):
             part.find("format").text = fmt
 
 
+def _wide_limits():
+    """{representation: (min, max, increment)} as LabVIEW stores them for a new extended or complex control,
+    a complex one's as (real, imaginary) - read off the parts of its own types (parts/fpdco__stdNum__ctl__*)."""
+    zero = "1.68105157155604675313133890866087630130e-4932 (0x%s)" % ("0" * 32)      # pylabview's spelling of 0
+    ext = tuple("%s1.18973149535723176508575932662800713076e+4932 (0x%s%s)" % (sign, head, "0" * 28)
+                for sign, head in (("-", "FFFF"), ("", "7FFF"))) + (zero,)
+    out = {"NumFloatExt": ext}
+    for t, part in (("NumComplex64", FLOAT_RANGE["NumFloat32"]), ("NumComplex128", FLOAT_RANGE["NumFloat64"]),
+                    ("NumComplexExt", ext)):
+        out[t] = tuple((v, part[2]) for v in part)
+    return out
+
+
+WIDE_LIMITS = _wide_limits()
+
+
+def widen_numeric(ddo, t):
+    """A numeric of a .ctl (a palette's, double) made extended or complex. LabVIEW's own controls of these types
+    differ from its double in the three limits and nothing else (2026-12-29, issue #325)."""
+    if ddo.get("class") != "stdNum" or t not in WIDE_LIMITS:
+        return
+    for tag, v in zip(("StdNumMin", "StdNumMax", "StdNumInc"), WIDE_LIMITS[t]):
+        e = ddo.find(tag)
+        if e is None:
+            continue
+        for c in list(e):
+            e.remove(c)
+        if isinstance(v, str):
+            e.attrib.pop("class", None)
+            e.text = v
+        else:
+            e.set("class", "ComplexScalar")
+            e.text = None
+            for part, x in zip(("real", "imaginary"), v):
+                ET.SubElement(e, part).text = x
+
+
+def fix_numeric(ddo, tree):
+    """The limits of a FIXED-POINT numeric: the least and greatest value of its word length as an integer in as few bytes
+    as hold it, two's complement (<+/-,32,16>: 80000000 and 7FFFFFFF, <+/-,6,3>: E0 and 1F, <+,8,8>: 00 and 00FF - read
+    off NI's Data Type Cluster and Fixed-Point Numbers examples). The parts kept their donor's, and an array's element
+    those of a double, which pylabview could not write at all (2026-12-29, issue #320)."""
+    if ddo.get("class") != "stdNum" or tree.get("Type") != "FixedPoint":
+        return
+    signed, wl, _, _ = fixed_params(tree)
+    lo, hi = (-(1 << (wl - 1)), (1 << (wl - 1)) - 1) if signed else (0, (1 << wl) - 1)
+    for tag, v in zip(("StdNumMin", "StdNumMax", "StdNumInc"), (lo, hi, 0)):
+        e = ddo.find(tag)
+        if e is None:
+            continue
+        for c in list(e):
+            e.remove(c)
+        e.attrib.pop("class", None)
+        n = ((v if v >= 0 else ~v).bit_length() + 8) // 8
+        e.set("Format", "hex")
+        e.text = v.to_bytes(n, "big", signed=True).hex().upper()
+
+
 def _shift_bounds(e, dy, dx):
     if e is not None and e.text:
         t, l, b, r = lvheap.parse_bounds(e.text)
@@ -3352,13 +3627,24 @@ def _anchor_k(arr, frame=None):
     return (il + 23, 12)           # NI's arrays with the index at x 2: k = (25, 12)
 
 
+def move_center(text, dy, dx):
+    """A `scaleCenter` moved: 00B00046 is y 176, x 70."""
+    y, x = struct.unpack(">hh", bytes.fromhex(text))
+    return struct.pack(">HH", (y + dy) & 0xFFFF, (x + dx) & 0xFFFF).hex().upper()
+
+
 def shift_scale_ends(o, dy, dx):
     """A SCALE's end points are ABSOLUTE panel pixels, not relative to the object it belongs to:
     `scaleRMin32`/`scaleRMax32` of a vertical slide cut at panel top 169 read 371/204 (169 +
     202/35), a waveform chart's x axis at left 43 read 119/676. Moved without them, a slide drew
     its scale, fill and pointer below its housing and a graph its plot area beside its frame (the
     demo project of 2026-11-20). A scale is horizontal when its dynBounds are wider than tall -
-    its ends then move with x, else with y. A knob's scale has none (it is circular)."""
+    its ends then move with x, else with y. A KNOB's scale is circular and keeps its centre so, `scaleCenter`, y and x as
+    signed 16-bit numbers: in the middle of the body on 60 knobs, dials and gauges, below it on a meter. Until 2026-12-29
+    it stayed where the part was cut: a gauge had no scale and no needle, a meter's arc stood above its housing."""
+    for c in o.iter("scaleCenter"):
+        c.set("_was", c.get("_was") or c.text)
+        c.text = move_center(c.text, dy, dx)
     for rect in o.iter("scaleRect"):
         # a graph's GraphScaleData keeps each axis' rectangle ABSOLUTE as well - a chart's x axis
         # at relative (145, 54) under a frame at (125, 43) reads (270, 97); left behind, the plot
@@ -4396,6 +4682,8 @@ class Parts:
             heap.set("_images", json.dumps(images))   # carried to instantiate(), removed there
         if root.find("piccs") is not None:
             heap.set("_piccs", json.dumps({int(i.get("index")): i.text for i in root.find("piccs")}))
+        if root.get("fonts"):
+            heap.set("_fonts", root.get("fonts"))
         if root.find("strs") is not None:
             heap.set("_strs", json.dumps({s.get("Index"): ET.tostring(s, encoding="unicode")
                                           for s in root.find("strs")}))
@@ -4662,6 +4950,32 @@ class Composer:
         self.tid_trees[cons - INDEX_SHIFT + 1] = tree
         return cons - INDEX_SHIFT + 1
 
+    def _digital_displays(self, ddo, count, what):
+        """A CHART's digital displays, one for each plot, the first lowest and each 19 px above the one before (NI's
+        examples, 2026-12-29). Only some of the chart parts hold one; the others get it from the part that does."""
+        own = [p for p in panel_objects.parts(ddo) if p.findtext("partID") == "8001"]
+        if _style_id(ddo) not in (21717, 3501) or not 1 <= count <= 40:
+            raise Unsupported("%s: show=: a digital display for %d plots - 1 to 40, on a waveform chart" % (what, count))
+        frame, legend = (panel_objects.part(ddo, i) for i in ("9", "8023"))
+        while len(own) < count:
+            donor = self.instantiate("fpdco/stdGraph21717/ind/Array_NumFloat64")[0].find(".//ddo")
+            p = next(p for p in panel_objects.parts(donor) if p.findtext("partID") == "8001")
+            t, _, _, r = panel_objects.bounds(frame)
+            if own:
+                t, l = panel_objects.bounds(own[-1])[:2]
+                t -= 19
+            else:
+                t, l = t - 26, r - 47
+            p.find("bounds").text = lvheap.fmt_bounds((t, l, t + 23, l + 47))
+            if own:
+                order = ET.Element("partOrder")
+                order.text = str(len(own))
+                p.insert(list(p).index(p.find("partID")) + 1, order)
+            at = list(ddo.find("partsList")).index(own[-1] if own else legend)
+            ddo.find("partsList").insert(at if own else at + 1, p)
+            own.append(p)
+        ddo.find("partsList").set("elements", str(len(ddo.find("partsList"))))
+
     def instantiate(self, key, own_uid=None, own_path=None):
         got = self.parts.get(key)
         if got is None:
@@ -4727,6 +5041,8 @@ class Composer:
                 if v in mapping:
                     e.text = str(mapping[v])
             del heap.attrib["_piccs"]
+        if heap.get("_fonts"):
+            panel_objects.own_fonts(self, heap, heap.attrib.pop("_fonts"))
         if heap.get("_strs") or any(True for _ in heap.iter("variantIndex")):
             # a tag control or refnum names its STR section (displayFilter, typeClass): each
             # object gets a section of its own under a number free in this VI, as LabVIEW's
@@ -5356,6 +5672,8 @@ class Composer:
         # a type without a part of its own, or whose part was built around another cluster
         graph = self._graph_donor(ddo_class, tree) if ddo_class.startswith("stdGraph") and (
             key is None or type_sig(self.parts.get(key)[1][0]) != type_sig(tree)) else None
+        if graph is None:
+            graph = getattr(self, "graph_custom", {}).get(ddo_class)
         if graph is not None:
             key = graph
         if key is None and ddo_class == "listbox":
@@ -5409,6 +5727,9 @@ class Composer:
             left = {id(e) for e in lvheap.typeid_elements(holder)}
             donor_types = [d for e, d in typed if id(e) in left]
         adapt_numeric(ddo, t)
+        fix_numeric(ddo, tree)
+        if t in WIDE_LIMITS and key.startswith("fpdco/" + CUSTOM_PREFIX) and not key.endswith("/" + tkey):
+            widen_numeric(ddo, t)
         if is_enum(tree):
             self._set_enum(ddo, tree)
         if prefix == "const" and in_array and ddo.get("class") == "stdMeasureData":
@@ -5712,6 +6033,10 @@ class Composer:
                       if array is not None and why == "its type is not the terminal's" else why)
         inst = ET.Element("TypeDesc", {k: v for k, v in td.attrib.items() if k != "Format"})
         body.set("Nested", "True")
+        if array is not None and elem_of(tree).get("Label") is not None:
+            # the element's own name, `array{cluster{...}.Person}`: it sits on the type the typedef wraps,
+            # and was dropped with the terminal's label (issue #321, 18 of NI's examples)
+            body.set("Label", elem_of(tree).get("Label"))
         inst.append(body)
         for lab in td.findall("Label"):
             inst.append(copy.deepcopy(lab))
@@ -6177,7 +6502,9 @@ class Composer:
         elif getattr(self, "fpclass_given", {}).get(el.get("uid")):
             # a LISTBOX: its own object class, its value the int32 AIXML carries
             force = self.fpclass_given[el.get("uid")]
-            if force in FPCLASS_REF:
+            if look_key and look_key.split("@")[0] == force:
+                force = None        # look= says which one of the class
+            elif force in FPCLASS_REF:
                 # a slide, knob, tab control, tree or Web Browser: its own class where a part of
                 # it holds exactly this data type, else the plain control as before (reported)
                 got = None
@@ -6200,7 +6527,7 @@ class Composer:
                 self.report.append("NOTE: %r is no tab control any more: it is no enum, or its look has no part" % name)
             tab = None
         custom, as_kind = None, force
-        if force is None and not xctl and look_key is None and el.get("ctl") \
+        if force is None and not xctl and look_key is None and el.get("ctl") and not (el.get("palette") and tree.get("Type") == "Array") \
                 and style in (None, "", *MECHANICAL_ACTIONS):
             # ctl= naming a PLAIN custom control: built from the .ctl's own object
             # (CUSTOM_COMPOSED_REPORT says why), so no classic control is left for a Replace
@@ -6209,7 +6536,8 @@ class Composer:
             else:
                 custom = self._custom_control(el, name, tree, is_ind)
                 force = custom
-        elif el.get("palette") and not xctl and tab is None and not el.get("ctl"):
+        elif el.get("palette") and not xctl and tab is None and (not el.get("ctl") or tree.get("Type") == "Array"):
+            # (an array's ctl= binds its ELEMENT: the palette is the array around it, NI's Replacing The Heart lessons)
             custom = self._palette_object(el, name, tree, is_ind, force or look_key)
             if custom and custom != PALETTE_FORCE:
                 force, look_key = custom, None
@@ -6225,7 +6553,7 @@ class Composer:
             # geometry; a ctl= or a style keeps its own route
             force = "errClust"
         self._listbox_rsrc = getattr(self, "fpclass_rsrc", {}).get(el.get("uid"))
-        self._palette = (palettes.roles_of(unescape(el.get("palette")), self._lv_root(), is_ind) if el.get("palette") and not el.get("ctl")
+        self._palette = (palettes.roles_of(unescape(el.get("palette")), self._lv_root(), is_ind) if el.get("palette")
                          else palette_roles(el)) if custom == PALETTE_FORCE else None
         self._palette_classic = []
         try:
@@ -6244,7 +6572,7 @@ class Composer:
             except NotBindable as ex:
                 raise Unsupported("%s %r: ctlInside= cannot be bound (%s) - without it these fields are composed plain"
                                   % (el.tag, name, ex))
-        elif not custom:
+        elif not custom or custom == PALETTE_FORCE and el.get("palette"):
             bound = self._typedef_binding(el, tree, name, "control",
                                           plain_look=force in (None, "stdRing") and not xctl and look_key is None)
         if bound is not None:
@@ -6316,6 +6644,14 @@ class Composer:
         old = int(ddo.get("uid"))
         ddo.set("uid", str(self.claim(el.get("uid"))))
         self.used_uids.discard(old)
+        if el.get("limits") is not None:
+            set_limits(ddo, el.get("limits"), tree, "%s %r" % (el.tag, name))
+        if ddo.get("class") in ("stdSlide", "stdKnob") and scale_of(ddo) is not None and tree.get("Type") in _SCALE_CODES:
+            code = scale_of(ddo).find("typeCode")
+            if code is not None:
+                code.text = str(_SCALE_CODES[tree.get("Type")])
+        if el.get("scale") is not None:
+            set_scale(ddo, el.get("scale"), "%s %r" % (el.tag, name))
         # buttonText=: the text on a Boolean, before anything measures the control
         if el.get("buttonText") is not None:
             if ddo.get("class") != "stdBool":
@@ -6331,6 +6667,26 @@ class Composer:
         if el.get("labelVisible") is not None and not label_shown(el) and _label_parts(ddo)[0] is not None:
             _set_flag(_label_parts(ddo)[0], FP_HIDDEN_BIT, True)
             self.hidden_labels = getattr(self, "hidden_labels", set()) | {id(ddo)}
+        # show= / hide=: LabVIEW's Visible Items (panel_objects.VISIBLE_ITEMS), before anything measures the control
+        # - and the usual ones where neither names them: a palette's array is built from another of its arrays, a part is cut
+        # off some VI's control. A ctl= keeps its file's own
+        if not custom or el.get("palette"):
+            usual = panel_objects.usual_items(ddo, el.get("palette"), _style_id(ddo) if el.get("look") else None)
+            for item in panel_objects.shown_items(ddo):
+                panel_objects.show_item(ddo, item, item in usual)
+        for way in ("show", "hide"):
+            for item in filter(None, (x.strip() for x in (el.get(way) or "").split(","))):
+                plots = re.fullmatch(r"Digital Display(?: (\d+))?", item)
+                if plots and ddo.get("class") == "stdGraph" and way == "show":
+                    self._digital_displays(ddo, int(plots[1] or 1), "%s %r" % (el.tag, name))
+                    item = "Digital Display"
+                try:
+                    panel_objects.show_item(ddo, item, way == "show")
+                except ValueError as ex:
+                    if not any(item in items for items in panel_objects.VISIBLE_ITEMS.values()):
+                        raise Unsupported("%s %r: %s=: %s" % (el.tag, name, way, ex))
+                    if way == "show":       # built as another object than the one read, or meant for another control
+                        self.report.append("WARNING: %s %r: show=: %s" % (el.tag, name, ex))
         self._direction(fpdco, is_ind)
         self._direction(ddo, is_ind)
         self._set_default(fpdco, tree, el.get("value"), el)
@@ -10218,6 +10574,26 @@ class Composer:
         b = lvheap.parse_bounds(node.find("bounds").text)
         node.find("bounds").text = lvheap.fmt_bounds((b[0], b[1], b[0] + bottom, b[3]))
 
+    @staticmethod
+    def _insert_rows(node, tl, by_key):
+        """A 2D Insert Into Array made to insert ROWS: of its index terminals, row above column, the row's is the one in
+        use (DCO 0x200000 and 0x400000, 0x10000 disabled)."""
+        off, on = by_key["disabled index (row)"], by_key["index (col)"]
+        a, b = off.find("dco"), on.find("dco")
+        a.find("termBounds").text, b.find("termBounds").text = b.find("termBounds").text, a.find("termBounds").text
+        a.find("objFlags").text = str(int(a.findtext("objFlags")) ^ 0x600000)
+        b.find("objFlags").text = str(int(b.findtext("objFlags")) ^ 0x600000)
+        i = list(tl).index(off)
+        tl.remove(on)
+        tl.insert(i, on)
+        dl = {d.get("uid"): d for d in node.find("dcoList")}
+        first, second = dl[a.get("uid")], dl[b.get("uid")]
+        first.set("uid", b.get("uid"))
+        second.set("uid", a.get("uid"))
+        for t, now, then in ((off, "disabled index (col)", "disabled index (row)"), (on, "index (row)", "index (col)")):
+            t.set("aixml", now)
+            by_key[now] = by_key.pop(then)
+
     def _delete_from_array_2d(self, el):
         """A 2D Delete From Array as NI's export writes it - dimensions="2", `index (row)` and
         `index (col)`, one of them `disabled` - on the one 1D template there is, which _second_index
@@ -10304,10 +10680,16 @@ class Composer:
         Concatenate Strings, Compound Arithmetic) gets more inputs by cloning one."""
         name = unescape(el.get("_name"))
         deletes = self._delete_from_array_2d(el) if name == "Delete From Array" and el.get("dimensions") else None
-        dims_node = name in ("Array Subset", "Replace Array Subset")
+        dims_node = name in ("Array Subset", "Replace Array Subset", "Insert Into Array")
         self.check_attrs(el, ("operation", "inversions") if name == "Compound Arithmetic" else
                          ("dimensions",) if dims_node else ())
         ins, outs = keyed(pairs(el.get("inputs"))), keyed(pairs(el.get("outputs")))
+        by_row = name == "Insert Into Array" and el.get("dimensions") == "2" and \
+            any(k == "index (row)" and net for k, net in ins)
+        if by_row:
+            # the template inserts COLUMNS; its two index terminals change places below
+            other = {"index (row)": "index (col)", "disabled index (col)": "disabled index (row)"}
+            ins = [(other.get(k, k), net) for k, net in ins]
         want_in = [k for k, _ in ins]
         want_out = [k for k, _ in outs]
         # A Replace Array Subset grown to several ELEMENT GROUPS (nChunks > 1: one node replacing
@@ -10379,6 +10761,11 @@ class Composer:
             self._grow_scan_args(node, tl, by_key, args)
         if deletes:
             self._second_index(node, tl, by_key, deletes)
+        if by_row:
+            self._insert_rows(node, tl, by_key)
+            back = {v: k for k, v in other.items()}
+            ins = [(back.get(k, k), net) for k, net in ins]
+            want_in, t_in = [k for k, _ in ins], [back.get(k, k) for k in t_in]
         # the template's repeated inputs, per kind, before any is cloned or removed: their
         # stacking is re-laid below (_restack_growable)
         grown = {}
@@ -13378,7 +13765,8 @@ class Composer:
         in its container, has its centre at (354, 110), the middle of its body (part 1, (26..86,
         33..95)) once the container's (101, 4) is added. Composed elsewhere the scale, its labels
         and its pointer were drawn 60 px above and 30 px beside the knob (the demo project of
-        2026-11-20). The centre is set to the middle of the body where the object now sits, and
+        2026-11-20). The centre is set to the middle of the body (part 8; until 2026-12-29 part 1, which a gauge has not)
+        where the object now sits - a METER's lies below its body, and has moved with it already (shift_scale_ends) - and
         the object's pictures move as far as the centre did - their frame is the centre's, so no
         on-the-donor test applies. Returns {id(ImageInternalsResID): (None, dy, dx)}."""
         out = {}
@@ -13387,19 +13775,20 @@ class Composer:
                 continue
             centres = [s for s in ddo.iter("scaleCenter") if re.fullmatch(r"[0-9A-Fa-f]{8}", (s.text or "").strip())]
             body = next((p for p in (ddo.find("partsList") if ddo.find("partsList") is not None else [])
-                         if p.findtext("partID") == "1" and p.findtext("bounds")), None)
+                         if p.findtext("partID") == "8" and p.findtext("bounds")), None)
+            was = [s.attrib.pop("_was", s.text) for s in centres]
             if not centres or body is None:
                 continue
             t, l = lvheap.parse_bounds(ddo.findtext("bounds"))[:2]
             bt, bl, bb, br = lvheap.parse_bounds(body.findtext("bounds"))
-            cy, cx = t + (bt + bb) // 2, l + (bl + br) // 2
             oy, ox = struct.unpack(">2h", bytes.fromhex(centres[0].text.strip()))
+            cy, cx = (oy, ox) if _style_id(ddo) in METERS else (t + (bt + bb) // 2, l + (bl + br) // 2)
+            for s in centres:
+                s.text = move_center(s.text.strip(), cy - oy, cx - ox)
+            oy, ox = struct.unpack(">2h", bytes.fromhex(was[0].strip()))
             dy, dx = cy - oy, cx - ox
             if not (dy or dx):
                 continue
-            for s in centres:
-                y, x = struct.unpack(">2h", bytes.fromhex(s.text.strip()))
-                s.text = struct.pack(">2h", y + dy, x + dx).hex().upper()
             for e in ddo.iter("ImageInternalsResID"):
                 out[id(e)] = (None, dy, dx)
         return out
@@ -13992,9 +14381,6 @@ class Composer:
         """PALETTE_FORCE when the container can be built from its palette's shells, else None with
         a CUSTOM_NOT_COMPOSED_REPORT line - it is then composed in LabVIEW's own look."""
         def why(t):
-            if t.get("Type") == "Array" and len(t.findall("Dimension")) != 1:
-                return "the palette's array shell has one dimension, and this holds a %d-dimensional array" \
-                    % len(t.findall("Dimension"))
             inner = [elem_of(t)] if t.get("Type") == "Array" else fields(t) if t.get("Type") == "Cluster" else []
             return next((w for w in map(why, inner) if w), None)
         reason = why(tree)
@@ -14009,6 +14395,10 @@ class Composer:
         self.report.append(CUSTOM_COMPOSED_REPORT + "control|%s|%s" % (name, unescape(el.get("ctl"))))
         return PALETTE_FORCE
 
+    # complex too: an array of them drawn as a palette's shell around LabVIEW's own numeric did not load
+    # ("Could not load front panel", LabVIEW 2026, 2026-12-29)
+    PALETTE_NUMERIC = ("NumInt", "NumUInt", "NumFloat", "NumComplex")
+
     @staticmethod
     def _palette_role(tree):
         """The PALETTE_ATTR role a type is drawn by, or None (a refnum, a variant, a class, ...)."""
@@ -14018,7 +14408,7 @@ class Composer:
             return "error" if inner == [("Boolean", "status"), ("NumInt32", "code"), ("String", "source")] else "cluster"
         if t == "Array":
             e = elem_of(tree)
-            return "numericArray" if (e.get("Type") or "").startswith(("NumInt", "NumUInt", "NumFloat")) \
+            return "numericArray" if (e.get("Type") or "").startswith(Composer.PALETTE_NUMERIC) \
                 else "stringArray" if e.get("Type") == "String" else "array"
         if is_enum(tree):
             return "enum"
@@ -14026,7 +14416,7 @@ class Composer:
             return "stop" if (tree.get("Label") or "").strip().lower() == "stop" else "bool"
         if t == "MeasureData":
             return "timestamp" if lvheap.type_key(tree) == "MeasureData.TimeStamp" else None
-        return "numeric" if (t or "").startswith(("NumInt", "NumUInt", "NumFloat")) else \
+        return "numeric" if (t or "").startswith(Composer.PALETTE_NUMERIC) else \
             {"String": "string", "Path": "path"}.get(t)
 
     def _palette_part(self, role):
@@ -14051,7 +14441,7 @@ class Composer:
         role = self._palette_role(tree)
         cls, key = self._palette_part(role) if role else (None, None)
         if role == "numericArray" and not self._palette_holds("numeric", elem_of(tree)):
-            key = None                          # extended: no part retypes to it
+            key = None
         if key is None and role in ("numericArray", "stringArray"):
             role = "array"
             cls, key = self._palette_part(role)
@@ -14138,10 +14528,13 @@ class Composer:
         it retyped; Array (its type is Void) has a bare cell, which takes the element's size."""
         elem, old = elem_of(tree), ddo.find("ddo")
         parts = ddo.find("partsList")
+        self._palette_dimensions(ddo, len(tree.findall("Dimension")))
         cell = next(q for q in parts if q.get("class") == "cosm" and q.findtext("partID") == "28")
         ct, cl, cb, cr = lvheap.parse_bounds(cell.findtext("bounds"))
         if old is not None:
             adapt_numeric(old, elem.get("Type"))
+            widen_numeric(old, elem.get("Type"))
+            fix_numeric(old, elem)
             self._direction(old, is_ind)
             for e in old.iter("typeDesc"):
                 if lvheap.TYPEID_RE.fullmatch((e.text or "").strip()):
@@ -14153,6 +14546,41 @@ class Composer:
         ddo.insert(list(ddo).index(ddo.find("MouseWheelSupport")) + 1, child)
         self._fit_panel_array(ddo, child, (ct, cl, cb, cr))
         return [child]
+
+    @staticmethod
+    def _palette_dimensions(ddo, dims):
+        """The palette's array shell, which has one dimension, given `dims`: an index display for each - the
+        same numeric with a partOrder, the first dimension's last and each below the one before - their frame
+        (part 30) and the box around them, and one index each. Read off NI's Silver arrays of two and three
+        dimensions (Build Array.vi, ARRAY3D.vi, 2026-12-29, issue #325)."""
+        parts = ddo.find("partsList")
+        first = next((q for q in parts if q.get("class") == "stdNum" and q.findtext("partID") == "8002"), None)
+        if dims < 2 or first is None:
+            return
+        t, l, b, r = lvheap.parse_bounds(first.findtext("bounds"))
+        at = list(parts).index(first)
+        for i in range(1, dims):
+            more = copy.deepcopy(first)
+            order = ET.Element("partOrder")
+            order.text = str(i)
+            more.insert(list(more).index(more.find("partID")) + 1, order)
+            more.find("bounds").text = lvheap.fmt_bounds((t + i * (b - t), l, b + i * (b - t), r))
+            parts.insert(at, more)
+        if parts.get("elements"):
+            parts.set("elements", str(len(parts)))
+        low = b + (dims - 1) * (b - t) + 2
+        for q in parts:
+            if q.get("class") == "cosm" and q.findtext("partID") == "30":
+                ft, fl, fb, fr = lvheap.parse_bounds(q.findtext("bounds"))
+                q.find("bounds").text = lvheap.fmt_bounds((ft, fl, max(fb, low), fr))
+        bt, bl, bb, br = lvheap.parse_bounds(ddo.findtext("bounds"))
+        ddo.find("bounds").text = lvheap.fmt_bounds((bt, bl, max(bb, bt + low), br))
+        for tag in ("arrayIndices", "arraySelectionStart", "arraySelectionEnd"):
+            e = ddo.find(tag)
+            for _ in range(dims - len(e) if e is not None and len(e) else 0):
+                e.append(copy.deepcopy(e[0]))
+            if e is not None:
+                e.set("elements", str(len(e)))
 
     @staticmethod
     def _palette_element(ddo):
@@ -14182,7 +14610,7 @@ class Composer:
         ddo.find("bounds").text = lvheap.fmt_bounds(
             (t, l, t + max(b[2] for b in body) + dy, l + max(b[3] for b in body) + dx))
 
-    def _custom_control(self, el, name, tree, is_ind):
+    def _custom_control(self, el, name, tree, is_ind, graph=None):
         """The force_class build_ddo takes for a ctl= naming a PLAIN custom control - its overlay
         part's class (custom_control_parts) - or None: a typedef keeps its own route
         (_typedef_binding), and one whose object cannot hold this type is reported
@@ -14209,6 +14637,17 @@ class Composer:
         key, _ = self.pick("fpdco/%s/" % cls, want, other, tk)
         if key is None and is_enum(tree):
             key, _ = self.pick("fpdco/%s/" % cls, want, other, "UnitUInt16")
+        retyped = "stdGraph" if (graph or "").startswith("stdGraph") and (
+            self._graph_donor(graph, tree) or self.pick("fpdco/%s/" % graph, want, other, tk)[0]) else \
+            graph if key is None and graph in ("listbox", "mcListbox") and tk == "Array.NumInt32" else None
+        if retyped and keys and self._ddo_of(self.instantiate(keys[0])[0]).get("class") in (retyped, "listbox"):
+            # a graph or chart is the same object whatever data it shows (_graph_donor): the palette's is
+            # retyped to any this kind of graph takes. Its own type alone was taken until 2026-12-29. So is a
+            # listbox of several selected rows, whose value is an array (_listbox_part)
+            self.graph_custom = getattr(self, "graph_custom", {})
+            self.graph_custom[cls] = keys[0]
+            self.report.append(CUSTOM_COMPOSED_REPORT + "control|%s|%s" % (name, path))
+            return cls
         if key is None:
             have = keys[0].split("/")[-1] if keys else "?"
             return no("its object holds %s, which is not the terminal's %s" % (have, tk))
@@ -14240,8 +14679,8 @@ class Composer:
                                                   palettes.roles_of(wanted, self._lv_root(), is_ind).items()))
                 custom = self._palette_wanted(as_ctl, name, tree)
             else:
-                custom = self._custom_control(as_ctl, name, tree, is_ind)
-                if custom and kind:
+                custom = self._custom_control(as_ctl, name, tree, is_ind, force)
+                if custom and kind and custom not in getattr(self, "graph_custom", {}):
                     key = next((k for k in (self.pick("fpdco/%s/" % custom, "ind" if is_ind else "ctl", "ctl" if is_ind else "ind",
                                                       lvheap.type_key(tree))[0],) if k), None)
                     if key is None or self._ddo_of(self.instantiate(key)[0]).get("class") != kind:
@@ -14271,6 +14710,8 @@ class Composer:
         full, cls, rid = got
         if cls == "stdBool" and tree.get("Type") != "Boolean":
             raise Unsupported("%s %r: look %r is a Boolean's, not a %s's" % (el.tag, name, full, tree.get("Type")))
+        if cls in ("stdSlide", "stdKnob", "scrollbar") and tree.get("Type") not in NUM_RANK:
+            raise Unsupported("%s %r: look %r is a number's, not a %s's" % (el.tag, name, full, tree.get("Type")))
         if cls == "stdRing" and force != "stdRing":
             raise Unsupported("%s %r: look %r is a ring's - it needs style=\"Ring\" and items=" % (el.tag, name, full))
         want, other = ("ind", "ctl") if is_ind else ("ctl", "ind")
@@ -14279,9 +14720,12 @@ class Composer:
         key, _ = self.pick("fpdco/%s@%d/" % (cls, rid), want, other, lvheap.type_key(tree))
         if key is None:
             self.report.append("look %r of %r not composed (no part for this type) - shown as the default %s"
-                               % (full, name, "Boolean" if cls == "stdBool" else "Text Ring"))
+                               % (full, name, {"stdBool": "Boolean", "stdRing": "Text Ring"}.get(cls, "number")))
             return None
         self.report.append("look %s|%s" % (name, full))
+        if cls in FPCLASS_REF:
+            self.graph_styles = getattr(self, "graph_styles", {})
+            self.graph_styles[name] = "fpclass:" + cls      # a reference to it is a Slide's or Knob's
         return "%s@%d" % (cls, rid)
 
     def _note_degraded(self, name, style, tree):
@@ -16495,6 +16939,8 @@ class Composer:
                              and unescape(e.get("_name") or "") == c), None) if self._dyn_source(it) is None else None
                 t = type_tree(c_el.get("type")).get("Type", "") if c_el is not None else ""
                 if c_el is not None and not (t in ("Boolean", "String", "Path", "Refnum", "Array", "Cluster") or t.startswith("Unit")
+                                             # with others: the plain Control's, as in Handling Mouse Events.vi (2026-12-29)
+                                             or (t == "MeasureData" and len(sel_items) > 1)
                                              or (t.startswith("Num") and not is_enum(type_tree(c_el.get("type"))))):
                     raise Unsupported("Event Data Node %s: CtlRef of a %s control is not measured yet" % (el.get("uid"), t))
         cl = ET.Element("TypeDesc", dict(donor.attrib))
@@ -17248,7 +17694,12 @@ class Composer:
                         ie.text = str(idx)
                         if idx == 0:
                             dco.remove(ie)
-                        dco.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(unlabel(paths[idx][1]))
+                        ft = unlabel(paths[idx][1])
+                        if not name.startswith("Waveform "):
+                            # the field's NAME on its type, as LabVIEW writes it: with the class file out of
+                            # reach a reader has nothing else (29 of NI's examples read `?`, 2026-12-29)
+                            set_label(ft, fname.rsplit(".", 1)[-1])
+                        dco.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(ft)
                         tb = dco.find("termBounds")
                         if tb is not None and k:
                             b = lvheap.parse_bounds(tb.text)
@@ -18198,6 +18649,7 @@ class Composer:
             # part re-typed int32 kept its complex limits and pylabview refused it
             plain_num = set(INT_RANGE) | set(FLOAT_RANGE)
             adaptable = exact or (kt in plain_num and t in plain_num) or \
+                (kt in plain_num and t in WIDE_LIMITS and prefix.startswith("fpdco/" + CUSTOM_PREFIX)) or \
                 (kt.startswith("UnitUInt") and t.startswith("UnitUInt"))
             if not adaptable:
                 continue
@@ -19409,7 +19861,10 @@ class Composer:
         # the reader's connector pane PATTERN, after </VI> where NI's service ignores it: a
         # recomposed subVI keeps the pattern its callers were linked against (vi2aixml.py)
         with open(aixml_path, encoding="utf-8", errors="replace") as f:
-            tail = f.read().rsplit("</VI>", 1)
+            whole = f.read()
+            tail = whole.rsplit("</VI>", 1)
+            if len(tail) < 2:       # <VI ... />, as exports of an empty VI were written until 2026-12-29
+                tail = re.split(r"/>(?=\s*(?:<[?]lvmcp|$))", whole, maxsplit=1)
         refuse_lossy_reader_export(tail[0])
         refuse_newer_than_target(vi, self.target_major)
         mp = re.search(r'<\?lvmcp\s+pane="(\d+)"\s*\?>', tail[1]) if len(tail) == 2 else None

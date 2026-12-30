@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="invoke" key="invoke/LV.SceneGraphDisplay/Redraw" source="&lt;labview&gt;\examples\MATLAB Node\Cell Phone Towers\SubVIs\Add New Tower.vi"><types><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0064" HasItem="0" Format="inline" Label="3D Scene reference"><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0068" HasItem="0" Format="inline" /></TypeDesc><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0064" HasItem="0" Format="inline" Label="3D Scene reference"><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0068" HasItem="0" Format="inline" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Void" Format="inline" Label="Redraw" /><TypeDesc Type="Void" Format="inline" Label="Redraw" /></types><heap><SL__arrayElement class="invokeNode" uid="922">
+                    <objFlags>640</objFlags>
+                    <termList elements="6">
+                      <SL__arrayElement class="term" uid="930">
+                        <objFlags>32768</objFlags>
+                        <dco class="hGrowCItem" uid="931">
+                          <objFlags>65536</objFlags>
+                          <typeDesc>TypeID(37)</typeDesc>
+                          <termBounds>(0, 0, 9, 13)</termBounds>
+                          </dco>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="term" uid="934">
+                        <dco class="hGrowCItem" uid="935">
+                          <objFlags>262145</objFlags>
+                          <typeDesc>TypeID(38)</typeDesc>
+                          <termBounds>(0, 149, 9, 162)</termBounds>
+                          </dco>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="term" uid="938">
+                        <objFlags>32768</objFlags>
+                        <dco class="hGrowCItem" uid="939">
+                          <objFlags>131072</objFlags>
+                          <typeDesc>TypeID(39)</typeDesc>
+                          <termBounds>(9, 0, 18, 13)</termBounds>
+                          </dco>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="term" uid="941">
+                        <dco class="hGrowCItem" uid="942">
+                          <objFlags>524289</objFlags>
+                          <typeDesc>TypeID(40)</typeDesc>
+                          <termBounds>(9, 149, 18, 162)</termBounds>
+                          </dco>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="term" uid="944">
+                        <dco class="invokeItem" uid="946">
+                          <objFlags>196608</objFlags>
+                          <typeDesc>TypeID(41)</typeDesc>
+                          <termBounds>(18, 0, 34, 81)</termBounds>
+                          <privDataList elements="0" />
+                          </dco>
+                        </SL__arrayElement>
+                      <SL__arrayElement class="term" uid="950">
+                        <dco class="invokeItem" uid="952">
+                          <objFlags>196609</objFlags>
+                          <typeDesc>TypeID(42)</typeDesc>
+                          <termBounds>(18, 81, 34, 162)</termBounds>
+                          <privDataList elements="0" />
+                          </dco>
+                        </SL__arrayElement>
+                      </termList>
+                    <bounds>(154, 22, 189, 184)</bounds>
+                    <shortCount>2</shortCount>
+                    <clumpNum>786435</clumpNum>
+                    <dcoList elements="2">
+                      <SL__arrayElement uid="946" />
+                      <SL__arrayElement uid="952" />
+                      </dcoList>
+                    <permDCOList elements="4">
+                      <SL__arrayElement uid="931" />
+                      <SL__arrayElement uid="935" />
+                      <SL__arrayElement uid="939" />
+                      <SL__arrayElement uid="942" />
+                      </permDCOList>
+                    <nodeName>"SceneGraphDisp (strict)"</nodeName>
+                    <oMId>0009</oMId>
+                    <methName>"Redraw"</methName>
+                    <methCode>1358065671</methCode>
+                    <invokeFlags>80000008</invokeFlags>
+                    <propList elements="0" />
+                    <privDataList elements="0" />
+                    </SL__arrayElement>
+                  </heap></part>

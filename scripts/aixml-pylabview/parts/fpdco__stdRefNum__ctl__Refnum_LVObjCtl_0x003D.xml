@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/stdRefNum/ctl/Refnum.LVObjCtl.0x003D" source="pref2.xml" clean="1"><types><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x003D" HasItem="0" Format="inline" Label="LV.DigitalTable" /><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x003D" HasItem="0" Format="inline" Label="LV.DigitalTable" /><TypeDesc Type="MeasureData" Flavor="Digitaldata" Format="inline" Label="Digital Data" /></types><heap><SL__arrayElement class="fPDCO" uid="5178">
+<part kind="fpdco" key="fpdco/stdRefNum/ctl/Refnum.LVObjCtl.0x003D" source="pref2.xml" fonts="2=font:1" clean="1"><types><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x003D" HasItem="0" Format="inline" Label="LV.DigitalTable" /><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x003D" HasItem="0" Format="inline" Label="LV.DigitalTable" /><TypeDesc Type="MeasureData" Flavor="Digitaldata" Format="inline" Label="Digital Data" /></types><heap><SL__arrayElement class="fPDCO" uid="5178">
           <typeDesc>TypeID(387)</typeDesc>
           <ddo class="stdRefNum" uid="4290">
             <objFlags>8192</objFlags>

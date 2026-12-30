@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/stdGraph21716/ind/Array.Cluster" source="pgraph.xml" clean="1"><types><TypeDesc Type="Array" Format="inline" Label="xy multi"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+<part kind="fpdco" key="fpdco/stdGraph21716/ind/Array.Cluster" source="pgraph.xml" fonts="2=font:1" clean="1"><types><TypeDesc Type="Array" Format="inline" Label="xy multi"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
         <TypeDesc Type="Cluster" Format="inline"><TypeDesc Type="Array" Format="inline" Label="X"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
         <TypeDesc Type="NumFloat64" Prop1="0" Format="inline" /></TypeDesc><TypeDesc Type="Array" Format="inline" Label="Y"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
         <TypeDesc Type="NumFloat64" Prop1="0" Format="inline" /></TypeDesc></TypeDesc></TypeDesc><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" /><TypeDesc Type="Array" Format="inline"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />

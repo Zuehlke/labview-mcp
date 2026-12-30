@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/stdRing/ctl/NumInt16" source="&lt;labview&gt;\examples\Signal Processing\Signal Operation\Peak Detection and Display.vi"><types><TypeDesc Type="NumInt16" Prop1="0" Format="inline" Label="EKG Mode" /><TypeDesc Type="NumInt16" Prop1="0" Format="inline" Label="EKG Mode" /></types><heap><SL__arrayElement class="fPDCO" uid="1246">
+<part kind="fpdco" key="fpdco/stdRing/ctl/NumInt16" source="&lt;labview&gt;\examples\Signal Processing\Signal Operation\Peak Detection and Display.vi" fonts="1=font:2"><types><TypeDesc Type="NumInt16" Prop1="0" Format="inline" Label="EKG Mode" /><TypeDesc Type="NumInt16" Prop1="0" Format="inline" Label="EKG Mode" /></types><heap><SL__arrayElement class="fPDCO" uid="1246">
           <typeDesc>TypeID(3)</typeDesc>
           <ddo class="stdRing" uid="1214">
             <objFlags>262144</objFlags>

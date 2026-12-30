@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<part kind="fpdco" key="fpdco/stdComboBox/ctl/String" source="&lt;labview&gt;\resource\Framework\Providers\AddActor\Support\Add Actor.vi"><types><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="Inherit from:" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="Inherit from:" /></types><heap><SL__arrayElement class="fPDCO" uid="1352">
+<part kind="fpdco" key="fpdco/stdComboBox/ctl/String" source="&lt;labview&gt;\resource\Framework\Providers\AddActor\Support\Add Actor.vi" fonts="1=font:2"><types><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="Inherit from:" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="Inherit from:" /></types><heap><SL__arrayElement class="fPDCO" uid="1352">
           <typeDesc>TypeID(8)</typeDesc>
           <ddo class="stdComboBox" uid="2329">
             <howGrow>240</howGrow>
