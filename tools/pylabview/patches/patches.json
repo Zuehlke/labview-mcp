@@ -288,16 +288,16 @@
    "id": "stdint-empty-field-xml",
    "file": "pylabview/LVheap.py",
    "find": "    def prepareContentXML(self, fname_base):\r\n        return \"{:d}\".format(self.value)\r\n\r\n    def initContentWithXML(self, tagText):\r\n        tagParse = re.match(\"^([0-9A-Fx-]+)$\", tagText)\r\n",
-   "replace": "    def prepareContentXML(self, fname_base):\r\n        if self.content is False and self.btlen < 0:\r\n            return \"\"\r\n        return \"{:d}\".format(self.value)\r\n\r\n    def initContentWithXML(self, tagText):\r\n        if tagText == \"\" and self.btlen < 0:\r\n            self.value = 0\r\n            self.content = False\r\n            return\r\n        tagParse = re.match(\"^([0-9A-Fx-]+)$\", tagText)\r\n",
-   "why": "The XML half of stdint-empty-field: an empty field is written and read as empty text.",
+   "replace": "    def prepareContentXML(self, fname_base):\r\n        if self.content is False and self.btlen < 0:\r\n            return \"\"\r\n        if isinstance(self.content, (bytes, bytearray,)) and len(self.content) > 8:\r\n            return \"HEX({:s})\".format(bytes(self.content).hex())\r\n        return \"{:d}\".format(self.value)\r\n\r\n    def initContentWithXML(self, tagText):\r\n        if tagText == \"\" and self.btlen < 0:\r\n            self.value = 0\r\n            self.content = False\r\n            return\r\n        longParse = re.match(r\"^HEX\\(([0-9a-f]+)\\)$\", tagText)\r\n        if longParse is not None:\r\n            self.content = bytes.fromhex(longParse.group(1))\r\n            self.value = int.from_bytes(self.content, byteorder='big', signed=self.signed)\r\n            return\r\n        tagParse = re.match(\"^([0-9A-Fx-]+)$\", tagText)\r\n",
+   "why": "The XML half of stdint-empty-field: an empty field is written and read as empty text. Since 2026-12-30 also: A field pylabview reads as a number is not always one: the `state` of an externalNode (the State Diagram toolkit's transition, NI's Word Finder.vi, 2026-12-30) is 146 bytes of flattened data. Exported as one 351-digit number it could not be written back (OverflowError: int too big to convert), not even in an untouched rebuild. More than 8 bytes are no number: they go into the XML as HEX(...), read back by stdint-long-field-read. Since 2026-12-30 also: Reads back what stdint-long-field-write wrote. The content is kept as it is: updateContent sizes a number at up to 8 bytes and would cut it.",
    "upstream": "not reported yet."
   },
   {
    "id": "stdint-empty-field-write",
    "file": "pylabview/LVheap.py",
    "find": "    def updateContent(self):\r\n        if self.btlen < 0:\r\n            btlen = 1\r\n            for cklen in range(7,0,-1):\r\n",
-   "replace": "    def updateContent(self):\r\n        if self.content is False and self.btlen < 0 and self.value == 0:\r\n            return  # an empty field stays empty (stdint-empty-field)\r\n        if self.btlen < 0:\r\n            btlen = 1\r\n            for cklen in range(7,0,-1):\r\n",
-   "why": "The writing half of stdint-empty-field: updateContent rebuilt an empty zero as one 00 byte before every write.",
+   "replace": "    def updateContent(self):\r\n        if self.content is False and self.btlen < 0 and self.value == 0:\r\n            return  # an empty field stays empty (stdint-empty-field)\r\n        if isinstance(self.content, (bytes, bytearray,)) and len(self.content) > 8:\r\n            return  # more than a number holds: kept as it is (stdint-long-field-write)\r\n        if self.btlen < 0:\r\n            btlen = 1\r\n            for cklen in range(7,0,-1):\r\n",
+   "why": "The writing half of stdint-empty-field: updateContent rebuilt an empty zero as one 00 byte before every write. Since 2026-12-30 also: Writing the heap calls updateContent once more, which would size the 146 bytes as a number again: they stay as they are.",
    "upstream": "not reported yet."
   },
   {
@@ -523,6 +523,54 @@
    "replace": "            label_text = decodeNameText(label)\r\n",
    "why": "Part of name-text-codec: a typedef's qualified name written to the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
    "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "shared-variable-links",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "class LinkObjVIToVariableAbsoluteLink(LinkObjBase):\r\n    \"\"\" VI To VariableAbsolute Link Object Ref\r\n    \"\"\"\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n\r\n    def parseRSRCData(self, bldata):\r\n        self.ident = bldata.read(4)\r\n        raise NotImplementedError(\"LinkObj {} parsing not implemented\"\\\r\n          .format(self.ident))\r\n\r\n\r\nclass LinkObjVIToVariableRelativeLink(LinkObjBase):\r\n    \"\"\" VI To VariableRelative Link Object Ref\r\n    \"\"\"\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n\r\n    def parseRSRCData(self, bldata):\r\n        self.ident = bldata.read(4)\r\n        raise NotImplementedError(\"LinkObj {} parsing not implemented\"\\\r\n          .format(self.ident))\r\n\r\n\r\nclass LinkObjHeapToVariableAbsoluteLink(LinkObjBase):\r\n    \"\"\" Heap To VariableAbsolute Link Object Ref\r\n    \"\"\"\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n\r\n    def parseRSRCData(self, bldata):\r\n        self.ident = bldata.read(4)\r\n        raise NotImplementedError(\"LinkObj {} parsing not implemented\"\\\r\n          .format(self.ident))\r\n\r\n\r\nclass LinkObjHeapToVariableRelativeLink(LinkObjBase):\r\n    \"\"\" Heap To VariableRelative Link Object Ref\r\n    \"\"\"\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n\r\n    def parseRSRCData(self, bldata):\r\n        self.ident = bldata.read(4)\r\n        raise NotImplementedError(\"LinkObj {} parsing not implemented\"\\\r\n          .format(self.ident))\r\n\r\n\r\n",
+   "replace": "class LinkObjVariableLink(LinkObjBase):\r\n    \"\"\" A shared variable's link: its qualified name, then what the variable is - class,\r\n    target, GUIDs, network path, update deadband - and, for a node's record, its offsets\r\n    \"\"\"\r\n    hasOffsets = False\r\n\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n        self.clearBasicLinkSaveInfo()\r\n        self.offsetList = []\r\n        self.varHead = b''\r\n        self.varGuid = b''\r\n        self.varTypes = []\r\n        self.varTail = b''\r\n\r\n    def parseRSRCData(self, bldata):\r\n        self.ident = bldata.read(4)\r\n        self.parseBasicLinkSaveInfo(bldata)\r\n        start_pos = bldata.tell()\r\n        for i in range(3):\r\n            readLStr(bldata, 1, self.po)\r\n        self.varHead = self.reread(bldata, start_pos)\r\n        if self.hasOffsets:\r\n            self.offsetList = self.parseLinkOffsetList(bldata)\r\n        start_pos = bldata.tell()\r\n        readLStr(bldata, 1, self.po)\r\n        self.varGuid = self.reread(bldata, start_pos)\r\n        # the variable's data type and its network configuration's, both in VCTP\r\n        self.varTypes = [readVariableSizeFieldU2p2(bldata) for i in range(2)]\r\n        start_pos = bldata.tell()\r\n        readLStr(bldata, 1, self.po)\r\n        bldata.read(16)\r\n        readLStr(bldata, 1, self.po)\r\n        bldata.read(4)\r\n        self.varTail = self.reread(bldata, start_pos)\r\n\r\n    @staticmethod\r\n    def reread(bldata, start_pos):\r\n        end_pos = bldata.tell()\r\n        bldata.seek(start_pos)\r\n        return bldata.read(end_pos - start_pos)\r\n\r\n    def prepareRSRCData(self, start_offs=0, avoid_recompute=False):\r\n        data_buf = b''\r\n        data_buf += self.ident[:4]\r\n        data_buf += self.prepareBasicLinkSaveInfo(start_offs+len(data_buf))\r\n        data_buf += self.varHead\r\n        if self.hasOffsets:\r\n            data_buf += self.prepareLinkOffsetList(self.offsetList, start_offs+len(data_buf))\r\n        data_buf += self.varGuid\r\n        for type_id in self.varTypes:\r\n            data_buf += prepareVariableSizeFieldU2p2(type_id)\r\n        data_buf += self.varTail\r\n        return data_buf\r\n\r\n    def initWithXML(self, lnkobj_elem):\r\n        self.ident = getRsrcTypeFromPrettyStr(lnkobj_elem.tag)\r\n        self.initWithXMLBasicLinkSaveInfo(lnkobj_elem)\r\n        self.varHead = bytes.fromhex(lnkobj_elem.get(\"VarHead\"))\r\n        self.varGuid = bytes.fromhex(lnkobj_elem.get(\"VarGuid\"))\r\n        self.varTypes = [int(e.get(\"TypeID\"), 0) for e in lnkobj_elem.findall(\"TypeDesc\")]\r\n        self.varTail = bytes.fromhex(lnkobj_elem.get(\"VarTail\"))\r\n        for subelem in lnkobj_elem:\r\n            if (subelem.tag == \"LinkOffsetList\"):\r\n                self.offsetList = self.initWithXMLLinkOffsetList(subelem)\r\n\r\n    def exportXML(self, lnkobj_elem, fname_base):\r\n        self.exportXMLBasicLinkSaveInfo(lnkobj_elem, fname_base)\r\n        lnkobj_elem.set(\"VarHead\", self.varHead.hex())\r\n        lnkobj_elem.set(\"VarGuid\", self.varGuid.hex())\r\n        lnkobj_elem.set(\"VarTail\", self.varTail.hex())\r\n        for type_id in self.varTypes:\r\n            subelem = ET.SubElement(lnkobj_elem, \"TypeDesc\")\r\n            subelem.set(\"TypeID\", \"{:d}\".format(type_id))\r\n        if self.hasOffsets:\r\n            subelem = ET.SubElement(lnkobj_elem, \"LinkOffsetList\")\r\n            self.exportXMLLinkOffsetList(self.offsetList, subelem)\r\n\r\n\r\nclass LinkObjVIToVariableAbsoluteLink(LinkObjVariableLink):\r\n    \"\"\" VI To VariableAbsolute Link Object Ref\r\n    \"\"\"\r\n\r\n\r\nclass LinkObjVIToVariableRelativeLink(LinkObjVariableLink):\r\n    \"\"\" VI To VariableRelative Link Object Ref\r\n    \"\"\"\r\n\r\n\r\nclass LinkObjHeapToVariableAbsoluteLink(LinkObjVariableLink):\r\n    \"\"\" Heap To VariableAbsolute Link Object Ref\r\n    \"\"\"\r\n    hasOffsets = True\r\n\r\n\r\nclass LinkObjHeapToVariableRelativeLink(LinkObjVariableLink):\r\n    \"\"\" Heap To VariableRelative Link Object Ref\r\n    \"\"\"\r\n    hasOffsets = True\r\n\r\n\r\n",
+   "why": "Shared Variable nodes link their variable with HpVL/HpVr (heap, relative and absolute) in LIbd and VIVl/VIVr in LIvi, and upstream raises NotImplementedError for all four, so the WHOLE block stays binary: the reader then knew neither the variable nor any subVI the VI calls. Layout read 2026-12-30 off NI's five examples with such a node (Shared Variable Client and Server, TDMS In Memory Read/Write to Network): the basic link info, three LStr (class NI_Variable_Variable, target, the variable's GUID), a heap record's offset list, then an LStr GUID, two TYPE NUMBERS into VCTP (the variable's data and its network configuration - carried as numbers into another file they ended LabVIEW on load), an LStr network path, four u32, an LStr (Network) and a u32; nothing in it is aligned. Head and tail are kept verbatim as VarHead and VarTail.",
+   "upstream": "not reported yet."
+  },
+  {
+   "id": "dotnet-core-refnum",
+   "file": "pylabview/LVdatatyperef.py",
+   "find": "    FIFORef =\t33\r\n    TDMSFile =\t34\r\n",
+   "replace": "    FIFORef =\t33\r\n    TDMSFile =\t34\r\n    DotNetCore =\t39\r\n",
+   "why": "pylabview knew no .NET Core refnum (type 39, LabVIEW 2024 and later; NI's four examples under Dot NET Core, 2026-12-30) and kept it as raw bytes with no class name. Its data is exactly a .NET refnum's: flags 00000001, then the length and the assembly-qualified name.",
+   "upstream": "not reported yet."
+  },
+  {
+   "id": "dotnet-core-refnum-name",
+   "file": "pylabview/LVdatatyperef.py",
+   "find": "    TDMSFile =\tREFNUM_TYPE.TDMSFile\r\n",
+   "replace": "    TDMSFile =\tREFNUM_TYPE.TDMSFile\r\n    DotNetCore =\tREFNUM_TYPE.DotNetCore\r\n",
+   "why": "The class name of dotnet-core-refnum's type: every REFNUM_TYPE value is mapped here, and without an entry the parser of the refnum in NI's Calling a .NET Core Assembly.vi raised a KeyError.",
+   "upstream": "not reported yet."
+  },
+  {
+   "id": "dotnet-core-refnum-class",
+   "file": "pylabview/LVdatatyperef.py",
+   "find": "        REFNUM_TYPE.DotNet: RefnumDotNet,\r\n",
+   "replace": "        REFNUM_TYPE.DotNet: RefnumDotNet,\r\n        REFNUM_TYPE.DotNetCore: RefnumDotNet,\r\n",
+   "why": "The parser of dotnet-core-refnum's type, a .NET refnum's own: without it the assembly-qualified name stayed raw bytes and the reader could not name the class (NI's four .NET Core examples).",
+   "upstream": "not reported yet."
+  },
+  {
+   "id": "dotnet-core-heap-link",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "    elif ident in (b'DNDA',):\r\n",
+   "replace": "    elif ident in (b'DNDA', b'DNCL',):\r\n",
+   "why": "DNCL is a node's or control's link to a .NET CORE assembly, laid out as DNDA is for .NET (Calling a .NET Core Assembly.vi, 2026-12-30). Unknown, it left the whole link block as raw bytes.",
+   "upstream": "not reported yet."
+  },
+  {
+   "id": "dotnet-core-vi-link",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "    elif ident in (b'DNVA',):\r\n",
+   "replace": "    elif ident in (b'DNVA', b'DNVC',):\r\n",
+   "why": "DNVC is the VI's own link to a .NET CORE assembly, as DNVA is for .NET. Unknown, the VI's whole link block stayed raw bytes and the versions of its assemblies were out of reach (NI's four .NET Core examples, 2026-12-30).",
+   "upstream": "not reported yet."
   }
  ]
 }

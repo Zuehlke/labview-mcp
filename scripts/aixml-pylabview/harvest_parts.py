@@ -340,24 +340,35 @@ def type_xml(tree):
     return ET.tostring(lvheap.strip_label(tree), encoding="unicode")
 
 
-def font_styles(bundle, el):
-    """`1=font:2;2=bold`: what the donor's font table holds under the numbers this part names. The number alone means
-    another font in the VI the part goes into (2026-12-29: the labels of the classic Booleans came bold and cut off)."""
-    ids = {int(e.text) for e in el.iter("fontid") if (e.text or "0").isdigit()} - {0}
-    sec = bundle.main.find("FTAB/Section") if ids else None
-    if sec is None:
-        return ""
-    fonts, lead = [f for f in sec if f.tag == "Font"], int(sec.get("Prop3") or 0)
-    out = []
-    for i in sorted(ids):
-        run = ET.Element("fontRun")
-        ET.SubElement(run, "fontid").text = str(i)
-        out.append("%d=%s" % (i, panel_objects.style_of(fonts, lead, run)))
-    return ";".join(out)
+def freed_invoke(node):
+    """An IMPLICIT invoke node - linked to a front-panel object - as the explicit one LabVIEW draws of the same method:
+    no ddo, no label, its two reference terminals shown (objFlags 0x800000 off, one row further down) and nodeName
+    `Instr`. ExecuteJavaScript is saved both ways in NI's examples and differs in nothing else (2026-12-30)."""
+    node = copy.deepcopy(node)
+    for tag in ("ddo", "label"):
+        for e in node.findall(tag):
+            node.remove(e)
+    node.find("objFlags").text = "640"
+    node.find("nodeName").text = '"Instr"'
+    down = -min(lvheap.parse_bounds(t.findtext("dco/termBounds"))[0] for t in node.find("termList"))
+    for t in node.find("termList"):
+        flags = t.find("objFlags")
+        if flags is not None:
+            flags.text = str(int(flags.text) & ~0x800000)
+            if flags.text == "0":
+                t.remove(flags)
+        tb = t.find("dco/termBounds")
+        top, left, bottom, right = lvheap.parse_bounds(tb.text)
+        tb.text = lvheap.fmt_bounds((top + down, left, bottom + down, right))
+    top, left, bottom, right = lvheap.parse_bounds(node.findtext("bounds"))
+    node.find("bounds").text = lvheap.fmt_bounds((top, left, bottom + down, right))
+    return node
 
 
 class Harvester:
-    def __init__(self, parts_dir, replace=False, clean=False, only_props=False):
+    def __init__(self, parts_dir, replace=False, clean=False, only_props=False, implicit=False):
+        # --implicit: a method no VI at hand calls through a wired reference is cut from a node linked to a control
+        self.implicit = implicit
         self.dir = parts_dir
         self.replace = replace
         self.clean = clean
@@ -391,7 +402,7 @@ class Harvester:
         strs = str_sections(b, variant_ids(el)) if b is not None else None
         piccs = picc_sections(b, picc_ids(el)) if b is not None else None
         root = part_xml(kind, key, source, el, types, extra, images, strs, piccs)
-        fonts = font_styles(b, el) if b is not None else ""
+        fonts = panel_objects.font_styles(b, el) if b is not None else ""
         if fonts:
             root.set("fonts", fonts)
         ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
@@ -589,6 +600,13 @@ class Harvester:
             # still good - the code is the code - but no part is cut from it.
             if node.find("ddo") is None:
                 self.save("invoke", "invoke/%s/%s" % (cname, meth_key(meth)), source, node, resolve_types(b, node))
+            elif self.implicit and cname.startswith("LV."):
+                freed = freed_invoke(node)
+                types = resolve_types(b, freed)
+                for tree in types[:2]:              # the two reference terminals
+                    for c in list(tree):
+                        tree.remove(c)              # the STRICT type of the control it was linked to
+                self.save("invoke", "invoke/%s/%s" % (cname, meth_key(meth)), source, freed, types)
             mt = self.props["methods"].setdefault(cname, {})
             if meth not in mt:
                 mt[meth] = {"code": int(node.findtext("methCode") or 0), "source": source}
@@ -902,11 +920,12 @@ def main(argv):
     replace = "--replace" in argv
     clean = "--clean" in argv
     only_props = "--props" in argv
-    args = [a for a in argv if a not in ("--replace", "--clean", "--props")]
+    implicit = "--implicit" in argv
+    args = [a for a in argv if a not in ("--replace", "--clean", "--props", "--implicit")]
     parts_dir, inputs = args[0], args[1:]
     if len(inputs) == 1 and inputs[0].startswith("@"):
         inputs = [l.strip() for l in open(inputs[0][1:], encoding="utf-8") if l.strip()]   # a list file
-    h = Harvester(parts_dir, replace, clean, only_props)
+    h = Harvester(parts_dir, replace, clean, only_props, implicit)
     tmp = tempfile.mkdtemp(prefix="harvest_")
     for i, src in enumerate(inputs):
         try:

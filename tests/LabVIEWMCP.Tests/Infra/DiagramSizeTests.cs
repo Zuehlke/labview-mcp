@@ -93,6 +93,20 @@ public sealed class DiagramSizeTests : IDisposable
         Assert.Contains(says, step["note"]!.GetValue<string>());
     }
 
+    /// <summary>A test VI a little over is done; one far over, or any other VI, is not.</summary>
+    [Theory]
+    [InlineData(2075, 1004, true, true)]
+    [InlineData(2075, 1004, false, false)]
+    [InlineData(2559, 522, true, false)]
+    public void ATestViMayBeALittleOver(int width, int height, bool testVi, bool within)
+    {
+        var step = DiagramSize.Step((width, height), null, testVi);
+        Assert.Equal(within, step["withinBudget"]!.GetValue<bool>());
+        Assert.Equal(within, step["note"]!.GetValue<string>().Contains("no second pass"));
+        Assert.True(DiagramSize.IsTestVi("<VI><Call target=\"Caraya.lvlib\\3ATest.lvclass\\3ADefine Test.vi\"/></VI>"));
+        Assert.False(DiagramSize.IsTestVi("<VI><Call target=\"Read.vi\"/></VI>"));
+    }
+
     [Fact]
     public void NoRenderIsReportedAsUnknown_NeverAsWithinBudget()
     {

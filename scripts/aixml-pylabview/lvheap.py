@@ -11,12 +11,14 @@ and a flat TypeDesc points at its children by FLAT id. `TypeTree` resolves all o
 self-contained element so a part can travel between VIs; `TypeTable` does the reverse when a VI
 is composed.
 """
+import base64
 import copy
 import struct
 import os
 import re
 import subprocess
 import sys
+import zlib
 import xml.etree.ElementTree as ET
 
 # scripts\aixml-pylabview since 2026-10-12 (experiments\aixml-without-grpc before), so REPO is the
@@ -792,6 +794,23 @@ def set_count(el):
     for e in el.iter():
         if e.get("elements") is not None:
             e.set("elements", str(len([c for c in e if c.tag == "SL__arrayElement"])))
+
+
+PACKED = "zlib:"
+
+
+def pack(text):
+    """A carried heap object for a trailer: deflated and in base64 where that is shorter. One Timed Loop's data nodes
+    are 1 MB as they are and 60 kB so, and an export is read by a model (2026-12-30)."""
+    packed = PACKED + base64.b64encode(zlib.compress(text.encode("utf-8"), 9)).decode("ascii")
+    return packed if len(packed) < len(text) else text
+
+
+def unpack(text):
+    """What pack() was given."""
+    if not text.startswith(PACKED):
+        return text
+    return zlib.decompress(base64.b64decode(text[len(PACKED):])).decode("utf-8")
 
 
 def parse_bounds(s):

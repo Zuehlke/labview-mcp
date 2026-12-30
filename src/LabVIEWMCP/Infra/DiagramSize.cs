@@ -36,6 +36,14 @@ internal static class DiagramSize
     internal const int MaxHeight = 1080;
     internal const int MaxChainStages = 10;
 
+    /// <summary>What a UNIT TEST VI may be over the budget and still be done: "about 1920 x 1080" is the
+    /// rule, and in ATM run cold-7 all three test agents made a second and third pass over diagrams of
+    /// 1962 to 2075 px - about 50 s for a VI whose reader looks at one case at a time (2026-12-30).</summary>
+    internal const double TestViTolerance = 0.10;
+
+    /// <summary>A test VI: its diagram calls Caraya.</summary>
+    internal static bool IsTestVi(string? xml) => xml?.Contains("target=\"Caraya.lvlib", StringComparison.OrdinalIgnoreCase) == true;
+
     /// <summary>A PNG's pixel size off its IHDR chunk, or null when the file is not a PNG.</summary>
     internal static (int Width, int Height)? PngSize(string path)
     {
@@ -66,9 +74,10 @@ internal static class DiagramSize
     /// The step a generator adds to its answer: the measured size, the chain, and the verdict.
     /// <paramref name="size"/> null means no render was obtained - reported, never guessed.
     /// </summary>
-    internal static JsonObject Step((int Width, int Height)? size, ChainResult? chain)
+    internal static JsonObject Step((int Width, int Height)? size, ChainResult? chain, bool testVi = false)
     {
-        var within = size is { } s ? s.Width <= MaxWidth && s.Height <= MaxHeight : (bool?)null;
+        var allow = testVi ? 1 + TestViTolerance : 1;
+        var within = size is { } s ? s.Width <= MaxWidth * allow && s.Height <= MaxHeight * allow : (bool?)null;
         var step = new JsonObject
         {
             ["step"] = "diagramSize",
@@ -81,7 +90,10 @@ internal static class DiagramSize
             ["chainBudgetStages"] = MaxChainStages,
             ["longestChain"] = chain?.Chain.DeepClone(),
         };
-        step["note"] = Note(size, chain);
+        step["note"] = within == true && size is { } z && (z.Width > MaxWidth || z.Height > MaxHeight)
+            ? $" {z.Width} x {z.Height} px is a little over {MaxWidth} x {MaxHeight}, which a test VI may be " +
+              $"(up to {TestViTolerance:P0}): done, no second pass for the size."
+            : Note(size, chain);
         return step;
     }
 

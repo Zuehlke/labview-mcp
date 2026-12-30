@@ -144,15 +144,10 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
             var versionsBefore = SaveVersions.Capture(request.Params?.Arguments);
             var faultsBefore = Audited(name) ? InlineAudit.Before(SaveVersions.PathsIn(request.Params?.Arguments?.Select(a => a.Value) ?? [])) : null;
             var startUtc = DateTime.UtcNow;
-            try
-            {
-                return WithNetworkPaths(WithAudit(name,
-                    WithSaveVersionCheck(await base.InvokeAsync(request, token),
-                                         versionsBefore, request.Params?.Arguments),
-                    startUtc, faultsBefore));
-            }
-            // in the call that wrote the file, not in the next one that reads it
-            finally { StaleLoads.SettleAll(); }
+            return WithNetworkPaths(WithAudit(name,
+                WithSaveVersionCheck(await base.InvokeAsync(request, token),
+                                     versionsBefore, request.Params?.Arguments),
+                startUtc, faultsBefore));
         }
 
         try

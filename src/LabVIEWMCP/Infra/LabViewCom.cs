@@ -1007,7 +1007,6 @@ internal static class LabViewCom
     private static object? Call(object target, string name, params object?[] args)
     {
         // every VI LabVIEW opens for us passes here: by reference, or as a path a helper VI opens
-        if (name == "GetVIReference") StaleLoads.SettleAll();
         if (name is "GetVIReference" or "SetControlValue")
             foreach (var arg in args)
                 if (arg is string text)

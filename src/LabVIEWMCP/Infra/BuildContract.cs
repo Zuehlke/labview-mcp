@@ -44,7 +44,9 @@ internal static class BuildContract
     // so a caller is composed against the dispatch kind the builder's method will have
     private static readonly string[] Connections = ["required", "recommended", "optional", "dynamic"];
 
-    private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis", "messages", "testAgents"];
+    private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis", "messages", "testAgents",
+                                               "typedefs", "builders", "notes"];
+    private static readonly string[] BuilderKeys = ["agent", "notes", "folder"];
     private static readonly string[] TestAgentKeys = ["builder", "tests", "writes"];
     private static readonly string[] MessageKeys = ["name", "data", "sentBy", "when", "handledBy", "effect"];
     private static readonly string[] ViKeys =
@@ -114,10 +116,24 @@ internal static class BuildContract
         /// <summary>The named types, as the contract wrote them.</summary>
         public IReadOnlyDictionary<string, string> Types { get; init; } = new Dictionary<string, string>();
 
+        /// <summary>The `.ctl` of each named type that is a TYPEDEF, by its full path (contract key
+        /// `typedefs`, 2026-12-30). lvai_generate_contract_stubs creates the missing ones, inner ones first.</summary>
+        public IReadOnlyDictionary<string, string> Typedefs { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>What the contract says to one builder or test agent (contract key `builders`).</summary>
+        public IReadOnlyDictionary<string, BuilderEntry> Builders { get; init; } = new Dictionary<string, BuilderEntry>();
+
+        /// <summary>What the contract says to every agent (contract key `notes`).</summary>
+        public string? Notes { get; init; }
+
         /// <summary>Every name `forBuilder` answers: the VIs' builders, then the test agents.</summary>
         public string[] BuilderNames => [.. Vis.Select(v => v.Builder).OfType<string>()
             .Concat(TestAgents.Select(t => t.Builder)).Distinct(StringComparer.OrdinalIgnoreCase)];
     }
+
+    /// <summary>One entry of `builders`: the agent type to spawn, what it is told beyond the general
+    /// brief, and - for a test agent - the folder its test VIs go into.</summary>
+    internal sealed record BuilderEntry(string? Agent, string? Notes, string? Folder);
 
     /// <summary>
     /// An agent that writes TESTS for VIs of the contract and builds none of them (contract key
@@ -191,6 +207,8 @@ internal static class BuildContract
                     : throw new ArgumentException($"types.\"{name}\" must be a non-empty type literal string.");
         }
 
+        var typedefs = ParseTypedefs(top, root);
+
         if (top["vis"] is not JsonArray visArray || visArray.Count == 0)
             throw new ArgumentException("\"vis\" must be a non-empty array - one entry per VI of the application.");
 
@@ -214,8 +232,8 @@ internal static class BuildContract
             var owner = Str(v, "owner", where);
             vis.Add(new Vi(i, path, full, owner, kind, Str(v, "builder", where),
                 Int(v, "panePattern", where),
-                Terminals(v, "inputs", where, types, root, isOutput: false),
-                Terminals(v, "outputs", where, types, root, isOutput: true),
+                Terminals(v, "inputs", where, types, root, isOutput: false, kind == KindNew ? typedefs : null),
+                Terminals(v, "outputs", where, types, root, isOutput: true, kind == KindNew ? typedefs : null),
                 Calls(v, where))
             {
                 // only a VI this build creates can wait for its library: an existing one (DQMH,
@@ -230,7 +248,121 @@ internal static class BuildContract
             Messages = ParseMessages(top),
             TestAgents = ParseTestAgents(top),
             Types = types,
+            Typedefs = typedefs,
+            Builders = ParseBuilders(top),
+            Notes = Str(top, "notes", "the contract"),
         };
+    }
+
+    private static Dictionary<string, string> ParseTypedefs(JsonObject top, string root)
+    {
+        var typedefs = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (top["typedefs"] is null) return typedefs;
+        if (top["typedefs"] is not JsonObject map)
+            throw new ArgumentException("\"typedefs\" must be an object mapping a name of \"types\" to its .ctl path.");
+        foreach (var (name, _) in map)
+        {
+            var ctl = Str(map, name, "typedefs");
+            if (ctl is null || !ctl.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"typedefs.\"{name}\" must name a .ctl file.");
+            typedefs[name] = System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(ctl) ? ctl : System.IO.Path.Combine(root, ctl));
+        }
+        return typedefs;
+    }
+
+    private static Dictionary<string, BuilderEntry> ParseBuilders(JsonObject top)
+    {
+        var builders = new Dictionary<string, BuilderEntry>(StringComparer.OrdinalIgnoreCase);
+        if (top["builders"] is null) return builders;
+        if (top["builders"] is not JsonObject map)
+            throw new ArgumentException("\"builders\" must be an object mapping a builder's name to {agent, notes, folder}.");
+        foreach (var (name, value) in map)
+        {
+            var where = $"builders.\"{name}\"";
+            if (value is not JsonObject b) throw new ArgumentException($"{where} must be an object.");
+            RejectUnknown(b, BuilderKeys, where);
+            builders[name] = new BuilderEntry(Str(b, "agent", where), Str(b, "notes", where), Str(b, "folder", where));
+        }
+        return builders;
+    }
+
+    /// <summary>The typedef a terminal's type names: `@X`, or `array{@X}` - on an array `ctl` is the
+    /// ELEMENT's typedef, as in the AIXML. Null for any other literal.</summary>
+    private static string? TypedefNamed(string type, IReadOnlyDictionary<string, string> typedefs)
+    {
+        var t = type.Trim();
+        if (t.StartsWith("array{", StringComparison.Ordinal) && t.EndsWith('}')) t = t[6..^1];
+        return t.StartsWith('@') && typedefs.TryGetValue(t[1..], out var ctl) ? ctl : null;
+    }
+
+    /// <summary>One typedef to create: its type with every name expanded, and the elements of its
+    /// cluster (or of its refnum) that are instances of other typedefs of the contract.</summary>
+    internal sealed record TypedefJob(string Name, string Ctl, string Type, IReadOnlyDictionary<string, string> Elements);
+
+    /// <summary>
+    /// The contract's typedefs in LEVELS: every typedef of a level uses only those of earlier levels,
+    /// so a level's can be written side by side. An element `@X.label` at the top of a cluster, or of a
+    /// refnum's braces, becomes an instance of X's .ctl; one deeper is expanded.
+    /// </summary>
+    internal static List<List<TypedefJob>> TypedefLevels(Document doc)
+    {
+        var level = new Dictionary<string, int>(StringComparer.Ordinal);
+        int LevelOf(string name) => level.TryGetValue(name, out var known) ? known
+            : level[name] = NamesIn(doc.Types[name], doc.Types).Where(doc.Typedefs.ContainsKey)
+                .Select(n => LevelOf(n) + 1).DefaultIfEmpty(0).Max();
+
+        return [.. doc.Typedefs.Keys.Where(doc.Types.ContainsKey).GroupBy(LevelOf).OrderBy(g => g.Key).Select(g => g.Select(name =>
+        {
+            var raw = doc.Types[name].Trim();
+            var elements = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var member in TopLevelMembers(raw))
+                if (member.StartsWith('@') && member.LastIndexOf('.') is > 0 and var dot
+                    && doc.Typedefs.TryGetValue(member[1..dot], out var ctl))
+                    elements[member[(dot + 1)..]] = ctl;
+            return new TypedefJob(name, doc.Typedefs[name], ExpandNamed(raw, doc.Types, $"types \"{name}\""), elements);
+        }).ToList())];
+    }
+
+    /// <summary>The members between the LAST outer braces: a cluster's fields, a `ref{Queue}{...}`'s element.</summary>
+    private static IEnumerable<string> TopLevelMembers(string type)
+    {
+        int open = -1, depth = 0;
+        for (var i = 0; i < type.Length; i++)
+        {
+            if (type[i] == '{' && depth++ == 0) open = i;
+            else if (type[i] == '}') depth--;
+        }
+        if (open < 0 || !type.EndsWith('}') || type.StartsWith("array{", StringComparison.Ordinal)) yield break;
+        var start = open + 1;
+        for (var i = start; i < type.Length; i++)
+        {
+            if (type[i] == '{') depth++;
+            else if (type[i] == '}' && depth > 0) depth--;
+            else if (depth == 0 && (type[i] == ',' || i == type.Length - 1))
+            {
+                yield return type[start..i].Trim();
+                start = i + 1;
+            }
+        }
+    }
+
+    /// <summary>Every named type a literal uses, those its named types use included.</summary>
+    private static HashSet<string> NamesIn(string type, IReadOnlyDictionary<string, string> types)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(string literal)
+        {
+            for (var at = literal.IndexOf('@'); at >= 0; at = literal.IndexOf('@', at + 1))
+            {
+                var rest = literal[(at + 1)..];
+                var hit = types.Keys.Where(k => rest.StartsWith(k, StringComparison.Ordinal)
+                                                && (rest.Length == k.Length || !IsNameChar(rest[k.Length])))
+                               .MaxBy(k => k.Length);
+                if (hit is not null && found.Add(hit)) Walk(types[hit]);
+            }
+        }
+        Walk(type);
+        return found;
     }
 
     private static List<TestAgent> ParseTestAgents(JsonObject top)
@@ -337,7 +469,8 @@ internal static class BuildContract
     }
 
     private static List<Terminal> Terminals(JsonObject v, string key, string where,
-                                            IReadOnlyDictionary<string, string> types, string root, bool isOutput)
+                                            IReadOnlyDictionary<string, string> types, string root, bool isOutput,
+                                            IReadOnlyDictionary<string, string>? typedefs)
     {
         if (v[key] is null) return [];
         if (v[key] is not JsonArray array) throw new ArgumentException($"{where}: \"{key}\" must be an array.");
@@ -356,7 +489,7 @@ internal static class BuildContract
 
             var ctl = Str(t, "ctl", at) is { Length: > 0 } c
                 ? System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(c) ? c : System.IO.Path.Combine(root, c))
-                : null;
+                : typedefs is null ? null : TypedefNamed(Str(t, "type", at) ?? "", typedefs);
             if (ctl is not null && !ctl.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException($"{at} ('{name}'): \"ctl\" must name a .ctl file.");
 
@@ -1003,6 +1136,19 @@ internal static class BuildContract
     /// </summary>
     private static void CheckTypes(Document doc, List<Finding> errors)
     {
+        foreach (var name in doc.Typedefs.Keys.Where(n => !doc.Types.ContainsKey(n)))
+            errors.Add(new Finding("error", "typedefWithoutType", null, name,
+                $"\"typedefs\" gives '{name}' a .ctl, and \"types\" does not define it.", "add its literal to \"types\""));
+        foreach (var same in doc.Typedefs.GroupBy(t => System.IO.Path.GetFileName(t.Value), StringComparer.OrdinalIgnoreCase)
+                                         .Where(g => g.Count() > 1))
+            errors.Add(new Finding("error", "typedefFileTwice", null, same.Key,
+                $"{string.Join(" and ", same.Select(t => t.Key))} are both saved as '{same.Key}'. LabVIEW holds one control of a name.",
+                "one .ctl per named type"));
+        foreach (var name in doc.Builders.Keys.Where(n => !doc.BuilderNames.Contains(n, StringComparer.OrdinalIgnoreCase)))
+            errors.Add(new Finding("error", "unknownBuilder", null, name,
+                $"\"builders\" has an entry for '{name}', which builds and tests nothing in this contract.",
+                "name a `builder` of \"vis\" or \"testAgents\""));
+
         var said = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (name, type) in doc.Types)
             if (TypeLiteral.Check(type) is { } bad && said.Add(bad.Message))

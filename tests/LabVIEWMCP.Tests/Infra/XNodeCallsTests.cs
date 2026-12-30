@@ -38,6 +38,23 @@ public sealed class XNodeCallsTests
     }
 
     [Fact]
+    public void An_xnode_the_document_carries_is_left_as_it_is()
+    {
+        var carried = NiExport.Replace("<?lvmcp exec", "<?lvmcp xnode uid=\"131\" node=\"&lt;x&gt;&lt;XNXI/&gt;&lt;/x&gt;\"?>\n<?lvmcp exec");
+        var r = XNodeCalls.Rewrite(carried);
+        Assert.Null(r.Refusal);
+        Assert.Empty(r.Calls);
+        Assert.Contains("target=\"Match Regular Expression.xnode\"", r.Aixml);
+        // packed, as the reader writes a longer one
+        using var stream = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZLibStream(stream, System.IO.Compression.CompressionMode.Compress))
+            zip.Write("<x><XNXI/></x>"u8);
+        Assert.Empty(XNodeCalls.Rewrite(carried.Replace("&lt;x&gt;&lt;XNXI/&gt;&lt;/x&gt;", "zlib:" + Convert.ToBase64String(stream.ToArray()))).Calls);
+        // without the link to its .xnode the composer has only the generated code, so LabVIEW places it as before
+        Assert.Single(XNodeCalls.Rewrite(carried.Replace("XNXI", "other")).Calls);
+    }
+
+    [Fact]
     public void A_capture_group_output_is_refused_by_name()
     {
         var grown = NiExport.Replace("error out:131.error out", "error out:131.error out,submatch 1:131.s1");

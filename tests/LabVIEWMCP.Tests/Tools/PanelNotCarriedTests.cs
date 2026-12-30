@@ -28,14 +28,22 @@ public sealed class PanelNotCarriedTests
     }
 
     [Theory]
-    [InlineData(@"Controls and Indicators\Containers\Resizable Panel with Splitter Bars.vi", "3 panes with splitter bars")]
-    [InlineData(@"control\PID\Gain Scheduling Simulator.vi", "2 group(s) of objects")]
-    public async Task The_export_of_an_NI_example_names_what_it_loses(string example, string expected)
+    // a radio button group comes back as a plain enum, so what is drawn in it has no place
+    [InlineData(@"control\fuzzy\Color Learner\FuzzyEx Color Learner.vi", "1 drawn object(s)")]
+    // splitter bars and groups are carried since 2026-12-30
+    [InlineData(@"Controls and Indicators\Containers\Resizable Panel with Splitter Bars.vi", null)]
+    [InlineData(@"control\PID\Gain Scheduling Simulator.vi", null)]
+    public async Task The_export_of_an_NI_example_names_what_it_loses(string example, string? expected)
     {
         if (AixmlComposer.Locate(out _) is null || ShippingExamples.Find(example) is not { } vi) return;
         using var tree = new TempTree("lvmcp-panelnote-");
         var answer = JsonNode.Parse(await AixmlTools.ReadViCoreAsync(vi, tree.PathOf("one.xml"), returnContent: false,
             maxContentChars: 1000, timeoutSeconds: 180, refresh: false, roots: []))!;
+        if (expected is null)
+        {
+            Assert.Null(answer["panelNotCarried"]);
+            return;
+        }
         Assert.Contains(answer["panelNotCarried"]!.AsArray(), l => ((string)l!).Contains(expected));
         Assert.Contains("pylv_route", (string?)answer["panelNote"]);
     }

@@ -177,9 +177,11 @@ A version of another size was loaded at every distance, 0 s included. So the rul
 size and within about 15 s is the same file. The exact limit, between 14 and 17 s, was not narrowed.
 
 `StaleLoads` notes each state LabVIEW may have loaded through this server - files a call names, VIs
-opened over ActiveX, paths handed to a helper VI - and moves the WRITE TIME of a rewritten file of a
-noted size 21 s past the noted one, at the end of the call that wrote it and again before LabVIEW opens
-anything. The content is not touched. A burst of edits therefore dates a file some minutes ahead.
+opened over ActiveX, paths handed to a helper VI, the version a write replaces - and gives a rewritten file of a
+noted size a WRITE TIME 21 s past the noted one, on the part file BEFORE it is renamed into place
+(`StaleLoads.SettlePart`, called by `ViSwap.Into`). A file in place keeps its time. Until 2026-12-30 this text said
+the time was moved at the end of the call and again before LabVIEW opened anything; that moved it under
+VIs LabVIEW had loaded by then (section 9). The content is not touched. A burst of edits therefore dates a file some minutes ahead.
 With it: 1, 2, 3, 5, the same through a caller whose subVI was edited, and the layout at its planned
 size. Not covered: a file edited outside this server, by a script or another server process.
 
@@ -274,8 +276,8 @@ something for us since the first reading (`LabViewCom.Activity`), so an undistur
 - The panel, the layout and the in-place edit routes ask in the same way at their write and answer `viInMemory`; panel and
   layout inside a generate go on over LabVIEW's route, as for a VI that was held from the start.
 
-**What did not raise the dialog:** moving only the file's time under the held VI (what `StaleLoads` of section 6 does), and
-replacing the file and then running the panel helper by hand. So the exact condition LabVIEW asks under is not known, only
+**What did not raise the dialog:** moving only the file's time under the held VI (what `StaleLoads` of section 6 did then;
+it does raise error 1013, see below), and replacing the file and then running the panel helper by hand. So the exact condition LabVIEW asks under is not known, only
 that the race above meets it.
 
 **After Revert the VI stayed in memory** with its panel closed and its caller stopped, so later generates of it were
@@ -285,7 +287,32 @@ refused. What still held it was not found; the test suite ran in the same LabVIE
 the seconds between the two; the edits of `.lvclass` and `.lvlib` files, which have checks of their own (`OwnerMemoryGuard`); the
 server's own tools that regenerate a VI inside their own close and reopen.
 
-Tests: `StaleInMemoryGuardTests` ("loaded between the check and the write"), `LabViewComTests`.
+**It came once more (2026-12-30, ATM run 8), with this repair in place** (`docs/cold-build-atm-pc-cold-8.md` section 3).
+The check covered the write, but not a second change to the file after it: `StaleLoads` moved the WRITE TIME of rewritten files at the
+end of every tool call, of ANY call, and never asked whether LabVIEW held the file by then. `Parse Amount.vi` carried the time
+16:43:18.53, exactly 21 s after the composer's 16:42:57.53, and its folder had not changed since 16:43:05: a moved time, no write.
+
+Measured on a copy of that project with the main VI running and holding `Parse Amount.vi`:
+
+| changed under the held VI | panel helper, `lvai_layout_diagram route: "labview"` |
+|---|---|
+| nothing | reads it |
+| only the file's time, + 21 s | error 1013, "The front panel ... could not be loaded" |
+| the content | error 1013, the same |
+
+The time is now final before the file is in place (section 6), so it is one step with the write and with the check. Generating
+the VI against the running main VI, started 1.3 to 2.2 s after the generate call:
+
+| server | times moved on a file in place | dialog |
+|---|---|---|
+| before | 1 and 6 in two runs | none |
+| now | 0 in four runs (written in three, refused as `staleInMemory` in one) | none |
+
+**Not shown:** the DIALOG itself was not reproduced by either server; what was reproduced is the moved time and the error 1013
+it causes. Setting one constant to 2, 3 and 5 with a run after each still answers 2, 3 and 5. A write still goes through when the
+memory cannot be read or LabVIEW is not free in time, and the answer does not name it.
+
+Tests: `StaleInMemoryGuardTests` ("loaded between the check and the write"), `LabViewComTests`, `StaleLoadsTests`.
 
 ## 10. Not measured yet
 

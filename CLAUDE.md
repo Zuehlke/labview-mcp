@@ -44,17 +44,19 @@ called VI first, so no builder waits for another: a caller composed against a st
 link when the real VI replaces it (measured).
 SPAWN ONE AGENT PER MESSAGE, one of each type first, whatever the client says about parallel agents:
 in one message none reads another's prompt cache (0 of 7 against 4 of 7, +0.35 M cache write).
-Prompts are files (`prompts\<builder>.md`) written while the class agent works; a clean report
-gets no turn of its own. `docs/build-contract.md` §5a. A caller's run waits for real callees.
+NO PROMPT FILES, AND NO WAIT FOR TYPEDEFS (2026-12-30): `typedefs`, `notes` and `builders` stand in the contract,
+`mode=plan` answers `spawn` (agent, order, whole prompt), and ONE message starts `lvai_generate_contract_stubs` -
+typedefs and stubs - with the first agent. A clean report gets no turn of its own. `docs/build-contract.md` §5a. A caller's run waits for real callees.
 THE MAIN BUILDER GRAFTS BY ITSELF when `lvai_check_build_contract mode=callees` answers `ready` (its
 callees real, waited for in the server), not after the last report (35 s of ATM run 28); §8b.
-A terminal's `ctl` makes its stub BOUND: create the typedefs before the stubs (§9a). A CLASS
+A type named in `typedefs` makes its terminals BOUND, in the stub too (§9a). A CLASS
 MEMBER is stubbed as the member and listed in its class: create the classes
 before the stubs too, with no project open (§9f). So is a member of an EXISTING library, or of a
 class inside one (§9g); a nested library is still skipped.
 Test agents are spawned WITH the builders and named, with the VIs they test, in the contract's
 `testAgents` (else `forBuilder` refuses them; `writes` names their test VIs, one name once): a test VI generated against a stub keeps its link
-(measured), expectations come from the spec, and the suite runs once its subject is real (§9c).
+(measured), expectations come from the spec, and the suite runs once its subject is real (§9c). The CLOSING check runs ONE
+runner over all tests, not suite by suite (25 s against 38 s, 2026-12-30).
 `docs/build-contract.md` §9.
 
 **TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY** (the user's rule of 2026-11-11). A single
@@ -357,7 +359,8 @@ before generating, `lvai_generate_vi` answers `diagramSize`/`withinBudget` after
 is not done. Width follows the longest dependency chain - fold a SEQUENTIAL stretch into one subVI;
 height follows what sits in parallel. A helper that repeats one operation takes an ARRAY and knows
 nothing about the application (`Set Controls Disabled.vi`: references plus one boolean). A generated
-test VI has the same budget: about three cases per test VI. `docs/diagram-size.md`.
+test VI has the same budget, 10 % over allowed: about three cases per test VI. No constant decides a width: the composer
+wraps a string at 400 px and shows of an array what fits into 480 px (2026-12-30). `docs/diagram-size.md`.
 
 **Control references:** a bound reference is authorable -
 `<Node _name="VI Server Reference" element="<label>"/>` - so a GROUP is an array of REFERENCES,
@@ -632,7 +635,7 @@ are regenerated. A latched button stays latched in the delivered VI. A control A
   LabVIEW.
 - LabVIEW takes a rewritten VI of the SAME SIZE, written within about 15 s of the version it loaded,
   for that version - not in memory, no error, the OLD code runs (2026-12-15). The server moves the
-  file's time on (`StaleLoads`); a script of your own must do it too. `docs/labview-state.md` §6.
+  file's time on BEFORE the file is in place, never under a loaded VI (`StaleLoads`); a script of your own must do it too. `docs/labview-state.md` §6.
 - `pylv_rebuild` succeeding is not verification: read the value back after LabVIEW loaded AND
   saved the VI.
 - Heap text keeps LF line endings; `DefaultData` is MacRoman.

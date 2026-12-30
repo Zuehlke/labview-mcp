@@ -489,6 +489,14 @@ class Item:
 
     def __init__(self, kind, el, page, at, z):
         self.kind, self.el, self.page, self.at, self.z = kind, el, page, at, z
+        self.pane, self.token = 0, None         # the pane it lies in; what the trailers call it, once carried
+
+
+class Group:
+    """A `grouper`: its members are Items and Groups, its box fits them exactly (all 114 of NI's examples)."""
+
+    def __init__(self, el, page):
+        self.el, self.page, self.members, self.token = el, page, [], None
 
 
 KINDS = {"label": "text", "cosm": "shape", "multiCosm": "shape", "bigMultiCosm": "shape"}
@@ -496,10 +504,11 @@ KINDS = {"label": "text", "cosm": "shape", "multiCosm": "shape", "bigMultiCosm":
 
 class Panel:
     def __init__(self, fp):
-        self.items, self.panes, self.groups = [], 0, 0
+        self.items, self.panes, self.groups, self.root = [], 0, [], None
         root = fp.find("root/paneHierarchy") if fp is not None else None
         self.split = root is not None and root.get("class") == "splitter"
         if root is not None:
+            self.root = root
             self._pane(root, 0, 0)
 
     def _pane(self, p, top, left):
@@ -521,14 +530,17 @@ class Panel:
                 corner, t, l = (t, l), 0, 0
             self._zlist(p.find("zPlaneList"), None, top + t + v, left + l + h, corner=corner)
 
-    def _zlist(self, z, page, top, left, count=None, corner=(0, 0)):
+    def _zlist(self, z, page, top, left, count=None, corner=(0, 0), group=None):
         count = count if count is not None else [0]
         for o in z if z is not None else []:
             cls, ddo = o.get("class"), o.find("ddo")
             if cls == "grouper" and all(p.get("class") != "stdSubPanel" for p in parts(o)):
-                self.groups += 1
+                inner = Group(o, page)
                 t, l = bounds(o)[:2]
-                self._zlist(o.find("partsList"), page, top + t + corner[0], left + l + corner[1], count)
+                self._zlist(o.find("partsList"), page, top + t + corner[0], left + l + corner[1], count, group=inner)
+                self.groups.append(inner)       # inner ones first
+                if group is not None:
+                    group.members.append(inner)
                 continue
             t, l = bounds(ddo if ddo is not None else o)[:2]
             kind = "tab" if ddo is not None and ddo.get("class") == "tabControl" else \
@@ -536,6 +548,9 @@ class Panel:
             self.items.append(Item(kind, ddo if ddo is not None else o, page,
                                    (top + t, left + l) if ddo is not None else (top + t + corner[0], left + l + corner[1]),
                                    count[0]))
+            self.items[-1].pane = self.panes - 1
+            if group is not None:
+                group.members.append(self.items[-1])
             count[0] += 1
             if kind == "tab":
                 for i, p in enumerate(ddo.find("pageList") if ddo.find("pageList") is not None else []):
@@ -589,16 +604,15 @@ def not_carried(panel, names, carried=()):
                                 where(page, names)))
     for it in panel.items:
         if it.kind == "control":
-            deco = inside_clusters(it.el)
+            deco = [o for o in inside_clusters(it.el) if id(o) not in getattr(panel, "drawn_inside", ())]
             texts = [shown(raw_text(o)) for o in deco if o.get("class") == "label"]
             if deco:
                 out.append("inside %r: %s" % (names.get(it.el.get("uid"), "?"), ", ".join(
                     ["free text " + t for t in texts] +
                     (["%d drawn object(s)" % (len(deco) - len(texts))] if len(deco) > len(texts) else []))))
-    if panel.panes > 1:
-        out.append("%d panes with splitter bars: composed again the panel is one pane" % panel.panes)
-    if panel.groups:
-        out.append("%d group(s) of objects: composed again their members are single objects" % panel.groups)
+    lost = sum(g.token is None for g in panel.groups)
+    if lost:
+        out.append("%d group(s) of objects: composed again their members are single objects" % lost)
     return out
 
 
@@ -616,12 +630,18 @@ def raw_caption(info):
 #   <?lvmcp place [page="49:0"] at="87:16,40 91:60,40,h s0:120,8"?>     where the controls sit, front to back
 #   <?lvmcp paneltext [page=] z="0" bounds="t,l,b,r" text="..." [style="bold size:18"]?>
 #   <?lvmcp panelshape [page=] z="1" bounds="t,l,b,r" image="-303" [colours="fg,bg"]?>
+#   <?lvmcp panelshape [page=] z="2" bounds="t,l,b,r" picture="DSIM:<16 hex digits>"?>    a picture, by its content
+#   <?lvmcp picturesource from="C:\...\Main.vi"?>                    the VI that holds the pictures
 #   <?lvmcp tab uid="49" size="438,918" look="3332"?>
+#   <?lvmcp group [page=] members="87 z1 s0 g0"?>                   uids, drawn objects by z, sub panels, earlier groups
+#   <?lvmcp panes objects="87 z0;91 s0" fits="1:s0" tree="..."?>    splitter bars: the panes, first to last, what lies in each
+#                                                                      and which object fits its pane (alone: a panel of one pane)
 #
 # A position is the top left of a control's BODY (body_offset), in the panel or, with page=, in the tab control.
 
 TEXT_REC = "1114119,,17412,,-9"         # objFlags, textRec flags, mode, howGrow, image: the commonest free text
 CLEAR = "01000000"
+GROUP_FLAGS = "2048"
 TAB_FLAGS = "134283268,70778932"        # the tab control's own and its tab row's objFlags, 46 of 62
 TAB_PART = "fpdco/tabControl@%s/ctl/UnitUInt32"
 TAB_CLASS = "tabControl"
@@ -661,6 +681,22 @@ def style_of(fonts, lead, run):
     return " ".join(out + (["color:" + color] if color else []))
 
 
+def font_styles(bundle, el):
+    """`1=font:2;2=bold`: what the donor's font table holds under the numbers this part names. The number alone means
+    another font in the VI the part goes into (2026-12-29: the labels of the classic Booleans came bold and cut off)."""
+    ids = {int(e.text) for e in el.iter("fontid") if (e.text or "0").isdigit()} - {0}
+    sec = bundle.main.find("FTAB/Section") if ids else None
+    if sec is None:
+        return ""
+    fonts, lead = [f for f in sec if f.tag == "Font"], int(sec.get("Prop3") or 0)
+    out = []
+    for i in sorted(ids):
+        run = ET.Element("fontRun")
+        ET.SubElement(run, "fontid").text = str(i)
+        out.append("%d=%s" % (i, style_of(fonts, lead, run)))
+    return ";".join(out)
+
+
 def line_pictures(bundle):
     """{index: 12 bytes} of the LINES a front panel draws, read while the extracted bundle is still there. 254
     lines in 45 of NI's examples; one composed without its section makes the VI broken (Weather Simulator.vi,
@@ -671,6 +707,100 @@ def line_pictures(bundle):
             with open(os.path.join(bundle.dir, s.get("File")), "rb") as f:
                 out[s.get("Index")] = f.read()
     return {n: raw for n, raw in out.items() if len(raw) == 12}
+
+
+PICTURE_KINDS = ("DSIM", "MNGI")
+
+
+def panel_pictures(bundle):
+    """{ImageResID: (kind, bytes)} of the PICTURES pasted on a front panel, read while the extracted bundle is still
+    there: a section of DSIM, or of MNGI (a PNG), under the number the object names. 130 on NI's examples."""
+    want = {int(e.text) for z in bundle.fp.iter("SL__arrayElement") if z.get("class") == "cosm" and z.find("partID") is None
+            for e in z.findall("image/ImageResID") if (e.text or "").strip().isdigit() and int(e.text) > 0} \
+        if bundle.fp is not None else set()
+    out = {}
+    for kind in PICTURE_KINDS:
+        for s in bundle.main.findall(kind + "/Section"):
+            if s.get("Index") and int(s.get("Index")) in want and s.get("File"):
+                with open(os.path.join(bundle.dir, s.get("File")), "rb") as f:
+                    out.setdefault(int(s.get("Index")), (kind, f.read()))
+    return out
+
+
+def digest_of(data):
+    import hashlib
+    return hashlib.sha1(data).hexdigest()[:16]
+
+
+def picture_file(digest):
+    import tempfile
+    return os.path.join(tempfile.gettempdir(), "LabVIEWMCP", "panelpics", digest + ".bin")
+
+
+def keep_picture(data):
+    """A picture in the temp folder under the hash of its content, so a VI may be composed over the file that held it."""
+    out = picture_file(digest_of(data))
+    if not os.path.isfile(out) or os.path.getsize(out) != len(data):
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        part = "%s.%d" % (out, os.getpid())
+        with open(part, "wb") as f:
+            f.write(data)
+        os.replace(part, out)
+    return digest_of(data)
+
+
+def find_picture(digest, source, extract):
+    """The bytes of a picture: kept in the temp folder, else from the VI that held it, under whatever number. None: gone."""
+    kept = picture_file(digest)
+    if os.path.isfile(kept):
+        with open(kept, "rb") as f:
+            data = f.read()
+        if digest_of(data) == digest:
+            return data
+    if source and os.path.isfile(source):
+        for _, data in panel_pictures(extract(source)).values():
+            if keep_picture(data) == digest:
+                return data
+    return None
+
+
+def bare_tree(root):
+    """The panes and splitter bars alone, as text for a trailer: the heap's own elements without the objects, packed."""
+    import base64
+    import copy
+    import zlib
+    root = copy.deepcopy(root)
+    for p in [root] + list(root.iter()):
+        for fit in p.findall("growObj"):
+            p.remove(fit)               # names an object by its uid: fits= says which
+        z = p.find("zPlaneList")
+        if z is not None:
+            for o in list(z):
+                z.remove(o)
+        im = p.find("image/ImageResID")
+        if im is not None and (im.text or "").strip().isdigit() and int(im.text) > 0:
+            im.text = "0"               # a pane's own background picture stays behind
+        p.tail = None
+    for n, e in enumerate((e for e in root.iter() if e.get("uid")), start=1):
+        e.set("uid", str(n))            # they get numbers of their own (finish): the same panes give the same text
+    return base64.b64encode(zlib.compress(ET.tostring(root), 9)).decode("ascii")
+
+
+def pane_offsets(root):
+    """[(the pane, down, right)] in the order Panel reads them: what is added to an object's place to get the shown one."""
+    out = []
+
+    def walk(p, top, left):
+        t, l = bounds(p)[:2]
+        if p.get("class") == "splitter":
+            for half in ("topOrLeft", "botOrRight"):
+                if p.find(half) is not None:
+                    walk(p.find(half), top + t, left + l)
+        else:
+            h, v = [int(x) for x in (p.findtext("origin") or "0, 0").strip("() ").split(",")[:2]]
+            out.append((p, top + t + v, left + l + h))
+    walk(root, 0, 0)
+    return out
 
 
 def into_box(ends, height, width):
@@ -686,11 +816,11 @@ def into_box(ends, height, width):
     return out
 
 
-def trailers(panel, main, pictures, uids, subpanels, looks):
+def trailers(panel, main, pictures, uids, subpanels, looks, images=None, source=""):
     """(the lines after </VI>, the items they carry). `uids`: the ddo uids the export has an element for;
     `subpanels`: the uids of its sub panels in trailer order; `looks`: the tab control looks with a part."""
     import json
-    lines, carried = [], set()
+    lines, carried, images = [], set(), images or {}
     sec = main.find("FTAB/Section") if main is not None else None
     fonts = [f for f in sec if f.tag == "Font"] if sec is not None else []
     lead = int(sec.get("Prop3") or 0) if sec is not None else 0
@@ -723,74 +853,137 @@ def trailers(panel, main, pictures, uids, subpanels, looks):
         lines.append(line + ' colours="%s"?>' % ";".join(colours))
         tabs.add(it.el.get("uid"))
         carried.add(it)
+        it.token = it.el.get("uid")
+    def draw(it, where_, z, page):
+        """The line for a free text or a drawn object, True where one was written."""
+        t, l, b, r = bounds(it.el)
+        box = numbers((it.at[0], it.at[1], it.at[0] + b - t, it.at[1] + r - l))
+        if it.kind == "text" and it.el.find("textRec") is not None:
+            rec = it.el.find("textRec")
+            raw = raw_text(it.el)
+            runs = [x for x in (rec.find("fr") if rec.find("fr") is not None else [])]
+            line = '<?lvmcp paneltext%s z="%d" bounds="%s"' % (where_, z, box)
+            if len(runs) < 2 and (not runs or not runs[0].findtext("fontofst")
+                                  or not int(runs[0].findtext("fontofst"), 16)):
+                line += ' text="%s"' % attr(raw)
+                style = style_of(fonts, lead, runs[0] if runs else None)
+                line += ' style="%s"' % attr(style) if style else ""
+            else:
+                starts = [int(x.findtext("fontofst") or "0", 16) for x in runs]
+                segs = [[raw[:starts[0]], ""]] if starts[0] else []
+                for i, x in enumerate(runs):
+                    segs.append([raw[starts[i]:starts[i + 1] if i + 1 < len(runs) else None],
+                                 style_of(fonts, lead, x)])
+                line += ' segments="%s"' % attr(json.dumps(segs, ensure_ascii=False))
+            own = ",".join(x or "" for x in (it.el.findtext("objFlags"), rec.findtext("flags"), rec.findtext("mode"),
+                                             it.el.findtext("howGrow"), it.el.findtext("image/ImageResID")))
+            line += ' record="%s"' % own if own != TEXT_REC else ""
+            fill = "%s,%s" % (it.el.findtext("fgColor") or "", it.el.findtext("bgColor") or "")
+            lines.append(line + (' colours="%s"' % fill if fill != "%s,%s" % (CLEAR, CLEAR) else "") + "?>")
+            carried.add(it)
+            it.token = "z%d" % z
+            return True
+        elif it.kind == "shape" and it.el.get("class") == "cosm" and int(it.el.findtext("image/ImageResID") or 0) in images:
+            kind, data = images[int(it.el.findtext("image/ImageResID"))]
+            fill = "%s,%s" % (it.el.findtext("fgColor") or "", it.el.findtext("bgColor") or "")
+            lines.append('<?lvmcp panelshape%s z="%d" bounds="%s" picture="%s:%s" flags="%s"%s%s?>' % (
+                where_, z, box, kind, keep_picture(data), it.el.findtext("objFlags") or "0",
+                ' grow="%s"' % it.el.findtext("howGrow") if it.el.findtext("howGrow") else "",
+                ' colours="%s"' % fill if fill != "," else ""))
+            carried.add(it)
+            it.token = "z%d" % z
+            return True
+        elif it.kind == "shape" and it.el.get("class") == "cosm" \
+                and int(it.el.findtext("image/ImageResID") or 1) < 0:
+            # LabVIEW's own drawing, by its number; an embedded picture stays a note
+            line = pictures.get(it.el.findtext("image/ImageInternalsResID"))
+            if it.el.find("image/ImageInternalsResID") is not None and (line is None or " inside=" in where_):
+                return False
+            if line:
+                oy, ox = tab_at.get(page[0], (0, 0)) if page else (0, 0)
+                oy, ox = oy + it.at[0], ox + it.at[1]
+                ends = [v - (ox if i % 2 else oy) for i, v in enumerate(struct.unpack(">4h", line[4:]))]
+                line = ' line="%s:%s"' % (line[:4].hex(), numbers(into_box(ends, b - t, r - l)))
+            fill = "%s,%s" % (it.el.findtext("fgColor") or "", it.el.findtext("bgColor") or "")
+            lines.append('<?lvmcp panelshape%s z="%d" bounds="%s" image="%s" flags="%s"%s%s%s?>' % (
+                where_, z, box, it.el.findtext("image/ImageResID"), it.el.findtext("objFlags") or "0",
+                ' grow="%s"' % it.el.findtext("howGrow") if it.el.findtext("howGrow") else "",
+                ' colours="%s"' % fill if fill != "," else "", line or ""))
+            carried.add(it)
+            it.token = "z%d" % z
+            return True
+        return False
+
     frames = {}
     for it in panel.items:
         if it.page is None or it.page[0] in tabs:
             frames.setdefault(it.page, []).append(it)
-    placed = []
+    placed, drawn_inside = [], set()
     for page, items in frames.items():
         where_ = "" if page is None else ' page="%s:%d"' % page
         at, inside, z = [], [], -1
         for it in items:
             before, z = len(carried) + len(at), z + 1       # its place among what is carried
-            t, l, b, r = bounds(it.el)
-            box = numbers((it.at[0], it.at[1], it.at[0] + b - t, it.at[1] + r - l))
-            if it.kind == "text" and it.el.find("textRec") is not None:
-                rec = it.el.find("textRec")
-                raw = raw_text(it.el)
-                runs = [x for x in (rec.find("fr") if rec.find("fr") is not None else [])]
-                line = '<?lvmcp paneltext%s z="%d" bounds="%s"' % (where_, z, box)
-                if len(runs) < 2 and (not runs or not runs[0].findtext("fontofst")
-                                      or not int(runs[0].findtext("fontofst"), 16)):
-                    line += ' text="%s"' % attr(raw)
-                    style = style_of(fonts, lead, runs[0] if runs else None)
-                    line += ' style="%s"' % attr(style) if style else ""
-                else:
-                    starts = [int(x.findtext("fontofst") or "0", 16) for x in runs]
-                    segs = [[raw[:starts[0]], ""]] if starts[0] else []
-                    for i, x in enumerate(runs):
-                        segs.append([raw[starts[i]:starts[i + 1] if i + 1 < len(runs) else None],
-                                     style_of(fonts, lead, x)])
-                    line += ' segments="%s"' % attr(json.dumps(segs, ensure_ascii=False))
-                own = ",".join(x or "" for x in (it.el.findtext("objFlags"), rec.findtext("flags"), rec.findtext("mode"),
-                                                 it.el.findtext("howGrow"), it.el.findtext("image/ImageResID")))
-                line += ' record="%s"' % own if own != TEXT_REC else ""
-                fill = "%s,%s" % (it.el.findtext("fgColor") or "", it.el.findtext("bgColor") or "")
-                lines.append(line + (' colours="%s"' % fill if fill != "%s,%s" % (CLEAR, CLEAR) else "") + "?>")
-                carried.add(it)
-            elif it.kind == "shape" and it.el.get("class") == "cosm" \
-                    and int(it.el.findtext("image/ImageResID") or 1) < 0:
-                # LabVIEW's own drawing, by its number; an embedded picture stays a note
-                line = pictures.get(it.el.findtext("image/ImageInternalsResID"))
-                if line is None and it.el.find("image/ImageInternalsResID") is not None:
-                    z = before - 1
-                    continue
-                if line:
-                    oy, ox = tab_at.get(page[0], (0, 0)) if page else (0, 0)
-                    oy, ox = oy + it.at[0], ox + it.at[1]
-                    ends = [v - (ox if i % 2 else oy) for i, v in enumerate(struct.unpack(">4h", line[4:]))]
-                    line = ' line="%s:%s"' % (line[:4].hex(), numbers(into_box(ends, b - t, r - l)))
-                fill = "%s,%s" % (it.el.findtext("fgColor") or "", it.el.findtext("bgColor") or "")
-                lines.append('<?lvmcp panelshape%s z="%d" bounds="%s" image="%s" flags="%s"%s%s%s?>' % (
-                    where_, z, box, it.el.findtext("image/ImageResID"), it.el.findtext("objFlags") or "0",
-                    ' grow="%s"' % it.el.findtext("howGrow") if it.el.findtext("howGrow") else "",
-                    ' colours="%s"' % fill if fill != "," else "", line or ""))
-                carried.add(it)
+            if it.kind in ("text", "shape") and draw(it, where_, z, page):
+                pass
+            elif it.kind == "shape" and it.el.get("class") == "cosm" and int(it.el.findtext("image/ImageResID") or 1) < 0:
+                z = before - 1
+                continue
             elif it.kind in ("control", "tab") and it.el.get("uid") in uids:
                 dy, dx = body_offset(it.el)
                 at.append("%s:%s" % (it.el.get("uid"), geometry(it.el, (it.at[0] + dy, it.at[1] + dx))))
-                inside += inner_geometry(it.el, it.el.get("uid"), bounds(it.el)[:2])
+                # a cluster's fields count from the PANEL, also where it lies on a page: without the tab's own place each
+                # round trip moved them by it (2026-12-30, every such cluster of NI's examples)
+                oy, ox = tab_at.get(page[0], (0, 0)) if page else (0, 0)
+                t, l = bounds(it.el)[:2]
+                inside += inner_geometry(it.el, it.el.get("uid"), (t + oy, l + ox))
+                it.token = it.el.get("uid")
+                radio = any(p.get("class") == "radioClust" for p in [it.el] + parts(it.el))     # an enum in AIXML: nothing to put it into
+                for k, own in enumerate(it.el.iter("zPlaneList") if it.kind == "control" and not radio else ()):
+                    for n, o in enumerate(own):     # a free text or a box INSIDE a cluster, at its own place in there
+                        if o.get("class") in KINDS and o.find("partID") is None:
+                            x = Item(KINDS[o.get("class")], o, None, bounds(o)[:2], n)
+                            if draw(x, ' inside="%s:%d"' % (it.el.get("uid"), k), n, None):
+                                drawn_inside.add(id(o))
             elif it.kind == "subpanel":
                 uid = next((p.get("uid") for p in parts(it.el) if p.get("class") == "stdSubPanel"), None)
                 if uid in subpanels:
-                    at.append("s%d:%d,%d" % (subpanels.index(uid), it.at[0], it.at[1]))
+                    it.token = "s%d" % subpanels.index(uid)
+                    at.append("%s:%d,%d" % (it.token, it.at[0], it.at[1]))
                     carried.add(it)
             z -= len(carried) + len(at) == before
         if at:
             placed.append('<?lvmcp place%s at="%s"?>' % (where_, " ".join(at + inside)))
+    panel.drawn_inside = drawn_inside
     # the places matter where something else on the panel refers to them; without, a document stays as it was
     if not tabs_on():
         carried = {it for it in carried if it.page is None and it.kind != "tab"}
+    if any(' picture="' in line for line in lines) and source:
+        lines.append('<?lvmcp picturesource from="%s"?>' % attr(source))
+    n = 0
+    for g in panel.groups:
+        own = [m.token for m in g.members if m.token]
+        if len(own) > 1 and (g.page is None or tabs_on() and g.page[0] in tabs):
+            g.token, n = "g%d" % n, n + 1
+            grow = g.el.findtext("howGrow")
+            lines.append('<?lvmcp group%s members="%s"%s%s?>' % (
+                "" if g.page is None else ' page="%s:%d"' % g.page, " ".join(own),
+                ' flags="%s"' % g.el.findtext("objFlags") if g.el.findtext("objFlags") != GROUP_FLAGS else "",
+                ' grow="%s"' % grow if grow else ""))
+    fits = []
+    for i, (p, _, _) in enumerate(pane_offsets(panel.root) if panel.root is not None else []):
+        big = p.find("growObj")         # LabVIEW's Fit Control to Pane: the control's ddo, or the sub panel itself
+        it = next((it for it in panel.items if big is not None and it.token and it.page is None and (
+            it.el.get("uid") == big.get("uid") or any(x.get("uid") == big.get("uid") for x in parts(it.el)))), None)
+        if it is not None:
+            fits.append("%d:%s" % (i, it.token))
+    fits = ' fits="%s"' % " ".join(fits) if fits else ""
+    if panel.panes > 1:
+        lines.append('<?lvmcp panes objects="%s"%s tree="%s"?>' % (";".join(
+            " ".join(it.token for it in panel.items if it.page is None and it.pane == i and it.token)
+            for i in range(panel.panes)), fits, bare_tree(panel.root)))
+    elif fits:
+        lines.append("<?lvmcp panes%s?>" % fits)
     return placed + lines, carried
 
 
@@ -799,8 +992,8 @@ def trailers(panel, main, pictures, uids, subpanels, looks):
 def read_trailers(tail):
     """What the trailers after </VI> say: {"place": [...], "paneltext": [...], ...}, one dict of attributes each."""
     import html
-    out = {"place": [], "paneltext": [], "panelshape": [], "tab": []}
-    for m in re.finditer(r"<[?]lvmcp\s+(place|paneltext|panelshape|tab)\s+(.*?)\s*[?]>", tail, re.S):
+    out = {"place": [], "paneltext": [], "panelshape": [], "tab": [], "picturesource": [], "group": [], "panes": []}
+    for m in re.finditer(r"<[?]lvmcp\s+(place|paneltext|panelshape|tab|picturesource|group|panes)\s+(.*?)\s*[?]>", tail, re.S):
         body = m.group(2)
         if re.sub(r'\w+="[^"]*"', "", body).strip():
             raise ValueError("<?lvmcp %s %s?>: write every setting as key=\"value\"" % (m.group(1), body[:80]))
@@ -957,7 +1150,9 @@ LINES = ("-233", "-235", "-501", "-502", "-503", "-504")
 
 def shape(c, a):
     import xml.etree.ElementTree as ET
-    if not re.fullmatch(r"-\d+", a.get("image", "")):
+    if a.get("picture"):
+        a = dict(a, image=picture_number(c, a["picture"]))
+    elif not re.fullmatch(r"-\d+", a.get("image", "")):
         raise ValueError("image=%r is none of LabVIEW's own drawings (a negative number)" % a.get("image"))
     e = ET.Element("SL__arrayElement", {"class": "cosm", "uid": str(c.alloc())})
     sub(e, "objFlags", a.get("flags") or "1")
@@ -982,6 +1177,26 @@ def shape(c, a):
         if v:
             sub(e, tag, v)
     return e
+
+
+def picture_number(c, ref):
+    """The section number in this VI of a picture named `DSIM:<hash>`; "0", an empty box, where it is found nowhere."""
+    import aixml2vi
+    kind, _, digest = ref.partition(":")
+    if kind not in PICTURE_KINDS or not re.fullmatch("[0-9a-f]{16}", digest):
+        raise ValueError("picture=%r is not \"DSIM:\" or \"MNGI:\" and 16 hex digits" % ref)
+    source = next((unesc(a.get("from", "")) for a in c.panel_given.get("picturesource", [])), None)
+    data = find_picture(digest, source, lambda p: lvheap.Bundle(aixml2vi._extract_callee(p)))
+    if data is None:
+        c.report.append("NOTE: a picture of the front panel (%s) is left out: %s does not hold it any more" % (ref, source or "no file"))
+        return "0"
+    hx = ("MNGI:" if kind == "MNGI" else "") + data.hex().upper()
+    c.images = getattr(c, "images", {})
+    n = next((i for i, h in c.images.items() if h == hx), None)
+    if n is None:
+        n = max([1] + list(c.images)) + 1
+        c.images[n] = hx
+    return str(n)
 
 
 def shape_tab(c, ddo, a, labels, selected, text_width):
@@ -1141,17 +1356,27 @@ def arrange(c, given, move):
     once every absolute coordinate inside the objects is final."""
     fps, subs = getattr(c, "fp_by_uid", {}), getattr(c, "subpanel_list", [])
     c.on_page = {}
+    c.tokens, c.pane_tree, c.panel_corner = {}, None, (0, 0)
     if not (given["place"] or given["paneltext"] or given["panelshape"]):
         return
     # the places are as SHOWN (Panel._pane); an authored window makes the pane start at (0, 0), the skeleton's
     # own starts under a tool bar, and what is no control counts from there
     pane = c.fp.find("root/paneHierarchy")
     corner = (0, 0) if c.window_geometry else tuple(-x for x in bounds(pane)[:2])
+    lies, offsets = {}, []              # what lies in which pane; a pane is a frame of its own
+    for a in [a for a in given["panes"][:1] if a.get("tree")]:
+        c.pane_tree = tree_of(a.get("tree", ""))
+        offsets = pane_offsets(c.pane_tree)
+        lies = {t: i for i, own in enumerate(a.get("objects", "").split(";")[:len(offsets)]) for t in own.split()}
+        corner = (0, 0)
+    c.panel_corner = corner
     tabs = {a.get("uid"): fps[a.get("uid")] for a in given["tab"]
             if a.get("uid") in fps and fps[a.get("uid")].find("ddo").get("class") == TAB_CLASS}
 
-    def frame(page, what, control=True):
+    def frame(page, what, control=True, token=None):
         """(top, left) of the page's tab control, or None where the document has the page no more."""
+        if page is None and offsets:
+            return tuple(-x for x in offsets[lies.get(token, 0)][1:])
         if page is None:
             return (0, 0) if control else corner
         tab = tabs.get(page[0])
@@ -1172,7 +1397,7 @@ def arrange(c, given, move):
             o = (subs[int(m.group(2))] if int(m.group(2)) < len(subs) else None) if m.group(1) else fps.get(m.group(2))
             if o is None:
                 continue                # deleted by the edit
-            at = frame(page, "a control", o.find("ddo") is not None)
+            at = frame(page, "a control", o.find("ddo") is not None, m.group(1) + m.group(2))
             if at is None:
                 continue
             obj = o.find("ddo") if o.find("ddo") is not None else o
@@ -1191,11 +1416,14 @@ def arrange(c, given, move):
             t, l = bounds(obj)[:2]
             move(obj, at[0] + int(m.group(4)) - dy - t, at[1] + int(m.group(5)) - dx - l)
             order.setdefault(page, []).append(o)
+            c.tokens[page, m.group(1) + m.group(2)] = o
     drawn = []
     for kind, make in (("paneltext", text_label), ("panelshape", shape)):
         for a in given[kind]:
+            if a.get("inside"):
+                continue                    # into its cluster, once that is laid out (finish)
             page = page_of(a)
-            at = frame(page, "a text" if kind == "paneltext" else "a line or box", False)
+            at = frame(page, "a text" if kind == "paneltext" else "a line or box", False, "z" + (a.get("z") or "0"))
             if at is None:
                 continue
             e = make(c, a)
@@ -1206,13 +1434,15 @@ def arrange(c, given, move):
                 c.piccs[int(n)] = shift(c.piccs[int(n)], *at)
             order.setdefault(page, [])
             drawn.append((page, int(a.get("z") or 0), e))
+            c.tokens[page, "z" + (a.get("z") or "0")] = e
     for page, z, e in sorted(drawn, key=lambda d: d[1]):
         order[page].insert(z, e)
     # controls the edit ADDED go below everything, in the composer's two columns, and in front
     known = {id(o) for objs in order.values() for o in objs}
+    c.pane_of = {id(o): lies.get(t, 0) for (p, t), o in c.tokens.items() if p is None}
     new = [o for o in c.pane_z if id(o) not in known]
     low = max([absolute(o)[2] - (0 if o.find("ddo") is not None or p is not None else corner[0])
-               for p, objs in order.items() for o in objs] or [0])
+               for p, objs in order.items() for o in objs if p is not None or not c.pane_of.get(id(o), 0)] or [0])
     y = {}
     for o in reversed(new):
         obj = o.find("ddo") if o.find("ddo") is not None else o
@@ -1251,12 +1481,112 @@ def to_pages(c):
                                                           max(b[2] for b in boxes), max(b[3] for b in boxes)))
     if getattr(c, "on_page", None):
         c.pane_z.set("elements", str(len(c.pane_z)))    # it counted what is on the pages now: 44 for the 2 left
-    # the pictures are numbered in HEAP ORDER (renumber_piccs says what happened otherwise), which has just changed
+    if getattr(c, "on_page", None):
+        renumber(c)
+
+
+def renumber(c):
+    """The pictures are numbered in HEAP ORDER (renumber_piccs says what happened otherwise), which has just changed."""
     piccs = getattr(c, "piccs", None)
-    if piccs and getattr(c, "on_page", None):
+    if piccs:
         refs = [e for heap in (c.fp, c.bd) for e in heap.iter("ImageInternalsResID") if (e.text or "").strip().isdigit()
                 and int(e.text) in piccs]
         fresh = {n: piccs[int(e.text)] for n, e in enumerate(refs, start=2)}
         for n, e in enumerate(refs, start=2):
             e.text = str(n)
         c.piccs = fresh
+
+
+def tree_of(text):
+    """What bare_tree packed."""
+    import base64
+    import zlib
+    try:
+        root = ET.fromstring(zlib.decompress(base64.b64decode(text)))
+        assert root.tag == "paneHierarchy" and pane_offsets(root)
+    except Exception:
+        raise ValueError("<?lvmcp panes?>: tree= is not the one an export wrote - copy it as it is, or leave the line out")
+    return root
+
+
+def finish(c):
+    """The panel's panes and its groups, once every object is in its place and the window has its size."""
+    for kind, make in (("paneltext", text_label), ("panelshape", shape)):
+        for a in sorted((a for a in c.panel_given.get(kind, []) if a.get("inside")), key=lambda a: int(a.get("z") or 0)):
+            uid, _, k = a["inside"].partition(":")
+            ddo = next((d for d in c.fp.iter("ddo") if d.get("uid") == uid), None)
+            within = list(ddo.iter("zPlaneList")) if ddo is not None else []
+            if k.isdigit() and int(k) < len(within):        # fewer: the edit took the cluster or its fields away
+                own = within[int(k)]
+                own.insert(min(int(a.get("z") or 0), len(own)), make(c, a))
+                own.set("elements", str(len(own)))
+    tree = getattr(c, "pane_tree", None)
+    lists = [c.pane_z] + [p.find("zPlaneList") for o in c.pane_z if o.find("ddo") is not None for p in o.iter("SL__arrayElement")
+                          if p.find("zPlaneList") is not None and p.get("class") == "page"]
+    if tree is not None:
+        for e in [tree] + list(tree.iter()):
+            if e.get("uid"):
+                e.set("uid", str(c.alloc()))
+        root = c.fp.find("root")
+        old = root.find("paneHierarchy")
+        objs = list(c.pane_z)
+        root.insert(list(root).index(old), tree)
+        root.remove(old)
+        panes = [p for p, _, _ in pane_offsets(tree)]
+        lists = lists[1:]
+        for i, p in enumerate(panes):
+            own = [o for o in objs if c.pane_of.get(id(o), 0) == i]
+            z = p.find("zPlaneList")
+            if z is None and own:
+                z = ET.Element("zPlaneList")
+                p.insert(next((k for k, x in enumerate(p) if x.tag in ("image", "paneFlags", "minPaneSize", "origin", "docBounds")),
+                              len(p)), z)
+            if z is not None:
+                z.extend(own)
+                z.set("elements", str(len(z)))
+                lists.append(z)
+        c.pane_z = lists[-1] if lists else c.pane_z
+    panes = [p for p, _, _ in pane_offsets(c.fp.find("root/paneHierarchy"))]
+    for item in (c.panel_given["panes"][0].get("fits", "") if c.panel_given.get("panes") and getattr(c, "tokens", None) else "").split():
+        i, _, token = item.partition(":")
+        o = c.tokens.get((None, token))
+        if o is None or not i.isdigit() or int(i) >= len(panes):
+            continue                    # deleted by the edit
+        big = o.find("ddo") if o.find("ddo") is not None else next((p for p in parts(o) if p.get("class") == "stdSubPanel"), o)
+        p = panes[int(i)]
+        e = ET.Element("growObj", {"uid": big.get("uid")})
+        p.insert(list(p).index(p.find("zPlaneList")) + 1, e)
+    made = {}
+    for i, a in enumerate(c.panel_given.get("group", []) if getattr(c, "tokens", None) else []):
+        page = page_of(a)
+        objs = {id(o): o for o in (made.get(t) if t[:1] == "g" else c.tokens.get((page, t)) for t in a.get("members", "").split())
+                if o is not None}
+        home = next((z for z in lists if any(id(o) in objs for o in z)), None)
+        own = [o for o in home if id(o) in objs] if home is not None else []
+        if len(own) < 2:
+            continue                    # the edit took the others away
+        # a control's bounds are the shown ones, what is no control counts from the pane's corner (arrange)
+        corner = c.panel_corner if page is None else (0, 0)
+
+        def box(o):
+            obj = o.find("ddo") if o.find("ddo") is not None else o
+            dy, dx = (0, 0) if obj is not o else corner
+            t, l, b, r = bounds(obj)
+            return obj, (t - dy, l - dx, b - dy, r - dx)
+        boxes = [box(o) for o in own]
+        t, l, b, r = (f(x[1][k] for x in boxes) for k, f in enumerate((min, min, max, max)))
+        g = ET.Element("SL__arrayElement", {"class": "grouper", "uid": str(c.alloc())})
+        sub(g, "objFlags", a.get("flags") or GROUP_FLAGS)
+        if a.get("grow"):
+            sub(g, "howGrow", a["grow"])
+        sub(g, "bounds", lvheap.fmt_bounds((t + corner[0], l + corner[1], b + corner[0], r + corner[1])))
+        members = sub(g, "partsList", elements=str(len(own)))
+        home.insert(list(home).index(own[0]), g)
+        for o, (obj, (ot, ol, ob, or_)) in zip(own, boxes):
+            home.remove(o)
+            obj.find("bounds").text = lvheap.fmt_bounds((ot - t, ol - l, ob - t, or_ - l))
+            members.append(o)
+        home.set("elements", str(len(home)))
+        made["g%d" % i] = g
+    if tree is not None or made:
+        renumber(c)

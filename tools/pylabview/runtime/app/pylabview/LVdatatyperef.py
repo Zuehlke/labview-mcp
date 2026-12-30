@@ -58,6 +58,7 @@ class REFNUM_TYPE(enum.IntEnum):
     DataValueRef =	32
     FIFORef =	33
     TDMSFile =	34
+    DotNetCore =	39
 
 
 class LV_INTERNAL_REFNUM_TYPE_NAMES(LVheap.ENUM_TAGS):
@@ -101,6 +102,7 @@ class LV_INTERNAL_REFNUM_TYPE_NAMES(LVheap.ENUM_TAGS):
     DataValueRef =	REFNUM_TYPE.DataValueRef
     FIFORef =	REFNUM_TYPE.FIFORef
     TDMSFile =	REFNUM_TYPE.TDMSFile
+    DotNetCore =	REFNUM_TYPE.DotNetCore
 
 
 class RefnumBase:
@@ -1369,6 +1371,7 @@ def newTDObjectRef(vi, blockref, td_obj, reftype, po):
         REFNUM_TYPE.UsrDefndTag: RefnumUsrDefndTag,
         REFNUM_TYPE.EventReg: RefnumEventReg,
         REFNUM_TYPE.DotNet: RefnumDotNet,
+        REFNUM_TYPE.DotNetCore: RefnumDotNet,
         REFNUM_TYPE.UserEvent: RefnumUserEvent,
         REFNUM_TYPE.Callback: RefnumCallback,
         REFNUM_TYPE.UsrDefTagFlt: RefnumUsrDefTagFlt,

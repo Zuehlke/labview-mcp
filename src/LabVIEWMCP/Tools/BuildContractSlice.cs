@@ -55,7 +55,7 @@ internal static class BuildContractSlice
                         // into its AIXML's ctl= (the contract names it relative to the root), a
                         // backslash as \5C: two of eight agents copied the plain path and were refused
                         // (`controlLookRefused`, ATM run 46)
-                        if (terminal is JsonObject to && to["ctl"] is not null
+                        if (terminal is JsonObject to
                             && vi.Terminals.FirstOrDefault(x => x.Name == (string?)to["name"])?.Ctl is { } ctl)
                             to["ctl"] = ctl.Replace(@"\", @"\5C");
                     }
@@ -123,6 +123,7 @@ internal static class BuildContractSlice
         var json = new JsonObject
         {
             ["builder"] = builder,
+            ["brief"] = Brief(doc, builder, mine, subjects.Count > 0),
             ["project"] = doc.Project,
             ["panePattern"] = doc.PanePattern,
             ["vis"] = entries,
@@ -154,6 +155,75 @@ internal static class BuildContractSlice
         }
         if (messages.Count > 0) json["messages"] = messages;
         return new Result(json, names);
+    }
+
+    /// <summary>
+    /// What the agent is told, in place of a prompt file (2026-12-30). In ATM run cold-7 the first agent
+    /// started 95 s after the contract was valid, and writing seven prompts was most of that; what they
+    /// said was the same for every application, except for what is now the contract's `notes`.
+    /// </summary>
+    internal static string Brief(BuildContract.Document doc, string builder, IReadOnlyList<BuildContract.Vi> mine, bool tests)
+    {
+        var entry = doc.Builders.GetValueOrDefault(builder);
+        string At(string name) => Path.Combine(doc.Root, name);
+        var lines = new List<string>
+        {
+            "- Open, close and edit NO project: the orchestrator does that." +
+            (doc.Project is { Length: > 0 } project ? $" projectPath is {At(project)}." : ""),
+            "- The stubs of your callees and the typedefs are written while you read this: generate against them " +
+            "without asking first. Only a refusal that names a missing file is a reason to wait 10 s and try again.",
+            $"- Scratch files only in {At(Path.Combine("Scratch", builder))}. Look at no other build of this application.",
+            "- Number text uses a decimal POINT in every region.",
+        };
+        var given = new[] { "spec.txt", "panel.xml" }.Select(At).Where(File.Exists).ToList();
+        if (given.Count > 0)
+            lines.Add($"- Given: {string.Join(", ", given)}. An entry's `purpose` decides where the two differ.");
+        if (mine.Any(v => v.Kind == BuildContract.KindSupplied))
+            lines.Add("- A SUPPLIED VI is yours and its panel survives: compose the scaffold in your scratch folder at once, " +
+                      "then mode=callees until `ready`, then graft with route \"file\".");
+        if (mine.Any(v => v.Kind == BuildContract.KindNew))
+            lines.Add("- Generate your new VIs with ONE lvai_generate_vis, run each with inputSetsJson and expectJson from " +
+                      "its `purpose`, then mode=verify. One that reaches another builder's VIs is run once mode=callees says `ready`.");
+        if (tests)
+        {
+            var folder = At(entry?.Folder ?? Path.Combine("Tests", builder));
+            lines.Add($"- You TEST `tests` and change none of them. Test VIs and their runner go into {folder}; expected values " +
+                      "come from `purpose` and the spec, never from the code. Generate everything against the stubs, " +
+                      "leaveProjectOpen: true, then mode=callees until `ready`, then run your suite. A failure that is the " +
+                      "subject's: report subject, input, expected, actual. Cases run in parallel, so each file case works on its own copy.");
+        }
+        if (doc.Notes is { Length: > 0 }) lines.Add(doc.Notes.Trim());
+        if (entry?.Notes is { Length: > 0 }) lines.Add(entry.Notes.Trim());
+        lines.Add("- Report in at most 15 lines: the result, what was not checked, what cost you time.");
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// The agents to spawn, each with the prompt to pass, in spawning order: one of each agent type
+    /// first, so a later one of a type reads its prompt prefix from the cache; within a type the one
+    /// with the most work (a supplied VI, then the number of VIs) first.
+    /// </summary>
+    internal static JsonArray Spawns(BuildContract.Document doc, string contractPath)
+    {
+        var agents = doc.BuilderNames.Select(name =>
+        {
+            var mine = doc.Vis.Where(v => string.Equals(v.Builder, name, StringComparison.OrdinalIgnoreCase)).ToList();
+            var tests = doc.TestAgents.Any(t => string.Equals(t.Builder, name, StringComparison.OrdinalIgnoreCase));
+            return (Name: name,
+                    Agent: doc.Builders.GetValueOrDefault(name)?.Agent
+                           ?? (tests && mine.Count == 0 ? "labview-caraya-unit-test" : "labview-vi-generator"),
+                    Work: mine.Count + (mine.Any(v => v.Kind == BuildContract.KindSupplied) ? 1000 : 0));
+        }).ToList();
+        return [.. agents.GroupBy(a => a.Agent)
+            .SelectMany(g => g.OrderByDescending(a => a.Work).Select((a, i) => (a, i)))
+            .OrderBy(x => x.i > 0).ThenByDescending(x => x.a.Work)
+            .Select(x => (JsonNode)new JsonObject
+            {
+                ["builder"] = x.a.Name,
+                ["agent"] = x.a.Agent,
+                ["prompt"] = $"Build contract: {contractPath}. Your builder name: {x.a.Name}. Call lvai_check_build_contract " +
+                             $"mode=plan forBuilder={x.a.Name} first; `slice.brief` is your task.",
+            })];
     }
 
     /// <summary>

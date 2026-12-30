@@ -145,8 +145,16 @@ internal sealed class MalleableTools
                     + $"kept at {bundleDirectory}.", bundleDirectory);
 
             // ---------------------------------------------------------------- 5. rebuild
-            var rebuild = await PyLabview.RunAsync(bundleTool, bundleTool.ReadRsrcPy,
-                ["-c", "-m", mainXml, "-i", vim], Rpc.ClampToolWait(timeoutSeconds), ct);
+            // beside its place and renamed over it, with its final write time (ViSwap)
+            var part = ViSwap.PartOf(vim);
+            PyLabview.Run rebuild;
+            try
+            {
+                rebuild = await PyLabview.RunAsync(bundleTool, bundleTool.ReadRsrcPy,
+                    ["-c", "-m", mainXml, "-i", part], Rpc.ClampToolWait(timeoutSeconds), ct);
+                if (rebuild.ExitCode == 0) ViSwap.Into(part, vim);
+            }
+            finally { ViSwap.TryDelete(part); }
             steps.Add(new JsonObject
             {
                 ["step"] = "rebuild",

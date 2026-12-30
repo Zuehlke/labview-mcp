@@ -24,9 +24,10 @@ public sealed class SharedStateTests : IDisposable
         StaleLoads.Note(vi);
 
         StaleLoads.ForgetMemory();
-        File.WriteAllText(vi, "BBBB");
-        File.SetLastWriteTimeUtc(vi, loaded.AddSeconds(2));
-        StaleLoads.SettleAll();
+        var part = Path.Combine(folder, "A.part");
+        File.WriteAllText(part, "BBBB");
+        File.SetLastWriteTimeUtc(part, loaded.AddSeconds(2));
+        ViSwap.Into(part, vi);
 
         Assert.True(File.GetLastWriteTimeUtc(vi) - loaded > StaleLoads.Window);
     }
@@ -41,7 +42,7 @@ public sealed class SharedStateTests : IDisposable
         {
             StaleLoads.ForgetMemory();
             NetworkPaths.Enter(null);
-            StaleLoads.SettleAll();
+            StaleLoads.Note(Path.Combine(folder, "B.vi"));
             Assert.Empty(NetworkPaths.Refused());
         }
         finally

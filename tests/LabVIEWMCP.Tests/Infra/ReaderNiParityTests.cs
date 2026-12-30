@@ -111,16 +111,16 @@ public sealed class ReaderNiParityTests : IDisposable
     [InlineData(@"Collections\Map Collection - Word Counting.vi", "196", "type", "map{string.word,uint64.count}", false)]
     // an OPTIONAL pane slot (flags 0) and a .NET refnum control
     [InlineData(@"DQMH Consortium\DQMH Fundamentals - Thermal Chamber\Libraries\Thermal Chamber Controller_DQMH\Start Module.vi", "1817", "connection", "optional", false)]
-    [InlineData(@"Connectivity\Dot NET\support\Callback - EventHappened.vi", "87", "type", "ref{DotNet}", false)]
+    [InlineData(@"Connectivity\Dot NET\support\Callback - EventHappened.vi", "87", "type", "ref{DotNet}{EventExample.DataWatcher", true)]   // its class is ours, 2026-12-30
     // sixth round: a tunnel fed by the wire that also feeds an event timeout, a second element
     // of an array In Place pair, Build Map
     [InlineData(@"Connectivity\Web Services\Weather Monitor\Client\Wait\Wait Message Loop.vi", "1026", "inputs", "value:909.value", false)]
     [InlineData(@"Channels\Replacing The Function At The Heart Of An Algorithm At Run Time\Bubble Sort Person Array Using Channel Closure.vi", "832", "inputs", "element:755. y',element:", true)]
     [InlineData(@"Collections\Map Collection - Comparing Test Results.vi", "190", "_name", "Build Map", false)]
-    // seventh round: a Timed Loop, its data node's net named after the first consumer, a Stacked
-    // Sequence with its tunnels
+    // seventh round: a Timed Loop, a Stacked Sequence with its tunnels. NI names the net of a data node after its first
+    // consumer (228.value); ours names the node since 2026-12-30, which carries it
     [InlineData(@"Structures\Timed Loop\Timed Loop Abort.vi", "216", "_name", "Timed Loop", false)]
-    [InlineData(@"Structures\Timed Loop\Timed Loop Abort.vi", "228", "selectin", "228.value", false)]
+    [InlineData(@"Structures\Timed Loop\Timed Loop Abort.vi", "228", "selectin", "220.Wakeup Reason", false)]
     [InlineData(@"JKI\EasyXML\Read RSS Feed.vi", "366", "inputs", "value:513.data", false)]
     // a reference to a subpanel is typed, with no element
     [InlineData(@"MGI\Panel Manager\Basic Panel Actors\Composite User Interface\Composite User Interface\Actor Core.vi", "1336", "type", "{LV.SubPanel}", false)]

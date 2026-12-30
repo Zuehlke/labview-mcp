@@ -1328,16 +1328,22 @@ internal sealed class BulkTools
     {
         var watch = Stopwatch.StartNew();
         DiagramSize.ChainResult? chain = null;
+        var testVi = false;
         // no AIXML where the VI comes from another tool (lvai_wire_dynamic_events): no chain
         if (aixmlPath is not null)
-            try { chain = DiagramSize.Chain(await File.ReadAllTextAsync(aixmlPath, ct)); }
+            try
+            {
+                var text = await File.ReadAllTextAsync(aixmlPath, ct);
+                chain = DiagramSize.Chain(text);
+                testVi = DiagramSize.IsTestVi(text);
+            }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var running = LabViewCom.RunningPids();
         var (measured, png) = await (MeasureDiagram?.Invoke(viPath, timeoutSeconds, ct)
             ?? (overCom
                 ? RenderTools.TopLevelSizeOverComAsync(viPath, timeoutSeconds, ct)
                 : new RenderTools().TopLevelSizeAsync(viPath, timeoutSeconds, ct)));
-        var step = DiagramSize.Step(measured, chain);
+        var step = DiagramSize.Step(measured, chain, testVi);
         // A RENDER THAT KILLED LabVIEW read as "could not be rendered" beside `ok: true` - the
         // user's bug report of 2026-10-12, where LabVIEW 2025 died in exactly this step and
         // nothing in the answer said so.
