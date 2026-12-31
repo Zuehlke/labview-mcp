@@ -4489,6 +4489,8 @@ wrote them; an edit that takes a control away takes it out of them too:
 **What is not carried is named**, one line each, `<!-- vi2aixml: panel not carried: ... -->`, and in
 `panelNotCarried` with `panelNote` in the answers of `lvai_convert_vi_to_aixml` and `lvai_convert_vis_to_aixml`:
 a line inside a cluster, a drawing inside a radio button group (which comes back as a plain enum).
+`linkNotCarried` with `linkNote` names link blocks of the file that could not be read, and the nodes (a Shared Variable) that
+would come back not linked: edit such a VI with `lvai_edit_vi` and `regenerate: false`.
 
 **Tab controls are composed with their pages** (since 2026-12-29). The export has `<?lvmcp tab uid= size= look= ...?>`
 and `page="<tab uid>:<page>"` on the other trailers. The environment variable `AIXML2VI_TABS=0` composes the bare enum, as

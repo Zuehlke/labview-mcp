@@ -3544,6 +3544,31 @@ class Reader:
         for td in rec.findall("TypeDesc"):
             if td.get("TypeID") not in (None, "0"):
                 td.append(self.b.tree(self.b.flat_of_consolidated(int(td.get("TypeID")))))
+        for typedef in rec.findall("VRTC"):     # a variable's typedef: its path counts from THIS file (issue #340)
+            pr = typedef.find("LinkSavePathRef")
+            real = None if pr is None else link_file(
+                (int(pr.get("TpVal") or 0), [x.text or "" for x in pr.findall("String")]), self.vi_path)
+            if real:
+                typedef.set("lvmcp_file", os.path.abspath(real))
+
+    LINK_BLOCKS = (("LIvi", "the VI's own links"), ("LIbd", "the block diagram's links"), ("LIfp", "the front panel's links"))
+
+    def links_not_carried(self):
+        """One line per link block pylabview left BINARY, and one per carried node whose link stands in it. Calls and
+        typedefs are still found in the raw bytes; a carried node's link is not, and until 2026-12-31 a Shared Variable
+        node lost it without a word: `No Error`, and `Not linked` once composed (issue #340)."""
+        raw = [(tag, what) for tag, what in self.LINK_BLOCKS
+               if any(s.get("Format") == "bin" for s in self.b.main.findall(tag + "/Section"))]
+        lines = ["%s (%s) could not be read" % r for r in raw]
+        if any(tag == "LIbd" for tag, _ in raw):
+            for el, node in getattr(self, "xnode_nodes", []):
+                name = el.get("_name") or el.get("target") or node.get("class")
+                own = [n for n in (self.term_owner.get(t.get("uid")) for t in node.findall("termList/*"))
+                       if isinstance(n, tuple) and n[0] is el]
+                if name == "Shared Variable" and own:
+                    name = "Shared Variable '%s'" % own[0][1]
+                lines.append("%s (uid %s): composed again it has no link" % (name, el.get("uid")))
+        return lines
 
     def call(self, node, parent_uid):
         """A subVI call: target from the diagram's link record naming this node, terminal names
@@ -5972,6 +5997,8 @@ def main(argv):
         # what the front panel shows beside its controls and AIXML has no element for: until
         # 2026-12-25 an edit lost it without a word
         text += "\n<!-- vi2aixml: panel not carried: %s -->" % html.escape(line, quote=False).replace("--", "- -")
+    for line in reader.links_not_carried():
+        text += "\n<!-- vi2aixml: link not carried: %s -->" % html.escape(line, quote=False).replace("--", "- -")
     pane = getattr(reader, "pane_id", None)
     if pane is not None:
         # the connector pane PATTERN, which AIXML has no attribute for: it is part of a subVI's

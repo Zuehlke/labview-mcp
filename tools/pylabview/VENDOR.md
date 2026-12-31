@@ -33,7 +33,7 @@ can still be taken by copying the package over it.
 70 entries; the paragraphs below group them by the defect each fixes.
 
 `shared-variable-links`, and what `stdint-empty-field-xml` and `-write` got beside (`LVlinkinfo.py`, `LVheap.py`, 2026-12-30, issue #319): a Shared Variable node's
-link record is longer than upstream reads it, and a heap field may hold a 64-bit number (the State Diagram Toolkit's), which
+link record is longer than upstream reads it (since 2026-12-31 for every feature pack and typedef, issue #340), and a heap field may hold a 64-bit number (the State Diagram Toolkit's), which
 upstream cut to 32.
 
 `dotnet-core-*` (`LVdatatyperef.py`, `LVlinkinfo.py`, 5 entries, 2026-12-30, issue #319): the refnum type of a .NET Core class and

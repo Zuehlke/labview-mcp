@@ -12115,6 +12115,18 @@ class Composer:
         self.xnode_bd = getattr(self, "xnode_bd", [])
         self.xnode_vi = getattr(self, "xnode_vi", [])
         vivi = {}
+        for typedef in links.iter("VRTC") if links is not None else []:
+            # a shared variable's typedef: the reader names its FILE, the path is written from this VI (issue #340)
+            real, pr = typedef.attrib.pop("lvmcp_file", None), typedef.find("LinkSavePathRef")
+            if real and pr is not None and os.path.isfile(real) and getattr(self, "caller_file", None):
+                if self.resolver is None:
+                    self.resolver = resolve.Resolver()
+                tp, comps = self.resolver.ref(real, self.caller_file)
+                pr.set("TpVal", str(tp))
+                for x in pr.findall("String"):
+                    pr.remove(x)
+                for c in comps:
+                    ET.SubElement(pr, "String").text = c
         for rec in (links.find("vi") if links is not None else []):
             q = tuple(x.text for x in rec.findall("LinkSaveQualName/String"))
             if rec.tag == "VIVI":

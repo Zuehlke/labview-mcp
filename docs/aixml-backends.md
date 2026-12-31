@@ -6153,6 +6153,29 @@ or deleted by an edit; a new one cannot be written by hand.
 | a typedef inside an `.llb` was de-linked | the path has no file | bound like any other |
 | an empty map or set noted as "not decoded" | - | `""` |
 
+**A Shared Variable node of any kind (issue #340, 2026-12-31).** The patch of 2026-12-30 was read off NI's examples, whose
+variables are all network ones of a plain type. A single-process variable, or one whose type is a typedef, left LIbd and LIvi
+binary: the export said `No Error`, and the composed VI `Shared Variable '?': Not linked`. The record's end, measured on
+LabVIEW 2026's saves of NI's Shared Variable Client with its library's variables changed (eight variants; the issue saw it with
+LabVIEW 2025), after the two type numbers:
+
+| Part | Bytes |
+|---|---|
+| the settings of each feature pack (`featurePacks` of the library item), in order, with no length | `Network`: LStr path, 3 x u32. `Global` (single-process): 1. `Real-Time Features` (FIFO): 13 |
+| u32 N, the N names as LStr | `Network`, `Global`, `Real-Time Features` |
+| u32 M, then M x (`VRTC`, basic link save info, type number) | one per typedef in the data type: a cluster typedef holding an enum typedef has two |
+
+The issue's reading - 16 bytes for a network variable, 1 for the other, told apart by the text `Global` - counts N among the
+settings and fails with a FIFO. The parser looks for the first count followed by that many readable names, so a pack nobody
+has measured (DSC's alarms, logging, scaling) passes too. All variants are written back byte for byte, and recomposed beside
+the original and two folders below they are executable in LabVIEW 2026 (not run against a variable engine). The VRTC path counts from
+the VI: the export names the `.ctl` file (`lvmcp_file` in the carried node), the composer writes the path from the new place.
+Not measured: I/O variables, DSC features, LabVIEW 2025.
+
+**A link block that could not be read is said**: `<!-- vi2aixml: link not carried: ... -->` after `</VI>` and `linkNotCarried`
+with `linkNote` in the export tools' answers, one line per block and one per carried node that comes back without its link.
+None of 616 NI examples (every third) has such a block.
+
 Run in LabVIEW 2026: the recomposed Timed Loop Offset.vi answers the 2 x 50 values of NI's own, in the same 3.1 s; the first run
 of either after the other project took 0.2 s, so a single run says nothing about its timing. The carried nodes of a loop come back
 in another order, with other offsets in their link records.
