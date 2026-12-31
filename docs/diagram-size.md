@@ -165,3 +165,9 @@ named elements are what reaches them.
 three times from 3503 px. What helped was moving cases to other test VIs (1807 px). The note of a TEST VI says that now, and
 nothing about folding; so does the Caraya agent. In run cold-11 five generations
 came out too wide against ten (`docs/cold-build-atm-pc-cold-11.md` §2).
+
+**TOO HIGH: the composer's doing** (2026-12-31). Four test VIs of ATM run cold-15 were generated again, three of them for
+their HEIGHT (1416 and 1454 px): one row of a table of cases held two whole `Session` clusters, 540 px. The fields of an
+array constant's cluster element now go on in a second column from 300 px on (`ROW_MOST_HIGH`, `_element_columns`). The eight
+test VIs of that run, composed again from the texts their agents wrote FIRST, all came out within the budget, executable, and
+the suite passed (228 checks). So `lvai_check_aixml` estimates no height: there was nothing left for it to catch.

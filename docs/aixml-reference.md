@@ -4399,7 +4399,8 @@ No LabVIEW save, so a VI kept for an older LabVIEW is tidied too (it was in `sav
 until that day). `AIXML2VI_NO_TIDY=1` switches the composer's tidy off.
 
 **A constant does not decide how wide the diagram is** (2026-12-30): a string is wrapped at 400 px, and an array shows as many
-elements as fit into 480 px. The value is untouched; LabVIEW shows the rest when the constant is pulled open.
+elements as fit into 480 px. The value is untouched; LabVIEW shows the rest when the constant is pulled open. A cluster ELEMENT
+higher than 300 px has its fields in several columns (2026-12-31, `docs/diagram-size.md` §7).
 
 **`labelVisible="true"` on a `<Constant>` keeps THAT constant's label shown** (2026-12-15): the
 tidy leaves its label as composed - inline, left of the value, LabVIEW's default place for a

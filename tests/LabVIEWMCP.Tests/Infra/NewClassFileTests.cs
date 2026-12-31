@@ -172,6 +172,8 @@ public sealed class NewClassFileTests : IDisposable
         var info = LvClass.Read(Path.Combine(_dir, "Kid", "Kid.lvclass"));
         Assert.Equal("1.0.0.2", made.Step!["classVersion"]!.GetValue<string>());
         Assert.Contains("Prop.lvclass", Raw(info.Path));
+        ClassStamp.AssertInStep(info.Path);     // without it an EXE of LabVIEW 2025 ended at startup (issue #333)
+        ClassStamp.AssertInStep(Class("Child"));
         // the reference for the same question is LabVIEW's Child.lvclass: same shape, same property order
         static string Shape(string xml) => string.Join("\n", System.Text.RegularExpressions.Regex
             .Matches(xml, "<(?:Property|Item) Name=\"([^\"]*)\"").Select(m => m.Groups[1].Value));
@@ -246,6 +248,8 @@ public sealed class NewClassFileTests : IDisposable
         Assert.Equal(labview.Length, made.Length);
         Assert.InRange(labview.Zip(made).Count(b => b.First != b.Second), 0, 4);
         Assert.Contains("\"typedef\"", await new ClassTools().DescribeClassAsync(ours));
+
+        ClassStamp.AssertInStep(ours);
 
         // every .ctl is a field of its own there: a direct link each
         var links = await LinkFlagsAsync(ours);

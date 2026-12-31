@@ -48,6 +48,7 @@ import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "aixml-pylabview"))
+import class_stamps  # noqa: E402
 import lvheap  # noqa: E402
 
 HIDDEN_BUTTONS = ("ViBhBit2", "ViBhBit3", "ViBhBit4", "FreeRunButton", "AbortButton")
@@ -259,6 +260,8 @@ def compose(main_xml, ctl_name, class_file=None, empty=False):
     if lost:
         raise Refusal("danglingReference", "the panel refers to objects it does not hold: uid " + ", ".join(lost))
     fp.write(fp_path, encoding="utf-8", xml_declaration=True)
+    if class_file and not class_stamps.stamp(main, folder, int(typedef.get("Flag1"), 0)):
+        raise Refusal("noVits", "the composed control has no readable VITS block for the class's stamp")
     with open(os.path.join(folder, base + "_BDHb.xml"), "w", encoding="utf-8", newline="\n") as f:
         f.write(BD_HEAP)
     ET.ElementTree(main).write(main_xml, encoding="utf-8", xml_declaration=True)

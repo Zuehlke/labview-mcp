@@ -39,6 +39,9 @@ def main(argv):
     except patch_edit.Refusal as r:
         print("CANNOT SET (%s): %s" % (r.kind, " ".join(str(r).split())), file=sys.stderr)
         return 2
+    except (LookupError, AttributeError, TypeError, ValueError) as e:
+        print("CANNOT SET (internalError): %s" % " ".join(str(patch_edit.patch_cases.crashed(e)).split()), file=sys.stderr)
+        return 2
     print(json.dumps(res))
     return 0
 

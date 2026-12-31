@@ -381,7 +381,8 @@ public sealed class BatchCallTests
         Assert.Contains((skeleton["outputTerminals"]!.AsArray().Select(n => n!.GetValue<string>())
                          .Concat([call])), t => t.Contains("Accounts"));
         Assert.Equal(1, slice["waves"]![0]!["wave"]!.GetValue<int>());
-        Assert.Empty(slice["types"]!.AsObject());
+        // what a callee gives is what its caller's diagram holds (2026-12-31; empty until then)
+        Assert.Equal("Account", slice["types"]!.AsObject().Single().Key);
     }
 
     [Fact]

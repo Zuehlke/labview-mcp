@@ -34,10 +34,10 @@ public sealed class PatchEditTests
         </VI>
         """;
 
-    private sealed record Result(int Exit, string Error, XElement Before, XElement? After, bool Written);
+    internal sealed record Result(int Exit, string Error, XElement Before, XElement? After, bool Written);
 
     /// <summary>Composes the probe, exports it, edits the export and patches the file.</summary>
-    private static async Task<Result?> PatchAsync(Action<XElement> edit, string? example = null,
+    internal static async Task<Result?> PatchAsync(Action<XElement> edit, string? example = null,
                                                    Func<AixmlComposer.Setup, string, Task>? written = null,
                                                    string probe = Probe)
     {

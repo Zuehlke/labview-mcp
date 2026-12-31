@@ -2788,10 +2788,16 @@ panel's ordinary cluster in ours:
 `DefaultErrorHandling` and `CtrlIndStyle` of the report are the station's settings (LabVIEW's own classes here have 4833,
 0 and 0), and `FPSE` is counted from the heap.
 
-NOT REPRODUCED HERE: LabVIEW 2026 (32-bit, the only one installed) built and ran the EXE from the OLD control too - object
-constant, accessor, parent and child with an override, also pinned to 25.0. So which difference ended 2025, and that this
-cures it, is inferred. A class made before keeps its old control; `lvai_create_class` with `route: "labview"` is the
-workaround.
+THAT DID NOT CURE IT; the cause is ONE TAG (2026-12-31). The reporter added the control's `VITS` tags one at a time:
+`LVClassPrivateDataLastAppliedTimestamp` alone makes the EXE run, the others alone do not, and with `..TypeDesc` alone LabVIEW ended
+during the build. In all 45 controls LabVIEW wrote for our fixtures it equals the class TypeDef's `Flag1`, also after LabVIEW
+added, removed or bound a field. Our file routes wrote none or left the old one. `scripts/aixml-pylabview/class_stamps.py` now
+writes it in every route that writes a private data control: create, add, remove and bind a field, and the icon. What an
+edit makes untrue of the old fields (`..TabOrder`, `..Timestamp`, `..TypeDesc`, the default data) goes.
+
+NOT REPRODUCED HERE: LabVIEW 2026 (32-bit, the only one installed) built and ran the EXE without the tag too, and builds and
+runs it from all five routes with it. That it cures 2025 rests on the reporter's experiment. A class made before keeps
+the missing tag until a field of it is added, removed or bound, or it is made again.
 
 **ONE QUALIFIED CLASS NAME IS ONE CLASS.** A VI linking `Bare.lvclass` at two paths was eBad and ended LabVIEW 2026
 on load, four times out of four, with no dump. The composer refuses such a VI ("two classes of one name") and

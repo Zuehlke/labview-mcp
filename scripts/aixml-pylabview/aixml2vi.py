@@ -5600,7 +5600,7 @@ class Composer:
                     for c in list(lst):
                         lst.remove(c)
                 y, w = y0, 0
-                kids = []
+                kids, sizes = [], []
                 for f in fields(tree):
                     child, _, h, cw = self.build_ddo(f, is_ind, prefix, "SL__arrayElement", in_array and "array")
                     if prefix == "const" and in_array and child.get("class") == "stdNum":
@@ -5610,9 +5610,16 @@ class Composer:
                     place_obj(child, y, x0)
                     y += max(h, 14) + (0 if in_array else 4)
                     w = max(w, cw)
+                    sizes.append((max(h, 14), cw))
                     z.insert(0, child)
                     ET.SubElement(dl, "SL__arrayElement", {"uid": child.get("uid")})
                     kids.append(child)
+                if prefix == "const" and in_array:
+                    high, wide, at = self._element_columns(sizes)
+                    if len({dx for _, dx in at}) > 1:
+                        for child, (dy, dx) in zip(kids, at):
+                            place_obj(child, y0 + dy, x0 + dx)
+                        y, w = y0 + high, wide
                 dl.set("elements", str(len(dl)))
                 z.set("elements", str(len(z)))
                 pane = ddo.find("paneHierarchy")
@@ -7571,6 +7578,27 @@ class Composer:
     # lines tall; an array shows the elements that fit into this width and holds the rest.
     STRING_MOST_WIDE = 400
     ARRAY_MOST_WIDE = 480
+
+    # NOR ITS HEIGHT (2026-12-31). A table of cases whose row holds two whole `Session` clusters, the one going in
+    # and the one expected, was 540 px high; two loops over such tables made 1416 and 1454 px in ATM run cold-15,
+    # and its agent generated four test VIs again. The fields of a row higher than this go on in a second column.
+    ROW_MOST_HIGH = 300
+
+    @classmethod
+    def _element_columns(cls, sizes):
+        """Where the fields (height, width) of an array constant's cluster element stand: (height, width,
+        [(dy, dx)]) - one column while that is at most ROW_MOST_HIGH px, else the fields in their order
+        down one column after the other, none higher than that or than the highest field."""
+        total = sum(h for h, _ in sizes)
+        most = total if total <= cls.ROW_MOST_HIGH else max([cls.ROW_MOST_HIGH] + [h for h, _ in sizes])
+        at, y, x, wide, high = [], 0, 0, 0, 0
+        for h, w in sizes:
+            if y and y + h > most:
+                y, x, wide = 0, x + wide, 0
+            at.append((y, x))
+            y, wide = y + h, max(wide, w)
+            high = max(high, y)
+        return high, x + wide, at
 
     @staticmethod
     def _wrapped(line, most):

@@ -14,37 +14,14 @@ them back over the new icon. So the script drops that one entry too.
 Prints `icon set` and `layers removed` when it removed them; exit 2 for a bundle it cannot edit.
 """
 import os
-import struct
 import sys
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "aixml-pylabview"))
 from aixml2vi import write_icon  # noqa: E402
+from class_stamps import build_vits, parse_vits  # noqa: E402
 
 LAYERS = b"NI_IconEditor"
-
-
-def parse_vits(data):
-    """u32 count, then per tag: u32 length + name, u32 length + flattened variant."""
-    n = struct.unpack(">I", data[:4])[0]
-    at, out = 4, []
-    for _ in range(n):
-        ln = struct.unpack(">I", data[at:at + 4])[0]
-        name = data[at + 4:at + 4 + ln]
-        at += 4 + ln
-        vl = struct.unpack(">I", data[at:at + 4])[0]
-        out.append((name, data[at + 4:at + 4 + vl]))
-        at += 4 + vl
-    if at != len(data):
-        raise ValueError("VITS is %d bytes, its tags end at %d" % (len(data), at))
-    return out
-
-
-def build_vits(entries):
-    b = struct.pack(">I", len(entries))
-    for name, var in entries:
-        b += struct.pack(">I", len(name)) + name + struct.pack(">I", len(var)) + var
-    return b
 
 
 def drop_layers(main, bundle_dir):
