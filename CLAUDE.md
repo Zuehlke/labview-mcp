@@ -893,6 +893,8 @@ locks the exe), and after either command the `lvai_*` tools are gone until the c
   2026-12-16): a fresh clone of HEAD, LabVIEW hidden - only `release.yml` tests on GitHub, no pull
   request does, and v3.8.6 failed there. Tests needing LabVIEW skip in it: run the command above too.
   It ends with five calls of the built exe (`.githooks/smoke-cli.ps1`), which GitHub does not run.
+- A TEST THAT ACTS ON A CLOCK (writes in steps, lets go of a file) does it on a THREAD OF ITS OWN, never after `await Task.Delay`:
+  a busy GitHub runner keeps the thread pool for over a second, and three releases failed on it (v4.2.2, v4.2.4, v4.3.0).
 - `dotnet` needs the per-user SDK (`%USERPROFILE%\.dotnet`) first on `PATH`; the gate finds it.
 - **Never run `dotnet msbuild -t:Compile`** and never build to a redirected output path: both
   produce a DLL without embedded resources. Recovery: delete `obj`/`bin` of both projects and

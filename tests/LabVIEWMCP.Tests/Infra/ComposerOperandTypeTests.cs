@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -231,22 +232,46 @@ public sealed class ComposerOperandTypeTests : IDisposable
         Assert.True(made == 0, failed);
         var whole = File.ReadAllBytes(callee);
         const string body = """<Constant _name="n" type="int32" uid="4201" value="1" outputs="value:4201.value"/><Call target="Callee.vi" inputs="In:4201.value" outputs="" uid="4205"/>""";
-        System.IO.File.WriteAllBytes(callee, []);
-        var compose = ComposeAsync(setup, body, "Caller");
-        var size = 0;
-        for (var step = 0; !compose.IsCompleted && size < whole.Length; step++)
+        int exit; string error;
+        for (var attempt = 1; ; attempt++)
         {
-            await Task.Delay(everyMs + (step == steps / 2 ? pauseMs : 0));
-            size = Math.Min(whole.Length, size + whole.Length / steps + 1);
-            try { System.IO.File.WriteAllBytes(callee, whole[..size]); } catch (IOException) { }
+            System.IO.File.WriteAllBytes(callee, []);
+            var compose = ComposeAsync(setup, body, "Caller");
+            // a thread of its own: after an `await Task.Delay` the next write waits for a free pool thread,
+            // and on a busy GitHub runner the callee stayed empty past CALLEE_QUIET (the v4.3.0 release)
+            var longest = TimeSpan.Zero;
+            var writer = new Thread(() => longest = WriteSlowly(callee, whole, steps, everyMs, pauseMs));
+            writer.Start();
+            (exit, error, _) = await compose;
+            writer.Join();
+            // refused rightly when the machine itself stood still that long: the case is not this one then
+            if (exit == 0 || longest < TimeSpan.FromSeconds(1) || attempt == 4) break;
         }
-        System.IO.File.WriteAllBytes(callee, whole);
-        var (exit, error, _) = await compose;
         Assert.True(exit == 0, error);
 
         System.IO.File.WriteAllBytes(callee, whole[..100]);
         (exit, error, _) = await ComposeAsync(setup, body, "Caller");
         Assert.Equal(2, exit);
         Assert.Contains("Callee.vi cannot be read", error);
+    }
+
+    /// <summary>Writes the file in steps, whole at the end; answers the longest time its bytes stayed the same.</summary>
+    private static TimeSpan WriteSlowly(string file, byte[] whole, int steps, int everyMs, int pauseMs)
+    {
+        var (longest, since) = (TimeSpan.Zero, Stopwatch.StartNew());
+        for (int step = 0, size = 0; size < whole.Length; step++)
+        {
+            Thread.Sleep(everyMs + (step == steps / 2 ? pauseMs : 0));
+            size = Math.Min(whole.Length, size + whole.Length / steps + 1);
+            // the reader may hold the file for a moment; the last step has to get through
+            for (var tries = 0; ; tries++)
+            {
+                try { System.IO.File.WriteAllBytes(file, whole[..size]); break; }
+                catch (IOException) when (tries < 100) { Thread.Sleep(20); }
+            }
+            if (since.Elapsed > longest) longest = since.Elapsed;
+            since.Restart();
+        }
+        return longest;
     }
 }
