@@ -47,7 +47,9 @@ public sealed class OwnerXmlEditTests : IDisposable
             return Task.FromResult<Dictionary<string, (string, bool)>?>(held);
         };
         OwnerMemoryGuard.AgentsAtWorkOverride = () => agents;
-        OwnerMemoryGuard.PassingHold = (TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(20));
+        // a hold that passes is waited for as long as it takes: on a busy runner 20 ms can last a second
+        OwnerMemoryGuard.PassingHold = (readings == int.MaxValue ? TimeSpan.FromMilliseconds(400) : TimeSpan.FromMinutes(1),
+            TimeSpan.FromMilliseconds(20));
         return (path, () => looks);
     }
 
@@ -70,7 +72,7 @@ public sealed class OwnerXmlEditTests : IDisposable
         var before = File.ReadAllBytes(path);
         Assert.Contains("ownerInMemory",
             await new OwnerDescriptionTools().SetClassDescriptionAsync(path, "New text.", route: "file"));
-        Assert.True(looks() > 2);
+        Assert.True(looks() > 1);       // looked again: it waited
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 

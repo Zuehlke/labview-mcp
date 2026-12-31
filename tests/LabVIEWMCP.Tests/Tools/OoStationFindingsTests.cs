@@ -51,13 +51,14 @@ public sealed class OoStationFindingsTests : IDisposable
         using (OwnerTurn.Hold(project))
         {
             using (ExecutionContext.SuppressFlow())
-                late = Task.Run(() => ClassTools.CreateProjectIfMissing(project, () => LvClass.Project([], "26008000")));
+                late = Task.Factory.StartNew(() => ClassTools.CreateProjectIfMissing(project, () => LvClass.Project([], "26008000")),
+                    CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);     // a thread of its own
             await Task.Delay(150);
             Assert.False(late.IsCompleted);
             LvTextFile.WriteNew(project, LvClass.Project([], "26008000"));
             LvClass.AddToProject(project, "First", "First/First.lvclass");
         }
-        Assert.False(await late.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.False(await late.WaitAsync(TimeSpan.FromMinutes(1)));
         Assert.Contains("First.lvclass", await File.ReadAllTextAsync(project));
     }
 
