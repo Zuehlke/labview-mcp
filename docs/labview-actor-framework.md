@@ -1440,7 +1440,8 @@ condensed, and checked where it becomes a rule. Every entry says where its evide
 - **`Drop Message Core.vi`** runs on a message discarded because its actor is stopping - the place
   to release a reference the message owns. **`Time-Delayed Send Message.vi`** sends once or
   periodically; NI's template stops it in Stop Core. *documented*
-- **`Flatten To JSON` refuses an enum**, even inside a cluster. *reported*
+- **`Flatten To JSON` refuses an enum**, even inside a cluster. *measured 2026-12-31: the VI is broken,
+  "Flatten To JSON type is invalid"*
 - **A library is a load unit.** Loading any member loads the whole `.lvlib` with every class in
   it, so an abstract parent sharing a library with its concrete children drags every child's
   toolkit into any caller. Pluggable children each get their own library. *documented*
