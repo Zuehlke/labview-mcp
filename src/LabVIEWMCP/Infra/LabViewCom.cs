@@ -666,9 +666,11 @@ internal static class LabViewCom
                                            IReadOnlyList<string> names, int runForMs,
                                            int timeoutSeconds, CancellationToken ct,
                                            string? readBackHelper = null,
-                                           string? namedSetHelper = null) =>
-        StandIn.Value is { Run: { } stand } ? Task.FromResult(stand(viPath, inputs, names)) :
-        WithLabViewAsync(app => WithVi(app, viPath, vi =>
+                                           string? namedSetHelper = null)
+    {
+        if (StandIn.Value is { Run: { } stand }) return Task.FromResult(stand(viPath, inputs, names));
+        var foreground = Foreground.Value;      // read here: the body runs on a thread of its own
+        return WithLabViewAsync(app => WithVi(app, viPath, vi =>
         {
             var state = Convert.ToInt32(Get(vi, "ExecState"), CultureInfo.InvariantCulture);
             if (state == 0)
@@ -682,14 +684,19 @@ internal static class LabViewCom
             // A deadline inside the overall budget, so the abort below gets to run.
             var deadline = runForMs > 0 ? runForMs : Math.Max(1000, timeoutSeconds * 1000 - 2000);
             var clock = Stopwatch.StartNew();
-            Call(vi, "Run", true);
             var finished = false;
-            while (clock.ElapsedMilliseconds < deadline)
+            foreground?.Take();
+            try
             {
-                var now = Convert.ToInt32(Get(vi, "ExecState"), CultureInfo.InvariantCulture);
-                if (now is not (2 or 3)) { finished = true; break; }
-                Thread.Sleep(20);
+                Call(vi, "Run", true);
+                while (clock.ElapsedMilliseconds < deadline)
+                {
+                    var now = Convert.ToInt32(Get(vi, "ExecState"), CultureInfo.InvariantCulture);
+                    if (now is not (2 or 3)) { finished = true; break; }
+                    Thread.Sleep(20);
+                }
             }
+            finally { foreground?.GiveBack(); }
             var runMs = clock.ElapsedMilliseconds;
 
             // A snapshot is read BEFORE the abort, so it shows the VI as it stood; a timed-out
@@ -720,6 +727,10 @@ internal static class LabViewCom
                 });
             return new RunResult(state, true, finished, aborted, runMs, [], values, readBack);
         }), timeoutSeconds, ct);
+    }
+
+    /// <summary>Set in the flow of a run that needs LabVIEW in front of the other programs (a Caraya suite).</summary>
+    internal static readonly AsyncLocal<LabViewForeground?> Foreground = new();
 
     /// <summary>LabVIEW runs the VI, or a running caller reserves it: it cannot be run now.</summary>
     public const string ViBusy = "viBusy";

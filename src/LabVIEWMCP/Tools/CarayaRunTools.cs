@@ -37,6 +37,8 @@ internal sealed class CarayaRunTools
         failure body is just "FAIL", so the case LABEL identifies it.
         A run that ENDS without writing a report (Caraya's own error 1, the first time after the test
         VIs were saved again) is repeated ONCE: `repeated` then holds the first run's `error out`.
+        LabVIEW is brought in front of the other programs for the run, and the window that was there comes
+        back after it: a test of `Key Focus` fails behind one. `foreground` names the program.
         fixturesJson copies each fixture file over its working copies BEFORE the run, so tests that
         write files start from the same state every time (`fixturesReset`).
         """)]
@@ -98,12 +100,16 @@ internal sealed class CarayaRunTools
                 var before = SnapshotReports(folder, reportPath);
                 var beside = reportPath is { Length: > 0 } ? SnapshotReports(folder, null) : before;
                 var started = utcNow().AddSeconds(-2);   // file-system clock granularity
-                var ran = JsonNode.Parse(await runVi(runner, budgetSeconds, ct)) as JsonObject;
+                var foreground = new LabViewForeground();
+                LabViewCom.Foreground.Value = foreground;
+                JsonObject? ran;
+                try { ran = JsonNode.Parse(await runVi(runner, budgetSeconds, ct)) as JsonObject; }
+                finally { LabViewCom.Foreground.Value = null; }
                 var found = FindReport(folder, runner, reportPath, started, before);
                 // Written, but not where the caller said: another run would put it there again.
                 var elsewhere = found.Fresh || reportPath is not { Length: > 0 } ? null
                     : FindReport(folder, runner, null, started, beside) is { Fresh: true } other ? other.Path : null;
-                return new(ErrorOut(ran?["values"] as JsonObject), ExecutionProblem(ran), found, elsewhere);
+                return new(ErrorOut(ran?["values"] as JsonObject), ExecutionProblem(ran), found, elsewhere, foreground);
             }
 
             var wall = Stopwatch.StartNew();
@@ -138,7 +144,7 @@ internal sealed class CarayaRunTools
                 }
                 attempt = await RunOnceAsync(timeoutSeconds - (int)(firstMs / 1000));
             }
-            var (errorOut, executionProblem, report, writtenElsewhere) = attempt;
+            var (errorOut, executionProblem, report, writtenElsewhere, foreground) = attempt;
 
             var answer = new JsonObject
             {
@@ -149,6 +155,7 @@ internal sealed class CarayaRunTools
                 ["fixturesReset"] = reset,
             };
             if (repeated is not null) answer["repeated"] = repeated;
+            if (foreground.Describe() is { } windows) answer["foreground"] = windows;
             if (report.Path is null || !report.Fresh)
             {
                 answer["ok"] = false;
@@ -184,7 +191,9 @@ internal sealed class CarayaRunTools
             answer["note"] = executionProblem ?? (failing.Count == 0
                 ? tests > 0 ? $"All {tests} test(s) passed." : "The report carries no test at all."
                 : $"{failing.Count} case(s) failed - named in `failing`, with the test VI each is in. " +
-                  "Caraya's failure body is the literal \"FAIL\"; the label is the identification.");
+                  "Caraya's failure body is the literal \"FAIL\"; the label is the identification." +
+                  (foreground.Missing ? " ANOTHER PROGRAM WAS IN FRONT OF LabVIEW (`foreground`): `Key Focus` reads FALSE " +
+                                        "then although the VI is right, so run it again before changing anything." : ""));
             return Json.Document(answer);
         });
 
@@ -207,7 +216,8 @@ internal sealed class CarayaRunTools
     internal readonly record struct Report(string? Path, bool Fresh);
 
     /// <summary>One run of the runner: what it said, what kept it from ending, and the report it left.</summary>
-    private sealed record Attempt(JsonObject? ErrorOut, string? ExecutionProblem, Report Report, string? WrittenElsewhere);
+    private sealed record Attempt(JsonObject? ErrorOut, string? ExecutionProblem, Report Report, string? WrittenElsewhere,
+                                  LabViewForeground Foreground);
 
     internal readonly record struct ReportStamp(DateTime CreatedUtc, DateTime WrittenUtc, long Length)
     {

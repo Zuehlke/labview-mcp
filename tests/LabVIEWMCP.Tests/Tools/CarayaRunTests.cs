@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tools;
 using Xunit;
 
@@ -247,6 +248,44 @@ public sealed class CarayaRunTests : IDisposable
             StaleRefnumReply, fixtures: """[{"from":"good.txt","to":["work.txt"]}]""");
 
         Assert.Equal(["good", "good"], seen);
+    }
+
+    [Fact]
+    public async Task The_run_carries_the_foreground_and_a_red_suite_says_when_another_program_was_in_front()
+    {
+        LabViewForeground.ForTest.Value = new(() => (7, "OUTLOOK"), () => 0, _ => { });   // LabVIEW has no window to bring
+        LabViewForeground? carried = null;
+
+        var red = await RunAsync(explicitPath: false, () =>
+        {
+            carried = LabViewCom.Foreground.Value;
+            carried!.Take();
+            carried.GiveBack();
+            File.WriteAllText(ReportPath, PassingReport.Replace("<testcase name=\"passes\" />",
+                "<testcase name=\"account entry - Key Focus\"><failure>FAIL</failure></testcase>"));
+            File.SetLastWriteTimeUtc(ReportPath, RunStart);
+        });
+
+        Assert.NotNull(carried);
+        Assert.Null(LabViewCom.Foreground.Value);
+        Assert.Equal("OUTLOOK", (string?)red["foreground"]?["stayedInFront"]);
+        Assert.Contains("ANOTHER PROGRAM", (string?)red["note"]);
+    }
+
+    [Fact]
+    public async Task A_run_with_LabVIEW_in_front_says_nothing_about_windows()
+    {
+        LabViewForeground.ForTest.Value = new(() => (1, "LabVIEW"), () => 1, _ => { });
+
+        var answer = await RunAsync(explicitPath: false, () =>
+        {
+            LabViewCom.Foreground.Value!.Take();
+            LabViewCom.Foreground.Value!.GiveBack();
+            WriteReport(RunStart);
+        });
+
+        Assert.True((bool?)answer["ok"]);
+        Assert.Null(answer["foreground"]);
     }
 
     private string ReportPath => Path.Combine(_folder, "Run Tests-TestReport.xml");

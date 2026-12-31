@@ -48,6 +48,7 @@ Smaller: the panel test was too wide twice (2590 and 2217 px), the account error
 
 ## 4. Next
 
-- `lvai_run_caraya_tests` brings LabVIEW to the front before the run, or at least says in its answer that another program was in front.
-  The first takes the window from a person at work.
+- DONE 2026-12-31, not yet in a build: `lvai_run_caraya_tests` brings LabVIEW to the front for the run and puts the other window back.
+  Behind a foreign window this build's panel suite failed 3 of 3 without it and passed 3 of 3 with it, so section 3's cause is possible;
+  that it WAS the one in this build stays unproven.
 - The generator stops before writing a test VI whose estimated width is far over (as in runs 10, 12 and 13).

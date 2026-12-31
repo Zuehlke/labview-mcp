@@ -120,12 +120,15 @@ internal static class PanelKeys
     }
 
     /// <summary>The process owning the window in front, null when there is none or it cannot be read. Never its title.</summary>
-    internal static string? FrontProcessName()
+    internal static string? FrontProcessName() => WindowInFront().Process;
+
+    /// <summary>The window in front and the process owning it; (0, null) for none.</summary>
+    internal static (nint Window, string? Process) WindowInFront()
     {
-        if (!OperatingSystem.IsWindows() || GetForegroundWindow() is var front && front == 0) return null;
+        if (!OperatingSystem.IsWindows() || GetForegroundWindow() is var front && front == 0) return (0, null);
         GetWindowThreadProcessId(front, out var pid);
-        try { using var process = Process.GetProcessById((int)pid); return process.ProcessName; }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; }
+        try { using var process = Process.GetProcessById((int)pid); return (front, process.ProcessName); }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return (front, null); }
     }
 
     /// <summary>Front one window, and wait (up to a second) until Windows says it is in front.</summary>

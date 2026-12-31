@@ -235,7 +235,7 @@ internal sealed class FinishBuildTools
     {
         var tests = new JsonObject { ["ok"] = Ok(run), ["runnerViPath"] = runner, ["testVis"] = testVis };
         string[] keys = ["tests", "failures", "errors", "failing", "reportPath", "error", "errorKind", "repeated"];
-        foreach (var key in Ok(run) ? keys : [.. keys, "note", "runnerErrorOut"])
+        foreach (var key in Ok(run) ? keys : [.. keys, "note", "runnerErrorOut", "foreground"])
             if (run[key] is { } kept) tests[key] = kept.DeepClone();
         return tests;
     }

@@ -985,8 +985,17 @@ expect `Key Focus` TRUE, five times of five, from two builds of the server and f
 Every row of that test compares `Is Frontmost` with TRUE too, and the five rows without the focus passed: it speaks of LabVIEW's own
 windows only, so the skeleton's `PANEL NOT IN FRONT` stays silent in this case. `FP.Open` with
 `Activate` does not take the foreground from another program. After an `lvai_running_vi` press, which brings LabVIEW to the front,
-the same suite was green twice of two. So: only `Key Focus` rows red, everything else green - look which program is in front
-before touching the VI.
+the same suite was green twice of two.
+
+**`lvai_run_caraya_tests` THEREFORE BRINGS LabVIEW TO THE FRONT FOR THE RUN** (2026-12-31; `lvai_finish_build` runs the same code),
+only when another program is in front, and puts that program's window back afterwards. Measured with a window of our own in front of
+LabVIEW and the panel suite of ATM run 14, alternating: without it 3 runs of 3 failed on the two `Key Focus` rows, with it 3 of 3
+passed 97 of 97, and our window was in front again after each. So another program in front IS enough to cause it. It is taken and given back
+inside the run's own turn (`LabViewForeground`, `LabViewCom.RunAsync`), so no other call's panel moves meanwhile. A window
+somebody clicked during the run stays in front. The answer names the program under `foreground`: `takenFrom` (fine),
+`stayedInFront` (Windows refused, a locked screen) or `inFrontAtTheEnd` (somebody clicked elsewhere). With one of the last two and only
+`Key Focus` rows red, run the suite again before touching the VI. Not covered: a test VI run on its own with
+`lvai_run_vi_and_read_values`, LUnit and VI Tester, and two LabVIEWs running at once (the first with a window is taken).
 
 ## A test VI that is replaced is kept, 2026-12-16
 
