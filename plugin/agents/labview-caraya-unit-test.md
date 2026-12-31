@@ -731,6 +731,7 @@ three agent builds shipped the ATM main VI 3306-4152 px wide with every other ch
    STAGES (a Node or Call is one, a structure one plus its longest inner chain). **The budget is 10
    stages** (one renders about 145-185 px). Over budget: restructure BEFORE you generate.
 2. **After generating**, `diagramSize` - the RENDERED top-level diagram - is the verdict.
+   Up to 3 % over (1977 x 1112) still answers `withinBudget: true`: generate nothing again for a few pixels.
    **`withinBudget: false` means the VI is not done**: fold a stretch of `longestChain` into a new
    subVI and regenerate. Only a contract that forbids it lets a VI stay over; then report the size
    and the reason.

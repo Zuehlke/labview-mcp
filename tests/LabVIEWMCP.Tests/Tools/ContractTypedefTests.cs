@@ -52,6 +52,22 @@ public class ContractTypedefTests
         Assert.Null(BuildContract.Parse(Contract(typedefs: ""), Path0).Vis[0].Inputs[0].Ctl);
     }
 
+    /// <summary>ATM run cold-15: `types: {}` for the supplied main VI, whose builder read the contract with a script.</summary>
+    [Fact]
+    public void ASliceCarriesTheTypesTypedefsAndPurposesOfWhatItsVisCall()
+    {
+        var contract = Contract().Replace("\"builder\": \"queue\",", "\"builder\": \"queue\", \"purpose\": \"Enqueues one Message.\",");
+        var slice = Plan(contract, "main")["slice"]!;
+        // the callee's `Message Queue`, and the types it is made of
+        Assert.Equal(["Command", "Message", "Message Queue"], slice["types"]!.AsObject().Select(t => t.Key));
+        Assert.Equal(@"C:\5CBuild\5CControls\5CMessage Queue.ctl", (string?)slice["typedefs"]!["Message Queue"]);
+        var use = Assert.Single(slice["calledUse"]!.AsArray())!;
+        Assert.Equal(("Send.vi", "Enqueues one Message."), ((string?)use["vi"], (string?)use["purpose"]));
+        // its own builder reads the purpose in its own entry, once
+        Assert.Null(Plan(contract, "queue")["slice"]!["calledUse"]);
+        Assert.Null(Plan(Contract(typedefs: ""), "main")["slice"]!["typedefs"]);
+    }
+
     [Fact]
     public void InnerTypedefsComeFirstAndAreElementsOfTheOuter()
     {

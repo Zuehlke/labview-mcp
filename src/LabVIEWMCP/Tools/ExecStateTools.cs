@@ -477,9 +477,19 @@ internal sealed class ExecStateTools
     {
         public static readonly ComRoute Live = new(
             (timeout, ct) => ComposedHelpers.EnsureAsync(HelperAixmlFileName, timeout, ct),
-            (vi, inputs, names, timeout, ct) => LabViewCom.RunAsync(vi, inputs, names, 0, timeout, ct),
+            async (vi, inputs, names, timeout, ct) =>
+            {
+                LabViewCom.HelperOnly.Value = InAWait;     // for this flow only
+                return await LabViewCom.RunAsync(vi, inputs, names, 0, timeout, ct);
+            },
             LabViewCom.ExecStateAsync);
     }
+
+    /// <summary>A reading may go in during a scenario's wait - unless it found the VI held by a run, which is then the
+    /// scenario's own: that says nothing of the VI once the scenario is over.</summary>
+    internal static readonly Brief<LabViewCom.RunResult> InAWait = new("exec state helper",
+        r => r.Finished && r.Values.FirstOrDefault(v => v.Name == "exec state")?.Value is { } state
+             && !(int.TryParse(state, out var s) && LabViewCom.HeldByARun(s)));
 
     /// <summary>The helper's input - the target's path as a string.</summary>
     internal const string HelperInput = "vi path";

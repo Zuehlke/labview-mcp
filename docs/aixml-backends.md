@@ -4473,7 +4473,7 @@ most code for the first time, so it has no baseline to compare one against.
   (2026-12-21, issue #269): Windows' `CopyFile`, `copy` and `shutil.copy2` carry write, creation
   AND change time over (measured), so no file time tells a `.ctl` copied back from an older
   version. Every skip by date is recorded per (holder, holder CONTENT, linked file) with the
-  linked file's content digest, in `reader-link-skips.json` in the cache folder
+  linked file's content digest, in `reader-link-skips.jsonl` in the cache folder
   (`linkcache.changed_since_skip`); a later read of the same holder reads the linked file again
   when its content differs - on every read, until the holder is saved. A replacement made before
   the reader EVER read that holder is still taken on the date: the full check reads it. The
@@ -4481,6 +4481,13 @@ most code for the first time, so it has no baseline to compare one against.
   the reply payload nested in it read (2 of 14), drift reported, `Deposit Argument` carrying the
   new fields (`ReaderTypedefDriftTests.A_ctl_replaced_with_an_older_time_after_a_read_is_read_again`).
   Before: the earlier text of this section said only the full check finds such a file.
+- **That memory is APPENDED to, one record a line, under a lock** (2026-12-31, `linkcache.py`). Until then it was one JSON
+  file, `reader-link-skips.json`, that every read loaded, merged and replaced as a whole. Readers side by side - five workers
+  of one server, or two servers - read it while another replaced it, took the refusal for an EMPTY memory and wrote that back:
+  six processes with 25 reads each left 0 of 8000 old records and 13 of 150 new ones. So the check above was
+  lost with it, in silence, and a refused replace left its copy behind (89 files, 208 MB on this station). The same run now
+  keeps 8000 and 150, three times of three, with nothing left behind. The server removes the old file and its copies at
+  start (`AixmlExportStore.ReapOldLinkMemory`), one written within the last hour excepted.
 - A typedef nested in an OLDER `.ctl` is still checked when the reader's VI links it itself (DQMH
   callers link every nested argument and reply typedef): the older outer copy is kept and the
   nested one resolved through the VI's own link. One the VI does not link is checked only by the
@@ -6152,6 +6159,29 @@ or deleted by an edit; a new one cannot be written by hand.
 | a malleable VI's instance called with other types | its adapted types were not in the export | `<?lvmcp vimtypes?>` |
 | a typedef inside an `.llb` was de-linked | the path has no file | bound like any other |
 | an empty map or set noted as "not decoded" | - | `""` |
+
+**A Shared Variable node of any kind (issue #340, 2026-12-31).** The patch of 2026-12-30 was read off NI's examples, whose
+variables are all network ones of a plain type. A single-process variable, or one whose type is a typedef, left LIbd and LIvi
+binary: the export said `No Error`, and the composed VI `Shared Variable '?': Not linked`. The record's end, measured on
+LabVIEW 2026's saves of NI's Shared Variable Client with its library's variables changed (eight variants; the issue saw it with
+LabVIEW 2025), after the two type numbers:
+
+| Part | Bytes |
+|---|---|
+| the settings of each feature pack (`featurePacks` of the library item), in order, with no length | `Network`: LStr path, 3 x u32. `Global` (single-process): 1. `Real-Time Features` (FIFO): 13 |
+| u32 N, the N names as LStr | `Network`, `Global`, `Real-Time Features` |
+| u32 M, then M x (`VRTC`, basic link save info, type number) | one per typedef in the data type: a cluster typedef holding an enum typedef has two |
+
+The issue's reading - 16 bytes for a network variable, 1 for the other, told apart by the text `Global` - counts N among the
+settings and fails with a FIFO. The parser looks for the first count followed by that many readable names, so a pack nobody
+has measured (DSC's alarms, logging, scaling) passes too. All variants are written back byte for byte, and recomposed beside
+the original and two folders below they are executable in LabVIEW 2026 (not run against a variable engine). The VRTC path counts from
+the VI: the export names the `.ctl` file (`lvmcp_file` in the carried node), the composer writes the path from the new place.
+Not measured: I/O variables, DSC features, LabVIEW 2025.
+
+**A link block that could not be read is said**: `<!-- vi2aixml: link not carried: ... -->` after `</VI>` and `linkNotCarried`
+with `linkNote` in the export tools' answers, one line per block and one per carried node that comes back without its link.
+None of 616 NI examples (every third) has such a block.
 
 Run in LabVIEW 2026: the recomposed Timed Loop Offset.vi answers the 2 x 50 values of NI's own, in the same 3.1 s; the first run
 of either after the other project took 0.2 s, so a single run says nothing about its timing. The carried nodes of a loop come back

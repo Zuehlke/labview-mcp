@@ -1019,11 +1019,13 @@ at all. `scripts/aixml-pylabview/patch_edit.py` keeps the original and writes on
    ends, no terminal is on two wires, no reference names an object that is gone.
 
 What it cannot carry it refuses by name (exit 2, `CANNOT PATCH (<kind>)`) and writes nothing: a control taken off the panel that
-something still names - a pane slot, a local variable, a reference, a linked node, an event frame, a typedef link - (`panelRemoved`), a tunnel or frame taken away or added to another structure than a loop or case (`borderChanged`), another
+something still names - a pane slot, a local variable, a reference, a linked node, an event frame, a typedef link - (`panelRemoved`), half a tunnel or the last
+frame of a structure taken away (`borderChanged`, `lastFrame`), another
 attribute of a structure or control (`elementChanged`), a split panel (`panelLayout`), generated and locked code
 (`lockedCode`), a line after `</VI>` added or changed (`trailerChanged`; one left out changes nothing and is a warning), a
 typedef `ctl=` it cannot bind (`typedefNotBound`), an attribute of `<VI>` other than the description (`viAttribute`).
-Comments and the descriptions of the VI and of its controls are written too, and a new terminal's `connection`.
+Comments and the descriptions of the VI and of its controls are written too, and a new terminal's `connection`. Everything the
+documents alone show is refused TOGETHER, each part with its kind, and the first kind names the refusal.
 
 **The tool.** `lvai_edit_vi viPath aiXmlFilePath` exports the VI afresh, compares, writes, rebuilds, reads the REBUILT file
 back and compares it with the edited document (`notVerified` and the original kept, if they differ), makes a backup and asks
@@ -1123,4 +1125,46 @@ before it; `labviewHealth.lastAbort` reads LabVIEW's own reports (`docs/labview-
 **Not done:** two DQMH `Init Module.vi` are refused (`objectNotFound`, a changed constant), cause not looked for; the new wires take the composer's plain routes, not the layout engine's; a new control
 does not take the panel's style. Not measured: classes and libraries saved by another LabVIEW version.
 
-Tests: `PatchEditTests`, `EditViToolTests`.
+### 17a. Structures: frames, selectors, tunnels, and controls that are there (issue #336, 2026-12-31)
+
+Until then a changed selector was `elementChanged`, a removed case or tunnel `borderChanged`, an event frame could not join, and
+new code could not name an old control ("no control 'txt' to link to"). `scripts/aixml-pylabview/patch_cases.py` writes them:
+
+- **A selector or subdiagram label**, of a Case and an Event Structure. The frame, its code and its wires stay.
+- **A frame that goes**, with its code, its share of every tunnel and the controls inside it. At least one frame stays.
+- **A tunnel or shift register that goes** - the element on the structure AND the one in every frame. What it fed is left
+  unwired, and `warnings` names those inputs. An input the document still wires to something gone is treated the same.
+- **An event frame that joins, anywhere in the order.** Its Event Data Node is composed inside the event case, so its fields
+  and `CtlRef` have that event's types. A node of a frame whose events change is composed anew: a field the new event lacks is
+  refused by name (`no field 'NewVal' for Mouse Down`).
+- **References to controls that are there**: Property and Invoke Node (`link=`), VI Server Reference and Local Variable
+  (`element=`), an event selector. The scratch VI gets a stand-in of the control, and the link is written to the real one.
+- **Only the final state counts**: a control and the event frame, local or reference that names it go in ONE edit.
+
+What each of these moves in the file. A structure keeps one entry per frame in `diagramList`, `dataNodeList` and `filterNodeList`
+(0 for none), one inner terminal per frame in every border dco, then the outer one; `diagramIdx` of each EventSpec or
+SelectorRange, `SelectDefaultCase` and `dIdx` (absent for 0) count by it. Read off 101 structures LabVIEW saved.
+
+**Found on the way.** A Property Node names its class by an index into its OWN file's type list (`oMId`, hex). Copied as it was, it named
+another type: "Property Node: Invalid property", VI not executable. That held for every property node an edit had ever
+added whose type list differed. `TypeAppender.carry_om` moves it.
+
+**Measured** (LabVIEW 2026 32-bit; no edit moved an old object or changed a wire it did not name):
+
+- The issue's example - nine string indicators to one 2D array, nine Mouse Down cases to one - goes in one call and is executable.
+- 37 edits of composed VIs: 35 are executable, and the two others (an output tunnel left unwired, a loop left without its source) are
+  broken by the document itself. The case edits, five of the event
+  edits and two of the user-event edits were RUN: right values.
+- 123 NI examples copied out of their folders, a label, a removed frame, a removed tunnel and a new event frame in each that
+  has the structure: 138 written. In the first 64, ten new event frames failed for an output tunnel nobody wired ("no typed wire reaches
+  it"), and the donor now gets a stand-in for it (9 of the 12 pass now); in the second 64, 66 written and 6 refused: a control still named,
+  a class that was not beside the copy, an event registration on control references.
+- LabVIEW loaded 37 of them, those whose original is executable as a copy. 11 are not executable: in each, the edit itself took away what
+  a required input or an output tunnel needs.
+
+**The issue's KeyError** (a Property Node's cluster into an Unbundle) was NOT reproduced: a dozen spellings, on the code before too. The
+lookups it can have come from are refusals now (`terminalNotFound`), and any other slip of ours is `internalError` with its place.
+
+Not measured: files LabVIEW 2024 saved, which the issue was seen with. Not written: a VI with channel wires (`netTwoSources`).
+
+Tests: `PatchEditTests`, `PatchCasesTests`, `EditViToolTests`.

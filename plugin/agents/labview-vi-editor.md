@@ -763,8 +763,9 @@ project callees). It compares your document with the VI by uid and writes the di
 - `ok: false` with `route: "patched"`: the edit is in the file and the VI is not executable. Read `errors`,
   correct the document against a FRESH export and call again, or put `backupPath` back.
 - `notPatched`: nothing was written; `kind` and `reason` say what it cannot carry (a pane terminal, a typedef control or one something still names taken off the
-  panel, another type or pane slot of a terminal, a case or tunnel removed). Can the request be met
-  without that part, do so. Otherwise Phase 6 - with Phase 2's round-trip check and Phase 4's backups done first,
+  panel, another type or pane slot of a terminal), all of it at once. Cases of a Case or Event Structure may be added, removed and
+  given another selector, tunnels removed (with their element in EVERY case), and a control goes in the SAME edit as the event
+  case that handles it. Can the request be met without the refused part, do so. Otherwise Phase 6 - with Phase 2's round-trip check and Phase 4's backups done first,
   and never for a VI whose panel or diagram must survive: that is `CANNOT PROCEED` with the refusal quoted.
 
 ### Phase 6 — Regenerate, only after Phase 5b refused
@@ -1151,6 +1152,7 @@ three agent builds shipped the ATM main VI 3306-4152 px wide with every other ch
    STAGES (a Node or Call is one, a structure one plus its longest inner chain). **The budget is 10
    stages** (one renders about 145-185 px). Over budget: restructure BEFORE you generate.
 2. **After generating**, `diagramSize` - the RENDERED top-level diagram - is the verdict.
+   Up to 3 % over (1977 x 1112) still answers `withinBudget: true`: generate nothing again for a few pixels.
    **`withinBudget: false` means the VI is not done**: fold a stretch of `longestChain` into a new
    subVI and regenerate. Only a contract that forbids it lets a VI stay over; then report the size
    and the reason.

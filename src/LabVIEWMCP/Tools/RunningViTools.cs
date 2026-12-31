@@ -76,8 +76,8 @@ internal sealed class RunningViTools
         page too - or a `Cluster.Element`'s state: Disabled reads Enabled, Disabled or Disabled and Grayed Out; the
         others TRUE/FALSE).
         `expectations` counts passed/failed; ok is false on any failure. `atMs` is when a step was done in LabVIEW, from the
-        scenario's start. No other call gets between the steps for 30 s; then waiting calls go first, and `queuedMs` says what
-        a step waited for them (a failed read then says READ LATE: repeat it). A long scenario answers
+        scenario's start. No other call gets between the steps for 30 s, only brief ones into a `wait` they are sure to fit in (`letIn`);
+        then waiting calls go first, and `queuedMs` says what a step waited for them (a failed read then says READ LATE: repeat it). A long scenario answers
         stillRunning: call again with the SAME arguments to collect it.
         For a VI that runs to its end, use lvai_run_vi_and_read_values.
         """)]
@@ -627,6 +627,7 @@ internal sealed class RunningViTools
         await PrepareAsync(steps, Panel, timeoutSeconds, ct);
         var turnMs = TurnMs.Value ?? MaxTurnMs;
         LabViewCom.Turn? turn = null;
+        long owed = 0;
         try
         {
             for (var i = 0; i < steps.Count; i++)
@@ -638,7 +639,8 @@ internal sealed class RunningViTools
                     turn = null;
                 }
                 JsonObject? notFree = null;
-                long queued = 0;
+                var queued = owed;
+                owed = 0;
                 if (turn is null && step.Kind != "wait")
                 {
                     var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -655,10 +657,19 @@ internal sealed class RunningViTools
                             ["error"] = e.Message + " The step was not done.",
                         };
                     }
-                    queued = clock.ElapsedMilliseconds;
+                    queued += clock.ElapsedMilliseconds;
                 }
                 if (begun == 0) begun = System.Diagnostics.Stopwatch.GetTimestamp();     // the scenario's clock: from its first step
-                var result = notFree ?? await Run(step, queued);
+                JsonObject result;
+                if (turn is not null && step.Kind == "wait")
+                {
+                    // LabVIEW stays this scenario's, and what is sure to be done before the wait is over goes in
+                    var (letIn, over) = await turn.LendAsync(step.WaitMs, timeoutSeconds * 1000, ct);
+                    result = new JsonObject { ["step"] = step.Index, ["action"] = "wait", ["ok"] = true, ["waitedMs"] = step.WaitMs + over };
+                    if (letIn > 0) result["letIn"] = letIn;
+                    owed = queued + over;       // the next step begins that much later
+                }
+                else result = notFree ?? await Run(step, queued);
                 state = result["execState"]?.GetValue<int>() ?? state;
                 var ok = result["ok"]?.GetValue<bool>() ?? false;
                 if (ok && result[EndedAlready] is not null && RunningViSteps.NeedsItRunning(steps.Skip(i + 1)) is { } driven)

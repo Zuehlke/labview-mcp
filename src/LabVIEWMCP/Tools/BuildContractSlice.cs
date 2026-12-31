@@ -33,6 +33,7 @@ internal static class BuildContractSlice
         }) as JsonObject;
         var rawVis = top?["vis"] as JsonArray;
         var rawTypes = top?["types"] as JsonObject;
+        var rawTypedefs = top?["typedefs"] as JsonObject;
 
         var typeNames = new SortedSet<string>(StringComparer.Ordinal);
         JsonObject Entry(BuildContract.Vi vi)
@@ -64,11 +65,29 @@ internal static class BuildContractSlice
         var entries = new JsonArray([.. mine.Select(v => (JsonNode)Entry(v))]);
         var tested = new JsonArray([.. subjects.Select(v => (JsonNode)Entry(v))]);
 
+        var byQualified = BuildContract.QualifiedIndex(doc);
+
+        // WHAT MY CALLS TAKE AND GIVE IS WHAT MY DIAGRAM HOLDS. A supplied VI has no pane in the contract, so
+        // its slice said `types: {}` and its builder read the types and its callees' purposes out of the
+        // whole file with a script (ATM run cold-15, 2026-12-31).
+        var others = new JsonArray();
+        foreach (var callee in mine.SelectMany(v => v.Calls)
+                                   .Select(c => BuildContract.Resolve(doc, byQualified, c))
+                                   .Where(h => h is { Count: 1 }).Select(h => h![0]).DistinctBy(v => v.Index))
+        {
+            if (rawVis is null || callee.Index >= rawVis.Count || rawVis[callee.Index] is not JsonObject raw) continue;
+            foreach (var side in new[] { "inputs", "outputs" })
+                if (raw[side] is JsonArray terminals)
+                    foreach (var terminal in terminals)
+                        if (terminal?["type"] is JsonValue t && t.TryGetValue<string>(out var type))
+                            Collect(type, rawTypes, typeNames, 0);
+            if (mine.All(m => m.Index != callee.Index) && raw["purpose"] is JsonValue purpose)
+                others.Add(new JsonObject { ["vi"] = callee.QualifiedName, ["purpose"] = purpose.DeepClone() });
+        }
+
         var types = new JsonObject();
         foreach (var name in typeNames)
             if (rawTypes?[name] is { } literal) types[name] = literal.DeepClone();
-
-        var byQualified = BuildContract.QualifiedIndex(doc);
         var skeletons = new JsonObject();
         foreach (var call in mine.SelectMany(v => v.Calls).Concat(subjects.Select(v => v.BuildName))
                                  .Distinct(StringComparer.OrdinalIgnoreCase))
@@ -131,6 +150,16 @@ internal static class BuildContractSlice
             ["callSkeletons"] = skeletons,
             ["waves"] = myWaves,
         };
+        // the `.ctl` of each, spelled as the AIXML's ctl= takes it: a constant or a grafted control names it too
+        if (rawTypedefs is not null)
+        {
+            var files = new JsonObject();
+            foreach (var name in typeNames)
+                if (rawTypedefs[name] is JsonValue f && f.TryGetValue<string>(out var file))
+                    files[name] = Path.GetFullPath(Path.Combine(doc.Root, file)).Replace(@"\", @"\5C");
+            if (files.Count > 0) json["typedefs"] = files;
+        }
+        if (others.Count > 0) json["calledUse"] = others;
         if (subjects.Count > 0)
         {
             json["tests"] = tested;

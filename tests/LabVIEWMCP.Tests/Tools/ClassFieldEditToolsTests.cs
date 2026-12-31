@@ -70,6 +70,8 @@ public sealed class ClassFieldEditToolsTests : IDisposable
         Assert.True(differing.Count <= 4 && (differing.Count == 0 || differing[^1] - differing[0] < 4),
             "the histories differ beyond Flag1 at " + string.Join(",", differing));
 
+        ClassStamp.AssertInStep(lvclass);
+
         // the accessors: items, Property Definition and files gone; the others stay
         var items = XDocument.Parse(ours).Descendants("Item").Select(i => (string?)i.Attribute("Name")).ToList();
         Assert.DoesNotContain("Read Gain.vi", items);

@@ -28,6 +28,29 @@ public sealed class FixedPointDefaultTests
         return (before, await Tool("vi2aixml.py", tree.PathOf("Copy.vi"), tree.PathOf("after.xml")));
     }
 
+    /// <summary>Every bit behind the point and the first two missing: the length stands as 4294967294 in the bundle, and
+    /// three examples of the Digital Filter Design add-on could not be exported for it (2026-12-31).</summary>
+    [Fact]
+    public async Task A_negative_integer_word_length_survives()
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return;
+        using var tree = new TempTree("lvmcp-fixed-");
+        tree.Write("a.xml", """
+            <VI _name="F.vi" description="d">
+            <Control _name="x" uid="4200" type="fixed{+/-,16,-2}" value="-0.0625" outputs="value:4200.value"/>
+            <Indicator _name="y" uid="4201" type="fixed{+/-,16,-2}" value="0" inputs="value:4200.value"/>
+            </VI>
+            """);
+        foreach (var (script, from, to) in new[] { ("aixml2vi.py", "a.xml", "F.vi"), ("vi2aixml.py", "F.vi", "b.xml") })
+        {
+            var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, script),
+                [tree.PathOf(from), tree.PathOf(to)], 300, default);
+            Assert.True(run.ExitCode == 0, run.StdErr);
+        }
+        var x = XDocument.Load(tree.PathOf("b.xml")).Descendants("Control").Single();
+        Assert.Equal(("fixed{+/-,16,-2}", "-0.0625"), ((string?)x.Attribute("type"), (string?)x.Attribute("value")));
+    }
+
     [Fact]
     public async Task A_fixed_point_default_survives()
     {

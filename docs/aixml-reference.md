@@ -594,7 +594,7 @@ ref{TLSNetworkConfig}                          TLS configuration (pylabview; eve
 ref{TDMSFile} | ref{ByteStream} | ref{Occurrence} TDMS file, file refnum, occurrence (pylabview)
 ref{DataSocket} | ref{PythonSession} | ref{MATLABSession}  (pylabview)
 ref{IrdaNetConn} | ref{BlueTooth}  (pylabview)
-fixed{+/-,16,8} | fixed{+,10,4}   FIXED POINT: sign (+/- or +), word length, integer word length - LabVIEW's <+/-, 16, 8>; value in decimal; NI's export writes `fixed` bare and drops the lengths, which no backend composes (pylabview)
+fixed{+/-,16,8} | fixed{+,10,4}   FIXED POINT: sign (+/- or +), word length, integer word length - LabVIEW's <+/-, 16, 8>;  the integer word length may be negative (fixed{+/-,16,-2}, since 2026-12-31); value in decimal; NI's export writes `fixed` bare and drops the lengths, which no backend composes (pylabview)
 fixed{+/-,16,8,ov}   the same WITH overflow status (pylabview)
 double{m} | double{m^-3 kg} | double{Cdeg}   a number with a PHYSICAL UNIT: SI base units (rad, sr, s, m, kg, A, mol, cd; Cdeg = the temperature base), exponent after ^, space between; value in base units (pylabview)
 tag{14}                                        IO name control (a DAQmx physical channel)
@@ -1918,7 +1918,7 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Cluster To Array` | `cluster` | `array` |
 | `Split 1D Array` | `array`, `index` | `first subarray`, `second subarray` |
 | `Scan From String` | `input string`, `initial scan location`, `error in`, `default value 1`, `format string` (4/5) | `remaining string`, `offset past scan`, `error out`, `output 1` (4/5); further arguments are `default value N` / `output N` pairs, any number (refused on pylabview until 2026-12-24) |
-| `Flatten To JSON` | `anything`, `error in (no error)`, `enable LabVIEW extensions? (T)` | `JSON string`, `error out` |
+| `Flatten To JSON` (no enum, not inside a cluster either: the VI is broken, "type is invalid") | `anything`, `error in (no error)`, `enable LabVIEW extensions? (T)` | `JSON string`, `error out` |
 | `DataSocket Open` | `URL`, `mode`, `ms timeout (10000)`, `error in (no error)` | `connection id`, `error out` |
 | `DataSocket Read` | `connection in`, `type (Variant)`, `ms timeout (10000)`, `error in (no error)`, `wait for updated value (T)` | `status`, `quality`, `timestamp`, `connection out`, `data`, `timed out`, `error out` |
 | `DataSocket Close` | `connection id`, `ms timeout (0)`, `error in (no error)` | `timed out`, `error out` |
@@ -4399,7 +4399,8 @@ No LabVIEW save, so a VI kept for an older LabVIEW is tidied too (it was in `sav
 until that day). `AIXML2VI_NO_TIDY=1` switches the composer's tidy off.
 
 **A constant does not decide how wide the diagram is** (2026-12-30): a string is wrapped at 400 px, and an array shows as many
-elements as fit into 480 px. The value is untouched; LabVIEW shows the rest when the constant is pulled open.
+elements as fit into 480 px. The value is untouched; LabVIEW shows the rest when the constant is pulled open. A cluster ELEMENT
+higher than 300 px has its fields in several columns (2026-12-31, `docs/diagram-size.md` §7).
 
 **`labelVisible="true"` on a `<Constant>` keeps THAT constant's label shown** (2026-12-15): the
 tidy leaves its label as composed - inline, left of the value, LabVIEW's default place for a
@@ -4488,6 +4489,8 @@ wrote them; an edit that takes a control away takes it out of them too:
 **What is not carried is named**, one line each, `<!-- vi2aixml: panel not carried: ... -->`, and in
 `panelNotCarried` with `panelNote` in the answers of `lvai_convert_vi_to_aixml` and `lvai_convert_vis_to_aixml`:
 a line inside a cluster, a drawing inside a radio button group (which comes back as a plain enum).
+`linkNotCarried` with `linkNote` names link blocks of the file that could not be read, and the nodes (a Shared Variable) that
+would come back not linked: edit such a VI with `lvai_edit_vi` and `regenerate: false`.
 
 **Tab controls are composed with their pages** (since 2026-12-29). The export has `<?lvmcp tab uid= size= look= ...?>`
 and `page="<tab uid>:<page>"` on the other trailers. The environment variable `AIXML2VI_TABS=0` composes the bare enum, as

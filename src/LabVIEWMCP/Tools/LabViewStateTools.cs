@@ -180,14 +180,20 @@ internal sealed class LabViewStateTools
     /// <summary>
     /// Every VI LabVIEW holds in its main instance and in the active project's, by path - for a
     /// tool that is about to overwrite files (<see cref="StaleInMemoryGuard"/>). Null when neither
-    /// instance could be read; nothing is opened, the helpers only list.
+    /// instance could be read; nothing is opened, the helpers only list. <paramref name="about"/>: the files the
+    /// caller asks for, when it asks for no others.
     /// </summary>
     internal async Task<Dictionary<string, (string Context, bool Modified)>?> PathsInMemoryAsync(
-        int timeoutSeconds, CancellationToken ct)
+        int timeoutSeconds, CancellationToken ct, IEnumerable<string>? about = null)
     {
         var found = new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase);
         var readAny = false;
         LabViewCom.OnlyLists.Value = true;      // for this method's own flow
+        // asked about certain files, the listing may be read during a scenario's wait - unless it names one of them:
+        // the scenario may be what holds it, and is over soon. By file name, which is in the lines however they are escaped
+        if (about?.Select(Path.GetFileName).OfType<string>().ToList() is { Count: > 0 } names)
+            LabViewCom.HelperOnly.Value = new Brief<LabViewCom.RunResult>("memory listing", r => r.Finished
+                && !r.Values.Any(v => names.Any(n => v.Value?.Contains(n, StringComparison.OrdinalIgnoreCase) == true)));
         foreach (var target in new[] { Contexts.Main, Contexts.Project })
         {
             var one = await ReadInstanceAsync(target, null, explicitly: false,

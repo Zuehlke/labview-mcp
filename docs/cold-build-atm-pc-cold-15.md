@@ -48,3 +48,6 @@ slice is there to avoid. Its callees' terminals name the types it needs.
 - `BuildContractSlice`: collect the types of the callees' terminals too, for a VI without a pane of its own.
 - The generator stops before writing a test VI whose estimated size is far over the budget (runs 10 and 12 to 15). The estimate covers the WIDTH only; three
   of the four here were too high.
+
+BOTH DONE, 2026-12-31, the second at its source: the composer puts a tall row's fields into columns, and the eight test VIs of
+this run come out within the budget the first time (`docs/diagram-size.md` §7, `docs/build-contract.md`).

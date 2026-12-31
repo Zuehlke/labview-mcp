@@ -292,7 +292,8 @@ one were visible only inside a step. `docs/diagram-layout.md` §8n. `docs/bulk-o
 **A VI another run holds is waited for** by a run, up to 35 s (`viBusy` after that, once per call), and a scenario step says when
 its value was read (`atMs`, `queuedMs`): a failed expectation READ LATE is repeated before the VI is changed
 (`docs/vi-server-reference.md` "A VI in use", `docs/running-vi.md`). A `steps` scenario keeps LabVIEW to itself, 30 s at a stretch
-(2026-12-30): other calls wait for it, never between two of its steps.
+(2026-12-30): other calls wait for it, never between two of its steps - only a BRIEF one (a state, a print, a look at the
+memory, a file written) goes into a `wait` it is sure to fit in, measured, never tuned to an application (`letIn`, 2026-12-31).
 
 **Validate, then verify by RUNNING.** Validation says nothing about behaviour. Run with
 `lvai_run_vi_and_read_values`: inputs go in as text and land as the control's type (numeric,
@@ -363,7 +364,7 @@ the default path, do not touch pylabview. `docs/diagram-comments.md`.
 **A BLOCK DIAGRAM STAYS AROUND 1920 x 1080, AND A REPEATED OPERATION BECOMES ONE GENERIC SUBVI**
 (the user's rule). It is measured: `lvai_check_aixml` answers `diagramChain` (budget 10 stages)
 before generating, `lvai_generate_vi` answers `diagramSize`/`withinBudget` after. An over-budget VI
-is not done. Width follows the longest dependency chain - fold a SEQUENTIAL stretch into one subVI;
+is not done; up to 3 % over (1977 x 1112) is within it for every VI (2026-12-31). Width follows the longest dependency chain - fold a SEQUENTIAL stretch into one subVI;
 height follows what sits in parallel (loops with no wire between them are stacked where the diagram would be too wide).
 `estimatedWidth` there reads the width from the text, within about 15 % (`docs/diagram-size.md` §7). A helper that repeats one operation takes an ARRAY and knows
 nothing about the application (`Set Controls Disabled.vi`: references plus one boolean). A generated

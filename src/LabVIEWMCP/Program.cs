@@ -201,6 +201,8 @@ builder.Services
     // working cache look broken to whoever opens it.
     if (AixmlExportStore.Reap() is > 0 and var reaped)
         log.LogInformation("Reaped {Count} stray file(s) from the AIXML export cache.", reaped);
+    if (AixmlExportStore.ReapOldLinkMemory() is > 0 and var links)
+        log.LogInformation("Removed {Count} file(s) of the reader's old link memory.", links);
 }
 
 // Build the example index before anyone asks for it. MEASURED: a cold scan costs 55 seconds and

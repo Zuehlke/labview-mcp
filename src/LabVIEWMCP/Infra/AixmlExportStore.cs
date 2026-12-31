@@ -260,6 +260,9 @@ internal static class AixmlExportStore
     public static bool Save(string viPath, string xmlPath, IReadOnlyList<string>? roots = null,
                             string backend = AixmlBackend.Grpc)
     {
+        // A move onto an entry somebody reads at that moment is refused, and the intermediate file stayed: 145 of them
+        // after one start whose background reading met another server's (2026-12-31)
+        string? payloadTemp = null, recordTemp = null;
         try
         {
             if (!IsCacheable(viPath, roots)) return false;
@@ -282,7 +285,7 @@ internal static class AixmlExportStore
             // second. Per-write names make the collision impossible rather than unlikely.
             var stamp = Guid.NewGuid().ToString("N")[..8];
             var payload = PathFor(key);
-            var payloadTemp = $"{payload}.{stamp}.tmp";
+            payloadTemp = $"{payload}.{stamp}.tmp";
             File.Copy(xmlPath, payloadTemp, overwrite: true);
             File.Move(payloadTemp, payload, overwrite: true);
 
@@ -290,12 +293,44 @@ internal static class AixmlExportStore
                 DateTime.UtcNow.ToString("O"), File.Info(payload).Length, backend);
 
             var record = SidecarFor(key);
-            var recordTemp = $"{record}.{stamp}.tmp";
+            recordTemp = $"{record}.{stamp}.tmp";
             File.WriteAllText(recordTemp, JsonSerializer.Serialize(sidecar, Options));
             File.Move(recordTemp, record, overwrite: true);
             return true;
         }
         catch { return false; }
+        finally
+        {
+            // both are gone after their moves
+            foreach (var left in new[] { payloadTemp, recordTemp })
+                try { if (left is not null) File.Delete(left); }
+                catch { /* Reap takes it at the next start */ }
+        }
+    }
+
+    /// <summary>
+    /// The reader's link memory as it was kept until 2026-12-31, `reader-link-skips.json`, and the copies of it that a
+    /// refused replace left behind (89 files, 208 MB on one station). The reader appends to `reader-link-skips.jsonl`
+    /// now (linkcache.py). One written within the last hour may belong to an older server still running.
+    /// </summary>
+    public static int ReapOldLinkMemory(string? root = null)
+    {
+        try
+        {
+            var target = root ?? CacheDirectory.Root;
+            if (!GuardedDirectory.Exists(target)) return 0;
+            var removed = 0;
+            foreach (var file in GuardedDirectory.EnumerateFiles(target).ToList())
+            {
+                var name = Path.GetFileName(file);
+                if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^reader-link-skips\.json(\.\d+\.tmp)?$")
+                    || DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < TimeSpan.FromHours(1)) continue;
+                try { File.Delete(file); removed++; }
+                catch { /* the next start tries again */ }
+            }
+            return removed;
+        }
+        catch { return 0; }
     }
 
     /// <summary>When this VI's entry was taken, or null when there is none worth trusting.</summary>

@@ -1913,7 +1913,11 @@ FIXED_RE = re.compile(r"fixed\{\s*(\+/-|\+)\s*,\s*(\d+)\s*,\s*(-?\d+)\s*(,\s*ov\
 
 
 def fixed_params(tree):
-    return (tree.get("DataEncoding") == "1", int(tree.get("Field1E")), int(tree.get("Field20")),
+    # the integer word length may be NEGATIVE, <+/-, 16, -2> (every bit behind the point, the first two missing), and
+    # the bundle's XML holds the 32 bits unsigned: 4294967294, whose value was past any double (2026-12-31, three
+    # examples of the Digital Filter Design add-on)
+    iwl = int(tree.get("Field20"))
+    return (tree.get("DataEncoding") == "1", int(tree.get("Field1E")), iwl - (1 << 32) if iwl >= 1 << 31 else iwl,
             tree.get("AllocOv") == "1")
 
 
@@ -1942,7 +1946,7 @@ def fixed_type(text):
     el = ET.Element("TypeDesc", {"Type": "FixedPoint", "DataVersion": "1", "RangeFormat": "1",
                                  "DataEncoding": "1" if signed else "0", "DataEndianness": "0",
                                  "DataUnit": "3", "AllocOv": "1" if ov else "0", "LeftovFlags": "2",
-                                 "Field1E": str(wl), "Field20": str(iwl), "Format": "inline"})
+                                 "Field1E": str(wl), "Field20": str(iwl & 0xFFFFFFFF), "Format": "inline"})
     if signed:
         el.append(_fixed_range(-1, iwl))                               # -2^(iwl-1)
         el.append(_fixed_range((1 << (wl - 1)) - 1, iwl - 1))
@@ -5600,7 +5604,7 @@ class Composer:
                     for c in list(lst):
                         lst.remove(c)
                 y, w = y0, 0
-                kids = []
+                kids, sizes = [], []
                 for f in fields(tree):
                     child, _, h, cw = self.build_ddo(f, is_ind, prefix, "SL__arrayElement", in_array and "array")
                     if prefix == "const" and in_array and child.get("class") == "stdNum":
@@ -5610,9 +5614,16 @@ class Composer:
                     place_obj(child, y, x0)
                     y += max(h, 14) + (0 if in_array else 4)
                     w = max(w, cw)
+                    sizes.append((max(h, 14), cw))
                     z.insert(0, child)
                     ET.SubElement(dl, "SL__arrayElement", {"uid": child.get("uid")})
                     kids.append(child)
+                if prefix == "const" and in_array:
+                    high, wide, at = self._element_columns(sizes)
+                    if len({dx for _, dx in at}) > 1:
+                        for child, (dy, dx) in zip(kids, at):
+                            place_obj(child, y0 + dy, x0 + dx)
+                        y, w = y0 + high, wide
                 dl.set("elements", str(len(dl)))
                 z.set("elements", str(len(z)))
                 pane = ddo.find("paneHierarchy")
@@ -7571,6 +7582,27 @@ class Composer:
     # lines tall; an array shows the elements that fit into this width and holds the rest.
     STRING_MOST_WIDE = 400
     ARRAY_MOST_WIDE = 480
+
+    # NOR ITS HEIGHT (2026-12-31). A table of cases whose row holds two whole `Session` clusters, the one going in
+    # and the one expected, was 540 px high; two loops over such tables made 1416 and 1454 px in ATM run cold-15,
+    # and its agent generated four test VIs again. The fields of a row higher than this go on in a second column.
+    ROW_MOST_HIGH = 300
+
+    @classmethod
+    def _element_columns(cls, sizes):
+        """Where the fields (height, width) of an array constant's cluster element stand: (height, width,
+        [(dy, dx)]) - one column while that is at most ROW_MOST_HIGH px, else the fields in their order
+        down one column after the other, none higher than that or than the highest field."""
+        total = sum(h for h, _ in sizes)
+        most = total if total <= cls.ROW_MOST_HIGH else max([cls.ROW_MOST_HIGH] + [h for h, _ in sizes])
+        at, y, x, wide, high = [], 0, 0, 0, 0
+        for h, w in sizes:
+            if y and y + h > most:
+                y, x, wide = 0, x + wide, 0
+            at.append((y, x))
+            y, wide = y + h, max(wide, w)
+            high = max(high, y)
+        return high, x + wide, at
 
     @staticmethod
     def _wrapped(line, most):
@@ -12087,6 +12119,18 @@ class Composer:
         self.xnode_bd = getattr(self, "xnode_bd", [])
         self.xnode_vi = getattr(self, "xnode_vi", [])
         vivi = {}
+        for typedef in links.iter("VRTC") if links is not None else []:
+            # a shared variable's typedef: the reader names its FILE, the path is written from this VI (issue #340)
+            real, pr = typedef.attrib.pop("lvmcp_file", None), typedef.find("LinkSavePathRef")
+            if real and pr is not None and os.path.isfile(real) and getattr(self, "caller_file", None):
+                if self.resolver is None:
+                    self.resolver = resolve.Resolver()
+                tp, comps = self.resolver.ref(real, self.caller_file)
+                pr.set("TpVal", str(tp))
+                for x in pr.findall("String"):
+                    pr.remove(x)
+                for c in comps:
+                    ET.SubElement(pr, "String").text = c
         for rec in (links.find("vi") if links is not None else []):
             q = tuple(x.text for x in rec.findall("LinkSaveQualName/String"))
             if rec.tag == "VIVI":

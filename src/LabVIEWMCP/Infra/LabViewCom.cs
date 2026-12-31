@@ -102,7 +102,7 @@ internal static class LabViewCom
     /// deadline. Throws <see cref="ComException"/> for every failure, with a kind.
     /// </summary>
     public static async Task<T> WithLabViewAsync<T>(Func<object, T> body, int timeoutSeconds,
-                                                    CancellationToken ct)
+                                                    CancellationToken ct, Brief<T>? brief = null)
     {
         if (StandIn.Value is not null)
             throw new ComException("labviewNotRunning", "The test's LabVIEW stand-in does not answer this call.");
@@ -116,6 +116,7 @@ internal static class LabViewCom
         // anyway, so waiting here costs nothing but the race.
         var budget = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 3600));
         var clock = Stopwatch.StartNew();
+        if (brief is not null) body = Measured(brief.Kind, body);
         if (Timed.Value is { } timing) body = timing.Around(body, clock);
         // NOT STARTED is its own kind: nothing reached LabVIEW, so calling again is safe. A call
         // that reached it and did not answer is comCallTimedOut (issue #275).
@@ -131,7 +132,22 @@ internal static class LabViewCom
             try { return await RunOnLabViewAsync(body, budget, timeoutSeconds, ct, inside); }
             finally { if (inside.Value is { } left) claim.Running = left; }
         }
-        if (!await ComGate.WaitAsync(budget, ct)) throw timedOut;
+        var (mine, guest) = await GateOrGapAsync(Lane.Value is null ? brief?.Kind : null, budget, ct);
+        if (guest is not null)
+        {
+            // in a scenario's wait, under the scenario's own gates; it goes on when this one has left
+            var inWait = new System.Runtime.CompilerServices.StrongBox<Task?>();
+            try
+            {
+                var early = await RunOnLabViewAsync(body, Left(), timeoutSeconds, ct, inWait);
+                if (brief!.Stands(early)) return early;
+            }
+            // a brief call changes nothing, so what failed beside a running VI may be asked again
+            catch (ComException e) when (e.Kind is not "comCallTimedOut" and not "labviewNotRunning") { }
+            finally { ReleaseWhenSettled(inWait.Value, guest.Leave); }
+            mine = await ComGate.WaitAsync(Left(), ct);
+        }
+        if (!mine) throw timedOut;
         // A WORKER LEFT RUNNING INSIDE LabVIEW - a timeout or a cancellation after dispatch - keeps
         // every lock of this operation until it ends. They were released at once until 2026-12-21:
         // a second worker entered while the first was still blocked in COM, and a project close
@@ -203,6 +219,36 @@ internal static class LabViewCom
         }
     }
 
+    /// <summary><paramref name="body"/>, its time inside LabVIEW noted under <paramref name="kind"/>.</summary>
+    private static Func<object, T> Measured<T>(string kind, Func<object, T> body) => app =>
+    {
+        var took = Stopwatch.StartNew();
+        try { return body(app); }
+        finally { LabViewGuests.Note(kind, took.ElapsedMilliseconds); }
+    };
+
+    /// <summary>
+    /// The gate to LabVIEW, or - for a brief call, where a scenario waits first - a place in that wait. Exactly one of
+    /// the two; neither when <paramref name="budget"/> ran out.
+    /// </summary>
+    private static async Task<(bool Gate, LabViewGuests.Guest? Guest)> GateOrGapAsync(string? kind, TimeSpan budget, CancellationToken ct)
+    {
+        if (kind is null) return (await ComGate.WaitAsync(budget, ct), null);
+        if (ComGate.Wait(0, CancellationToken.None)) return (true, null);
+        var guest = LabViewGuests.Arrive(kind);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var gate = ComGate.WaitAsync(budget, stop.Token);
+        await Task.WhenAny(gate, guest.LetIn);
+        if (guest.Withdraw()) return (await gate, null);
+        // let in: a gate that came at the same moment goes back
+        await stop.CancelAsync();
+        try { if (await gate) ComGate.Release(); }
+        catch (OperationCanceledException) { }
+        if (!ct.IsCancellationRequested) return (false, guest);
+        guest.Leave();
+        throw new OperationCanceledException(ct);
+    }
+
     /// <summary>
     /// Runs <paramref name="body"/> while NO OTHER call of this server reaches LabVIEW: what the body's own
     /// ActiveX operations read of LabVIEW still holds when it acts on it. For "is this VI loaded? no -
@@ -210,12 +256,43 @@ internal static class LabViewCom
     /// gates as a default operation's, taken once for the whole body, so keep it short. Throws
     /// <see cref="NotStarted"/>, with the body not run, when LabVIEW was not free in time.
     /// </summary>
-    internal static async Task<T> AloneAsync<T>(Func<Task<T>> body, int timeoutSeconds, CancellationToken ct)
+    internal static async Task<T> AloneAsync<T>(Func<Task<T>> body, int timeoutSeconds, CancellationToken ct,
+                                               Brief<T>? brief = null)
     {
         if (Claimed.Value is { Ended: false }) return await body();
-        using var turn = await TakeTurnAsync(timeoutSeconds, ct);
+        var clock = Stopwatch.StartNew();
+        async Task<T> MeasuredBody()
+        {
+            var took = Stopwatch.StartNew();
+            try { return await body(); }
+            finally { if (brief is not null) LabViewGuests.Note(brief.Kind, took.ElapsedMilliseconds); }
+        }
+        var hasGate = false;
+        if (brief is not null)
+        {
+            var (mine, guest) = await GateOrGapAsync(brief.Kind, TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 3600)), ct);
+            hasGate = mine;
+            if (!mine && guest is null) throw new ComException(NotStarted, $"LabVIEW was not free within {timeoutSeconds} s.");
+            if (guest is not null)
+            {
+                var claim = new Claim();
+                try
+                {
+                    Claimed.Value = claim;
+                    var early = await MeasuredBody();
+                    if (brief.Stands(early)) return early;
+                }
+                finally
+                {
+                    claim.Ended = true;
+                    Claimed.Value = null;
+                    ReleaseWhenSettled(claim.Running, guest.Leave);
+                }
+            }
+        }
+        using var turn = await TakeTurnAsync(Math.Max(1, timeoutSeconds - (int)clock.Elapsed.TotalSeconds), ct, hasGate);
         turn.Enter();
-        return await body();
+        return await MeasuredBody();
     }
 
     /// <summary>
@@ -224,13 +301,13 @@ internal static class LabViewCom
     /// body. The others wait from here on; the holder calls <see cref="Turn.Enter"/> before its own operations,
     /// or they wait too. Throws <see cref="NotStarted"/> when LabVIEW was not free in time.
     /// </summary>
-    internal static async Task<Turn> TakeTurnAsync(int timeoutSeconds, CancellationToken ct)
+    internal static async Task<Turn> TakeTurnAsync(int timeoutSeconds, CancellationToken ct, bool hasGate = false)
     {
         var budget = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 3600));
         var clock = Stopwatch.StartNew();
         TimeSpan Left() => budget - clock.Elapsed > TimeSpan.Zero ? budget - clock.Elapsed : TimeSpan.Zero;
         var timedOut = new ComException(NotStarted, $"LabVIEW was not free within {timeoutSeconds} s.");
-        if (!await ComGate.WaitAsync(budget, ct)) throw timedOut;
+        if (!hasGate && !await ComGate.WaitAsync(budget, ct)) throw timedOut;
         try
         {
             Task idle;
@@ -259,6 +336,21 @@ internal static class LabViewCom
         /// <summary>The CALLING flow's ActiveX operations run inside this turn from here on. To be called in
         /// the method that does the work: what an async method sets does not reach its caller.</summary>
         internal void Enter() => Claimed.Value = _claim;
+
+        /// <summary>
+        /// The holder waits and does nothing in LabVIEW meanwhile: brief calls go in one after the other
+        /// (<see cref="LabViewGuests"/>). Answers how many did and by how much the last one outstayed the wait. One
+        /// that does not leave within <paramref name="patienceMs"/> hangs: the holder's next operation says so.
+        /// </summary>
+        internal async Task<(int LetIn, long OverMs)> LendAsync(int waitMs, int patienceMs, CancellationToken ct)
+        {
+            var (letIn, stillIn) = await LabViewGuests.WaitAsync(waitMs, ct);
+            if (stillIn is null) return (letIn, 0);
+            var over = Stopwatch.StartNew();
+            await Task.WhenAny(stillIn, Task.Delay(patienceMs, ct));
+            if (!stillIn.IsCompleted) _claim.Running = stillIn;
+            return (letIn, over.ElapsedMilliseconds);
+        }
 
         public void Dispose()
         {
@@ -507,7 +599,10 @@ internal static class LabViewCom
         StandIn.Value is { ExecState: { } stand } ? Task.FromResult(stand(viPath)) :
         WithLabViewAsync(app => WithVi(app, viPath, vi => Convert.ToInt32(Get(vi, "ExecState"),
                                                                           CultureInfo.InvariantCulture)),
-                         timeoutSeconds, ct);
+                         timeoutSeconds, ct, new Brief<int>("state", s => !HeldByARun(s)));
+
+    /// <summary>2 or 3: the VI runs or a running caller reserves it. In a scenario's wait that is the scenario's doing.</summary>
+    internal static bool HeldByARun(int execState) => execState is 2 or 3;
 
     /// <summary>
     /// A VI's reentrancy as LabVIEW reads it: `IsReentrant`, and `ReentrancyType` (0 shared
@@ -521,7 +616,7 @@ internal static class LabViewCom
         WithLabViewAsync(app => WithVi(app, viPath, vi => (
             Get(vi, "IsReentrant") is true,
             Convert.ToInt32(Get(vi, "ReentrancyType"), CultureInfo.InvariantCulture))),
-                         timeoutSeconds, ct);
+                         timeoutSeconds, ct, new Brief<(bool, int)>("reentrancy", _ => true));
 
     /// <summary>What LabVIEW reads of a VI's Execution page over COM - the seven it answers there.</summary>
     internal sealed record ExecutionReading(bool AllowDebugging, bool Reentrant, int ReentrancyType,
@@ -561,7 +656,7 @@ internal static class LabViewCom
         {
             Call(vi, "PrintVIToHTML", htmlPath, false, PrintFormatStandard, 0, 24, imageDirectory);
             return true;
-        }), timeoutSeconds, ct);
+        }), timeoutSeconds, ct, new Brief<bool>("print", printed => printed));
 
     /// <summary>Print.VI To HTML's Format: {Custom, Standard, Using Panel, Using SubVI, Complete}.</summary>
     internal const int PrintFormatStandard = 1;
@@ -669,6 +764,7 @@ internal static class LabViewCom
                                            string? namedSetHelper = null)
     {
         if (StandIn.Value is { Run: { } stand }) return Task.FromResult(stand(viPath, inputs, names));
+        var brief = HelperOnly.Value;
         var foreground = Foreground.Value;      // read here: the body runs on a thread of its own
         return WithLabViewAsync(app => WithVi(app, viPath, vi =>
         {
@@ -726,8 +822,12 @@ internal static class LabViewCom
                     return Call(helper, "GetControlValue", "values xml") as string;
                 });
             return new RunResult(state, true, finished, aborted, runMs, [], values, readBack);
-        }), timeoutSeconds, ct);
+        }), timeoutSeconds, ct, brief);
     }
+
+    /// <summary>Set in the flow of a run of a HELPER of ours that only reads: it may go in during a scenario's wait.
+    /// Never set for a VI of the user's - nobody knows how long that runs or what it does.</summary>
+    internal static readonly AsyncLocal<Brief<RunResult>?> HelperOnly = new();
 
     /// <summary>Set in the flow of a run that needs LabVIEW in front of the other programs (a Caraya suite).</summary>
     internal static readonly AsyncLocal<LabViewForeground?> Foreground = new();

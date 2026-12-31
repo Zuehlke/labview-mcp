@@ -130,6 +130,10 @@ and asked for its subjects' builders' slices one by one. Measured over 94 agent 
 25 k characters on average, and every builder carried the other builders' VIs for the rest of its
 run. A builder asks for its slice and does not read the file.
 
+Since 2026-12-31 `types` holds the types on the terminals of the VIs yours CALL too, `typedefs` the `.ctl` of each (spelled
+for `ctl=`) and `calledUse` what a called VI of another builder is for. A supplied VI has no pane in the contract, so
+its slice said `types: {}`, and its builder read the whole file with a script (ATM run cold-15).
+
 ## 4. What `mode=verify` checks (after a wave)
 
 Each named VI that exists is exported (on the chosen backend, through the export cache) and its

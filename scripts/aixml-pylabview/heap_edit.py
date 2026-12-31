@@ -946,6 +946,17 @@ class DiagramEdit:
         def consolidated(self, heap_id):
             return self.shift + heap_id - 1
 
+        def carry_om(self, copies, bundle):
+            """A property or invoke node names its class by the CONSOLIDATED index of its refnum type, as hex text (oMId): in a
+            copy out of another file (`bundle`) that number is another type here, and LabVIEW answers "Invalid property"."""
+            known = {}
+            for om in [om for c in copies for om in c.iter("oMId")]:
+                k = int((om.text or "0").strip() or "0", 16)
+                if k:
+                    if k not in known:
+                        known[k] = self.consolidated(self.heap_id(bundle.tree(bundle.flat_of_consolidated(k), snapshot=True)))
+                    om.text = "%04X" % known[k]
+
         def write(self):
             new_flat = self.table.flat[self.first_new:]
             base = os.path.splitext(os.path.basename(self.e.main_xml))[0]

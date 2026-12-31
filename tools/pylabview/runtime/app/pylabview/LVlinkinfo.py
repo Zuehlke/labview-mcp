@@ -2493,9 +2493,35 @@ class LinkObjDataValueRefVIToUDClassAPILink(LinkObjBase):
           .format(self.ident))
 
 
+class LinkObjVariableTypedef(LinkObjBase):
+    """ One typedef a shared variable's data type uses (VRTC): a part of the variable's record,
+    not a record of the list, so no nextLinkInfo stands before it
+    """
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.clearBasicLinkSaveInfo()
+
+    def parseRSRCData(self, bldata):
+        self.ident = bldata.read(4)
+        if self.ident != b'VRTC':
+            raise RuntimeError("Shared variable typedef is {}, expected b'VRTC'".format(self.ident))
+        self.parseBasicLinkSaveInfo(bldata)
+
+    def prepareRSRCData(self, start_offs=0, avoid_recompute=False):
+        return self.ident[:4] + self.prepareBasicLinkSaveInfo(start_offs + 4)
+
+    def initWithXML(self, lnkobj_elem):
+        self.ident = getRsrcTypeFromPrettyStr(lnkobj_elem.tag)
+        self.initWithXMLBasicLinkSaveInfo(lnkobj_elem)
+
+    def exportXML(self, lnkobj_elem, fname_base):
+        self.exportXMLBasicLinkSaveInfo(lnkobj_elem, fname_base)
+
+
 class LinkObjVariableLink(LinkObjBase):
     """ A shared variable's link: its qualified name, then what the variable is - class,
-    target, GUIDs, network path, update deadband - and, for a node's record, its offsets
+    target, GUIDs, network path, update deadband - and, for a node's record, its offsets;
+    last the typedefs of its data type
     """
     hasOffsets = False
 
@@ -2507,6 +2533,7 @@ class LinkObjVariableLink(LinkObjBase):
         self.varGuid = b''
         self.varTypes = []
         self.varTail = b''
+        self.varTypedefs = []
 
     def parseRSRCData(self, bldata):
         self.ident = bldata.read(4)
@@ -2523,11 +2550,44 @@ class LinkObjVariableLink(LinkObjBase):
         # the variable's data type and its network configuration's, both in VCTP
         self.varTypes = [readVariableSizeFieldU2p2(bldata) for i in range(2)]
         start_pos = bldata.tell()
-        readLStr(bldata, 1, self.po)
-        bldata.read(16)
-        readLStr(bldata, 1, self.po)
-        bldata.read(4)
+        self.skipVariableFeatures(bldata)
+        typedef_count = int.from_bytes(bldata.read(4), byteorder='big', signed=False)
         self.varTail = self.reread(bldata, start_pos)
+        if typedef_count > self.po.typedesc_list_limit:
+            raise RuntimeError("Shared variable names {:d} typedefs, limit is {:d}"\
+              .format(typedef_count, self.po.typedesc_list_limit))
+        self.varTypedefs = []
+        for i in range(typedef_count):
+            typedef = LinkObjVariableTypedef(self.vi, self.blockref, self.list_ident, b'VRTC', self.po)
+            typedef.parseRSRCData(bldata)
+            self.varTypedefs.append(typedef)
+            self.varTypes.append(readVariableSizeFieldU2p2(bldata))
+
+    def skipVariableFeatures(self, bldata):
+        """ Moves behind the variable's feature packs: the settings of each, one after the other and
+        without a length, then u32 N and the N names as LStr (`Network`, `Global` for a single-process
+        variable, `Real-Time Features` for a FIFO). `Global` has one byte of settings, `Network` its
+        path as LStr and three u32, `Real-Time Features` 13 bytes; what another pack has is not known,
+        so the names are looked for: the first count followed by that many readable names.
+        """
+        start_pos = bldata.tell()
+        data = bldata.read(4096)
+        for count_pos in range(len(data) - 8):
+            count = int.from_bytes(data[count_pos:count_pos+4], byteorder='big', signed=False)
+            if not 0 < count <= 16:
+                continue
+            pos = count_pos + 4
+            for i in range(count):
+                name_len = int.from_bytes(data[pos:pos+4], byteorder='big', signed=False)
+                name = data[pos+4:pos+4+name_len] if 1 < name_len < 256 else b''
+                if len(name) < 2 or len(name) != name_len or not name[:1].isalpha() or \
+                  not all(32 <= c < 127 for c in name):
+                    break
+                pos += 4 + name_len
+            else:
+                bldata.seek(start_pos + pos)
+                return
+        raise RuntimeError("Shared variable names no feature pack after its types at {:d}".format(start_pos))
 
     @staticmethod
     def reread(bldata, start_pos):
@@ -2543,9 +2603,12 @@ class LinkObjVariableLink(LinkObjBase):
         if self.hasOffsets:
             data_buf += self.prepareLinkOffsetList(self.offsetList, start_offs+len(data_buf))
         data_buf += self.varGuid
-        for type_id in self.varTypes:
+        for type_id in self.varTypes[:2]:
             data_buf += prepareVariableSizeFieldU2p2(type_id)
         data_buf += self.varTail
+        for typedef, type_id in zip(self.varTypedefs, self.varTypes[2:]):
+            data_buf += typedef.prepareRSRCData(start_offs+len(data_buf), avoid_recompute)
+            data_buf += prepareVariableSizeFieldU2p2(type_id)
         return data_buf
 
     def initWithXML(self, lnkobj_elem):
@@ -2555,9 +2618,18 @@ class LinkObjVariableLink(LinkObjBase):
         self.varGuid = bytes.fromhex(lnkobj_elem.get("VarGuid"))
         self.varTypes = [int(e.get("TypeID"), 0) for e in lnkobj_elem.findall("TypeDesc")]
         self.varTail = bytes.fromhex(lnkobj_elem.get("VarTail"))
+        self.varTypedefs = []
         for subelem in lnkobj_elem:
             if (subelem.tag == "LinkOffsetList"):
                 self.offsetList = self.initWithXMLLinkOffsetList(subelem)
+            elif (subelem.tag == "VRTC"):
+                typedef = LinkObjVariableTypedef(self.vi, self.blockref, self.list_ident, b'VRTC', self.po)
+                typedef.initWithXML(subelem)
+                self.varTypedefs.append(typedef)
+        if len(self.varTypes) != 2 + len(self.varTypedefs) or \
+          int.from_bytes(self.varTail[-4:], byteorder='big', signed=False) != len(self.varTypedefs):
+            raise RuntimeError("Shared variable link has {:d} types for {:d} typedefs"\
+              .format(len(self.varTypes), len(self.varTypedefs)))
 
     def exportXML(self, lnkobj_elem, fname_base):
         self.exportXMLBasicLinkSaveInfo(lnkobj_elem, fname_base)
@@ -2567,6 +2639,10 @@ class LinkObjVariableLink(LinkObjBase):
         for type_id in self.varTypes:
             subelem = ET.SubElement(lnkobj_elem, "TypeDesc")
             subelem.set("TypeID", "{:d}".format(type_id))
+        # one VRTC per typedef; its type is the TypeDesc of the same place after the first two
+        for typedef in self.varTypedefs:
+            subelem = ET.SubElement(lnkobj_elem, "VRTC")
+            typedef.exportXML(subelem, fname_base)
         if self.hasOffsets:
             subelem = ET.SubElement(lnkobj_elem, "LinkOffsetList")
             self.exportXMLLinkOffsetList(self.offsetList, subelem)

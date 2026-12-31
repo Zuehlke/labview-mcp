@@ -277,9 +277,12 @@ internal sealed class DiagramEditTools
         The difference is written into the FILE with no LabVIEW: everything not edited keeps its
         uid, place, look and wires; panel, icon, connector pane and save version stay. A VI
         the composer cannot build as a whole is edited all the same, when the CHANGED part composes.
-        Several changes go into ONE call.
+        Several changes go into ONE call, and only the final state counts: a control goes together with the
+        event case that handles it. Cases of a Case or Event Structure are added, removed and given
+        another selector; a tunnel goes with its element in every case. New code may name existing
+        controls (`link=`, `element=`).
         What cannot be written that way - a pane terminal or typedef control taken off, a terminal's type
-        or pane slot, a tunnel or case removed - is named in `notPatched`, and the VI is REGENERATED from
+        or pane slot - is named in `notPatched`, all of it at once, and the VI is REGENERATED from
         the document, as lvai_generate_vi does (`route: "regenerated"`; panel arrangement and
         layout are lost). `regenerate: false` writes nothing then: use it wherever the panel or
         the diagram's look must survive, and decide on the refusal.

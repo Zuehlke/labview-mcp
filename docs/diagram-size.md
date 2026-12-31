@@ -57,6 +57,10 @@ all (the three-stage message builder rendered 1090 px wide).
 **A TEST VI may be 10 % over**, 2112 x 1188 (`DiagramSize.TestViTolerance`; a VI that calls Caraya): in ATM run
 cold-7 test VIs were regenerated for 20 to 90 px, and nobody reads their diagram as they do the application's.
 
+**ANY OTHER VI may be 3 % over**, 1977 x 1112 (`DiagramSize.Tolerance`, 2026-12-31): in ATM run cold-17 one subVI came out
+1922, 1922 and 1921 px wide and was generated until it was 1834, about two minutes for two pixels. 3 % is less than one node,
+so nothing a fold would be made for passes under it. The answer then says `withinBudget: true` and that no second pass is needed.
+
 **AND EXACTLY 10 IS NOT SAFELY WITHIN IT - measured 2026-10-02.** Web Browser programs with two loops
 and Case structures nested in them render about 200 px a stage: 9 stages 1813 px, 10 stages
 **1977 px** (over), while the ATM main VI rendered 1797 px at 10. So `lvai_check_aixml` answers
@@ -165,3 +169,9 @@ named elements are what reaches them.
 three times from 3503 px. What helped was moving cases to other test VIs (1807 px). The note of a TEST VI says that now, and
 nothing about folding; so does the Caraya agent. In run cold-11 five generations
 came out too wide against ten (`docs/cold-build-atm-pc-cold-11.md` §2).
+
+**TOO HIGH: the composer's doing** (2026-12-31). Four test VIs of ATM run cold-15 were generated again, three of them for
+their HEIGHT (1416 and 1454 px): one row of a table of cases held two whole `Session` clusters, 540 px. The fields of an
+array constant's cluster element now go on in a second column from 300 px on (`ROW_MOST_HIGH`, `_element_columns`). The eight
+test VIs of that run, composed again from the texts their agents wrote FIRST, all came out within the budget, executable, and
+the suite passed (228 checks). So `lvai_check_aixml` estimates no height: there was nothing left for it to catch.

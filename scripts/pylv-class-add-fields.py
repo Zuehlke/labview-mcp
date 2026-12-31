@@ -15,7 +15,7 @@ takes everything the new fields change: the panel heap (FPHb, FPEx, FPSE, LIfp -
 of fields point at holder uids of that heap), the type tables (VCTP, DTHP, CONP, CPC2) and the font
 table the panel's text refers to (FTAB). The TypeDef gets the class's two names, as LabVIEW writes
 them (`Pump.lvclass`, `Pump.ctl`), and a new Flag1 - the type's modification time in LabVIEW
-seconds since 1904 UTC (modified_stamp). The data space is DROPPED
+seconds since 1904 UTC (modified_stamp), which the VITS tag of class_stamps.py repeats. The data space is DROPPED
 (LabVIEW derives it on load), a new Signature and RTSG Guid written - LabVIEW's add changed
 nothing else in the head of the control.
 
@@ -30,6 +30,9 @@ import shutil
 import sys
 import uuid
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "aixml-pylabview"))
+import class_stamps  # noqa: E402
 
 TAKE = ("FPHb", "FPEx", "FPSE", "LIfp", "VCTP", "DTHP", "CONP", "CPC2", "FTAB")
 DATA_SPACE = ("VICD", "TM80", "DFDS", "CCST", "LIds", "GCDI", "BNID", "NUID", "SUID", "CNST", "LPIN")
@@ -132,6 +135,7 @@ def merge(old_xml, new_xml, class_file):
     if guid is not None:
         guid.text = uuid.uuid4().hex
 
+    class_stamps.stamp(old, old_dir, int(new_td.get("Flag1"), 0))
     old_tree.write(old_xml, encoding="utf-8", xml_declaration=True)
     return {"dataSpaceDropped": dropped}
 

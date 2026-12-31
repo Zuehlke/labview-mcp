@@ -12,6 +12,8 @@ look and wires, and a VI the composer refuses is edited all the same as long as 
 - their heap objects move over: uids renumbered, types and link records appended (heap_edit.py, docs/in-place-edits.md);
 - the wires whose ends differ are written anew, and routed.
 
+Frames, selectors, tunnels that go and references to controls that are there: patch_cases.py.
+
 Refuses (exit 2, `CANNOT PATCH (<kind>): ...`) what it cannot carry; nothing is written then. The caller may regenerate."""
 import collections
 import json
@@ -27,6 +29,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import aixml2vi  # noqa: E402
 import heap_edit  # noqa: E402
+import patch_cases  # noqa: E402
 import lvheap  # noqa: E402
 import vi2aixml  # noqa: E402
 import wire_route  # noqa: E402
@@ -39,7 +42,7 @@ NETS = {"count": ("#count", False), "maxin": ("#maxin", True), "maxout": ("#maxo
         "selectout": ("#selectout", False), "cond": ("#cond", True), "timeoutin": ("#timeoutin", True),
         "workersin": ("#workersin", True), "workersout": ("#workersout", False)}
 BORDER = ("Tunnel", "ShiftReg", "Left", "Right", "CaseFrame", "Condition")      # parts of a structure, no objects of a diagram
-SHELLS = ("While Loop", "For Loop", "Case Structure")      # the structures whose border this writes to
+SHELLS = ("While Loop", "For Loop", "Case Structure", "Event Structure")      # the structures whose border this writes to
 GAP = 16
 # a pane terminal's kind: the bit on its control, the bit in the two pane types (pylv-conpane.py says where from)
 WRAPPER = {"required": 0x80, "recommended": 0x200, "optional": 0}
@@ -110,6 +113,20 @@ class Doc:
         """{net: sinks} of the nets the export names no source of (a Dynamic event output into a tunnel): left as they are."""
         return {net: sorted(k) for net, (src, k) in self.nets.items() if src is None and k}
 
+    def cut(self, gone):
+        """Takes the inputs off the nets whose source (`gone`: {net: source end}) went with this edit: wires left loose. -> the inputs"""
+        out = []
+        for net in [n for n in self.loose() if n in gone]:
+            for u, name, _ in self.nets.pop(net)[1]:
+                e = self.el[u]
+                out.append("%s of %s %s" % (name, e.get("_name") or e.tag, u))
+                if e.get("inputs"):
+                    e.set("inputs", ",".join(p.partition(":")[0] + ":" if p.partition(":")[2] == net else p for p in e.get("inputs").split(",")))
+                for a in NETS:
+                    if e.get(a) == net:
+                        e.set(a, "")
+        return out
+
     def names(self, u):
         """The terminals an element lists, net or not."""
         e = self.el[u]
@@ -121,11 +138,16 @@ class Doc:
         for k in ("target", "instance", "comment"):      # `X.lvclass:Y.vi` and `X.lvclass\3AY.vi` are one callee: the server writes the second
             if k in out:
                 out[k] = un(out[k])
+        if "_id" in out:      # In2 is the second input: a number that moves when a tunnel before it goes
+            out["_id"] = re.sub(r"\d+$", "", out["_id"])
+        if "selector" in out and self.el[u].tag == "CaseFrame":
+            out["selector"] = patch_cases.selector_key(out["selector"], self.el[self.up[u]].get("_name") == "Event Structure")
         return out
 
 
-class Patch(heap_edit.DiagramEdit):
+class Patch(patch_cases.Cases, heap_edit.DiagramEdit):
     called = {}      # of a donor: its element uids -> the document's
+    BORDER = BORDER
 
     def ends(self):
         """(uid, terminal, k) -> heap term uid, as the reader names them."""
@@ -185,35 +207,54 @@ class Patch(heap_edit.DiagramEdit):
 
     # ---- what differs ------------------------------------------------------------------------
     def plan(self, was, now):
+        """What differs, by uid. Everything that cannot be written is collected and refused TOGETHER: one refusal per call
+        cost a client one round per problem (issue #336)."""
         self.was, self.now = was, now
+        problems = []
+
+        def no(kind, message):
+            if (kind, message) not in problems:
+                problems.append((kind, message))
         # what the reader says about the linked files changes with THEIR dates: no part of the document
         said = lambda t: re.match(r"<\?lvmcp (linkcheck|typedef|subvi)\b", t)
         lone = [t for t in now.tail if t not in was.tail and not said(t)]
         gone = [t for t in was.tail if t not in now.tail and not said(t)]
         if lone:
-            raise Refusal("trailerChanged", "a trailer after </VI> differs: %s" % lone[0][:120])
+            no("trailerChanged", "a trailer after </VI> differs: %s" % lone[0][:120])
         self.notes = ["the document lacks %d of the export's lines after </VI>; the VI keeps what they say" % len(gone)] if gone else []
         a, b = dict(was.root.attrib), dict(now.root.attrib)
         self.description = None if a.get("description") == b.get("description") else un(b.get("description") or "")
         diff = sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k) and k not in ("description", "_name"))
         if diff:
-            raise Refusal("viAttribute", "%s of <VI> differs, which is not patched yet" % ", ".join(diff))
-        if was.loose() != now.loose():
-            raise Refusal("netNoSource", "a net without a source differs: %s" % sorted(set(map(str, now.loose())) ^ set(map(str, was.loose())))[:3])
+            no("viAttribute", "%s of <VI> differs, which is not patched yet" % ", ".join(diff))
         self.added = [u for u in now.el if u not in was.el]
         self.removed = [u for u in was.el if u not in now.el]
-        self.replaced, self.values, self.named = [], [], []
+        cut = now.cut({n: s[0] for n, s in was.nets.items() if s[0] is not None and s[0][0] in set(self.removed)})
+        if cut:
+            self.notes.append("what fed these is gone, so they are unwired now: " + ", ".join(cut))
+        kept = lambda doc, other: {n: [k for k in l if k[0] in other.el] for n, l in doc.loose().items() if any(k[0] in other.el for k in l)}
+        if kept(was, now) != kept(now, was) or any(k[0] not in was.el for l in now.loose().values() for k in l):
+            no("netNoSource", "a net without a source differs: %s" % sorted(set(map(str, now.loose())) ^ set(map(str, was.loose())))[:3])
+        self.replaced, self.values, self.named, self.relabelled, self.sublabels = [], [], [], [], []
         for u in now.el:
             if u not in was.el:
                 continue
             a, b = was.el[u], now.el[u]
             if was.up[u] != now.up[u]:
-                raise Refusal("moved", "%s %s has another parent" % (b.tag, u))
+                no("moved", "%s %s has another parent" % (b.tag, u))
+                continue
             ra, rb = was.rest(u), now.rest(u)
             diff = sorted(k for k in set(ra) | set(rb) if ra.get(k) != rb.get(k))
             if "nodeLabel" in diff:      # the name it shows, not what it is
                 diff.remove("nodeLabel")
                 self.named.append(u)
+            if a.tag == b.tag == "CaseFrame" and now.el[now.up[u]].get("_name") in patch_cases.CASED:
+                if "label" in diff:
+                    diff.remove("label")
+                    self.sublabels.append(u)
+                if "selector" in diff:
+                    diff.remove("selector")
+                    self.relabelled.append(u)
             same = a.tag == b.tag and not diff and self.grown(was.names(u), now.names(u)) is None
             if same:
                 continue
@@ -226,27 +267,28 @@ class Patch(heap_edit.DiagramEdit):
             elif b.tag in ("Control", "Indicator") and not diff:
                 continue
             else:
-                raise Refusal("elementChanged", "%s %s (%s): %s differs, which is not patched yet"
-                              % (b.tag, u, b.get("_name") or b.get("_id") or "", ", ".join(diff) or "its terminals"))
+                no("elementChanged", "%s %s (%s): %s differs, which is not patched yet"
+                   % (b.tag, u, b.get("_name") or b.get("_id") or "", ", ".join(diff) or "its terminals"))
         # only the outermost of new elements: what lies inside a new structure comes with it
         new = set(self.added)
         self.tops = [u for u in self.added if now.up[u] not in new] + self.replaced
         self.border = [u for u in self.tops if now.el[u].tag in BORDER]
         self.tops = [u for u in self.tops if u not in self.border]
-        self.shells = {}      # existing structure that gets a new tunnel, shift register or frame -> does it get a frame
+        self.shells = {}      # existing structure whose border or frames change -> does it get a frame
         for u in self.border:
             e, p = now.el[u], now.up[u]
             if now.el[p].tag == "CaseFrame":
                 p = now.up[p]
             if e.tag not in ("Tunnel", "ShiftReg", "CaseFrame") or p not in was.el or now.el[p].get("_name") not in SHELLS:
-                raise Refusal("borderChanged", "%s %s joins %s %s, which is not patched yet"
-                              % (e.tag, u, now.el[p].get("_name") or now.el[p].tag, p))
+                no("borderChanged", "%s %s joins %s %s, which is not patched yet"
+                   % (e.tag, u, now.el[p].get("_name") or now.el[p].tag, p))
+                continue
             self.shells[p] = self.shells.get(p, False) or e.tag == "CaseFrame"
         old = set(self.removed)
         self.lost = [u for u in self.removed if was.up[u] not in old]
-        for u in self.lost:
-            if was.el[u].tag in BORDER:
-                raise Refusal("borderChanged", "%s %s is gone, which is not patched yet" % (was.el[u].tag, u))
+        self.plan_cases(no)
+        if problems:
+            raise patch_cases.together(problems)
 
     def array_dco(self, u):
         """The data object of a plain array constant, or None. Its value is one field, so a new value is written there and the
@@ -278,7 +320,7 @@ class Patch(heap_edit.DiagramEdit):
         now, tail, n = self.now, [], 900000
         root = ET.Element("VI")
         home = {"root": root}      # where the donor holds an existing diagram: a shell's frame, else its top level
-        self.new_panel = [u for u in self.tops if now.el[u].tag in ("Control", "Indicator")]
+        self.new_panel = [u for u in now.el if u in inner and u not in self.was.el and now.el[u].tag in ("Control", "Indicator")]
 
         def bare(e):
             return ET.Element(e.tag, dict(e.attrib))
@@ -295,11 +337,15 @@ class Patch(heap_edit.DiagramEdit):
             home.get(p, root).append(x)
             x.set("uid_parent", p if p in home else "root")
             every = self.shells[u]
+            if u in self.framed:      # an Event Structure waits here without its timeout; only the frames asked for
+                x.attrib.pop("timeoutin", None)
             for c in e:
-                if not isinstance(c.tag, str):
+                if not isinstance(c.tag, str) or c.tag == "CaseFrame" and c.get("uid") not in self.framed.get(u, [c.get("uid")]):
                     continue
                 if c.tag == "CaseFrame" and c.get("uid") not in inner:
                     f = home[c.get("uid")] = bare(c)
+                    if u in self.framed and c.get("uid") not in self.truly:
+                        f.set("selector", patch_cases.STUB)
                     x.append(f)
                     for t in c:
                         if isinstance(t.tag, str) and t.tag == "Tunnel" and (every or t.get("uid") in inner):
@@ -318,9 +364,20 @@ class Patch(heap_edit.DiagramEdit):
             if e.tag in ("Control", "Indicator") and e.get("conIdx") is not None:
                 del e.attrib["conIdx"]
                 e.attrib.pop("connection", None)
+        lent = self.lend_controls(root)
         # a stand-in for each source that stays: a Control on the top level, a constant inside a shell
-        have = {e.get("uid") for e in root.iter() if e.get("uid")}
+        have = {e.get("uid") for e in root.iter() if e.get("uid")} - lent
         asked = {}
+        said = list(dict.fromkeys(self.now.tail + self.was.tail))      # a document often comes back without its trailers
+        given = set()
+        for t in said:      # a registration an event frame of the donor takes its events from
+            m = re.fullmatch(r'<\?lvmcp dynreg uid="(\d+)" net="([^"]*)"\?>', t.strip())
+            if m and m[1] not in given and m[1] in self.framed and m[1] in home and any(re.search(r"(^|;)\s*<|User Event", un(f.get("selector") or "")) for f in home[m[1]].iter("CaseFrame")):
+                src = now.nets.get(un(m[2]), [None])[0]
+                if src is not None:
+                    given.add(m[1])
+                    tail.append(t)
+                    asked[un(m[2])] = src
         for e in root.iter():
             for net in [x for _, x in ports(e, "inputs")] + [e.get(k) for k, (_, sink) in NETS.items() if sink and e.get(k) and e.get(k) != "true"]:
                 src = now.nets[net][0] if net in now.nets else None
@@ -342,14 +399,16 @@ class Patch(heap_edit.DiagramEdit):
             kind = {"_name": "lvmcp in %d" % n, "type": t, "uid": str(n), "value": vi2aixml.empty_value(tree), "outputs": "value:" + net}
             if at in home and at != "root":
                 if t.startswith("ref{"):
-                    raise Refusal("typeUnknown", "a constant cannot stand in for the %s wire from %s %r" % (t[:60], src[0], src[1]))
+                    n = self.carry(root, home, at, kind, net, n)
+                    continue
                 home[at].append(ET.Element("Constant", dict(kind, uid_parent=at)))
             else:
                 root.insert(0, ET.Element("Control", dict(kind, uid_parent="root")))
+        n = self.type_tunnels(root, home, n, tail)
         lines = [ET.tostring(e, encoding="unicode").strip() for e in root]
-        for t in self.now.tail:
+        for t in said:
             m = re.search(r'\buid="(\d+)"', t)
-            if m and m[1] in inner:
+            if m and (m[1] in inner and t in self.now.tail or m[1] in lent):
                 tail.append(t)
         doc = '<VI _name="lvmcp_patch_donor.vi" description="donor">\n%s\n</VI>\n%s' % ("\n".join(lines), "\n".join(tail))
         folder = os.path.dirname(os.path.abspath(self.vi_path))
@@ -371,7 +430,9 @@ class Patch(heap_edit.DiagramEdit):
             if code:
                 raise Refusal("composerRefused", (err.getvalue() or out.getvalue()).strip()[-1500:])
             self.notes += [l for l in out.getvalue().splitlines() if l.startswith("WARNING")]
-            loose = next((l for l in out.getvalue().splitlines() if l.startswith(aixml2vi.TYPEDEF_NOT_BOUND_REPORT)), None)
+            own = {un(now.el[u].get("_name") or "") for u in lent}      # these stay as they are here
+            loose = next((l for l in out.getvalue().splitlines() if l.startswith(aixml2vi.TYPEDEF_NOT_BOUND_REPORT)
+                          and l[len(aixml2vi.TYPEDEF_NOT_BOUND_REPORT):].split("|")[1] not in own), None)
             if loose:      # lvai_generate_vi binds these with LabVIEW's Replace; here the binding would be lost in silence
                 raise Refusal("typedefNotBound", loose[len(aixml2vi.TYPEDEF_NOT_BOUND_REPORT):].replace("|", ": "))
             main = os.path.join(bundle, os.path.splitext(os.path.basename(vi))[0] + ".xml")
@@ -391,16 +452,23 @@ class Patch(heap_edit.DiagramEdit):
             if a.get("uid") and b.get("uid"):
                 out[b.get("uid")] = a.get("uid")
             by = {}
+            both = {c.get("uid") for c in a} & {c.get("uid") for c in b}
             for side, e in ((0, a), (1, b)):
                 for c in e:
                     if isinstance(c.tag, str) and c.get("uid"):
-                        kind = (c.tag, re.sub(r"\d+", "", c.get("_id") or "")) if c.tag in BORDER \
-                            else (c.tag, un(c.get("comment") or "") if c.tag == "FreeLabel" else c.get("uid"))
+                        kind = (c.tag, c.get("_name")) if c.get("_name") in patch_cases.EVENT_NODES \
+                            else (c.tag, re.sub(r"\d+", "", c.get("_id") or "")) if c.tag in BORDER \
+                            else (c.tag, un(c.get("comment") or "")) if c.tag == "FreeLabel" \
+                            else (c.tag, c.get("uid")) if c.get("uid") in both \
+                            else (c.tag, c.get("_name"), un(c.get("element") or c.get("link") or ""), bool(c.get("outputs")))      # a local variable gets a uid of its own
                         by.setdefault(kind, ([], []))[side].append(c)
-            for (tag, _), (x, y) in by.items():
+            for (tag, *_), (x, y) in by.items():
                 if tag == "Tunnel":
                     for l in (x, y):
                         l.sort(key=lambda c: int(re.sub(r"\D", "", c.get("_id")) or 0))
+                if tag == "CaseFrame" and sorted(c.get("selector") or "" for c in x) == ["False", "True"]:
+                    for l in (x, y):      # the composer puts False first whatever the document's order
+                        l.sort(key=lambda c: c.get("selector") or "")
                 if len(x) == len(y):
                     for c, d in zip(x, y):
                         pair(c, d)
@@ -442,11 +510,16 @@ class Patch(heap_edit.DiagramEdit):
         self.note_arrays(d.bd)
         self.made, self.map = {}, {}      # self.map: a donor uid -> the uid here
         objs = {u: self.object_of(u) for u in self.tops}
+        self.lent = self.lend()
         edge = self.edge()      # [(copy of a heap object, where it goes)] of the borders
+        self.locals_to = {}      # a new local variable -> the donor's panel object it stands for
+        for g in d.bd.iter("SL__arrayElement"):
+            if g.get("class") == "gRef" and g.find("connectorTM") is None and d._local_target(g) is not None:
+                self.locals_to[g.get("uid")] = d._local_target(g).get("uid")
         panel = {}
         for u in self.new_panel:
             fp = next((x for x in d.fp.iter("SL__arrayElement") if x.get("class") == "fPDCO"
-                       and x.get("uid") == objs[u].find("dco").get("uid")), None)
+                       and x.get("uid") == self.object_of(u).find("dco").get("uid")), None)
             if fp is None:
                 raise Refusal("objectNotFound", "the composed panel lacks %s" % u)
             panel[u] = fp
@@ -466,14 +539,17 @@ class Patch(heap_edit.DiagramEdit):
         defined = {x.get("uid") for c in copies for x in c.iter() if x.get("uid") and (x.get("class") or len(x) or x.text and x.text.strip())}
         for c in copies:
             for x in c.iter():
-                if x.get("uid") and x.get("uid") not in defined and int(x.get("uid")) not in self.map:
+                if x.get("uid") and x.get("uid") not in defined and int(x.get("uid")) not in self.map and int(x.get("uid")) not in self.lent:
                     raise Refusal("outsideReference", "the new part names object %s (<%s>), which lies outside of it" % (x.get("uid"), x.tag))
         for u in sorted(defined, key=int):
             self.map[int(u)] = self.alloc()
         for c in copies:
             for x in c.iter():
                 if x.get("uid"):
-                    x.set("uid", str(self.map[int(x.get("uid"))]))
+                    x.set("uid", self.here(x.get("uid")))
+            self.name_events(c)
+        self.locals_to = {self.here(g): self.here(f) for g, f in self.locals_to.items() if int(g) in self.map}
+        self.copies = copies
         self.types = self.TypeAppender(self)
         if not self.types.count:      # an empty diagram and panel have no types: their list begins at the end of the others
             self.types.shift, self.types.end = len(self.types.top) + 1, len(self.types.top)
@@ -488,6 +564,7 @@ class Patch(heap_edit.DiagramEdit):
                     if k not in known:
                         known[k] = self.types.heap_id(d.reader.b.heap_type_tree(k, snapshot=True))
                     x.text = "TypeID(%d)" % known[k]
+        self.types.carry_om(copies, d.reader.b)
         fonts = heap_edit.font_map(self.main_raw, d.main_raw, {(x.text or "").strip() for c in copies for x in c.iter("fontid")})
         for c in copies:      # a fontid counts the rows of its own file's table: another number is another font here
             for x in c.iter("fontid"):
@@ -507,28 +584,44 @@ class Patch(heap_edit.DiagramEdit):
             s, x = self.defs.get(u), d.defs.get(u)
             if s is None or x is None:
                 raise Refusal("objectNotFound", "structure %s was not found" % u)
-            mine = [f for f in x.find("diagramList") if f.get("class") == "diag"]
-            here = [f for f in s.find("diagramList") if f.get("class") == "diag"]
-            frames = [c for c in self.now.el[u] if c.tag == "CaseFrame"]
-            order = [c.get("uid") for c in frames]
-            fresh = [i for i, c in enumerate(order) if c in self.inner]
-            if frames and (len(mine) != len(order) or [f.get("uid") for f in here] != [c for c in order if c not in self.inner]):
-                raise Refusal("frameOrder", "the frames of %s do not lie in the file as in the document" % u)
-            if fresh and fresh != list(range(len(here), len(order))):
-                raise Refusal("frameOrder", "a new frame of %s has to be its last" % u)
+            order = self.frames_of(self.now, u)
+            if order:
+                mine = {d.called.get(f.get("uid"), f.get("uid")): f for f in x.find("diagramList") if f.get("class") == "diag"}
+                mine.pop(self.spare.get(u), None)
+                held = self.framed.get(u, order)
+                stay = [f.get("uid") for f in s.find("diagramList") if f.get("class") == "diag" and f.get("uid") not in self.gone_frames.get(u, [])]
+                if set(mine) != set(held) or stay != [c for c in order if c not in self.inner]:
+                    raise Refusal("frameOrder", "the frames of %s do not lie in the file as in the document" % u)
+            else:
+                order = held = [None]
+                mine = {None: next(f for f in x.find("diagramList") if f.get("class") == "diag")}
+            at_home = lambda c: self.defs[c] if c is not None else next(f for f in s.find("diagramList") if f.get("class") == "diag")
+            fresh = [c for c in order if c is not None and c in self.inner]
             moved = set()
             for t in x.find("termList"):
                 dco = t.find("dco")
                 if kin.get(t.get("uid")) in self.inner or dco is not None and dco.find("lpTunDCO") is not None and dco.find("lpTunDCO").get("uid") in moved:
                     moved |= {y.get("uid") for y in t.iter() if y.get("class")}
                     out.append((copy_el(t), ("border", s, x)))
-            for i, f in enumerate(mine):
-                if i in fresh:
+            for c in held:
+                if c in fresh:
                     continue
-                for n in f.find("nodeList"):
+                for n in mine[c].find("nodeList"):
                     for t in (n.find("termList") if n.get("class") == "sRN" else []):
                         if kin.get(t.get("uid")) in self.inner and t.find("dco") is not None and not t.find("dco").get("class") and t.find("dco").get("uid") in moved:
-                            out.append((copy_el(t), ("inner", s, here[i])))
+                            out.append((copy_el(t), ("inner", s, at_home(c))))
+            for c in held:      # the event nodes the composer adds to a frame with other events, and the label of a frame that had none
+                if c is None or c in fresh:
+                    continue
+                if c in self.relabelled and x.get("class") == "eventStruct":
+                    at = [f.get("uid") for f in x.find("diagramList")].index(mine[c].get("uid"))
+                    for name, tag in zip(patch_cases.EVENT_NODES, ("dataNodeList", "filterNodeList")):
+                        k = x.find(tag)[at].get("uid")
+                        if k != "0" and not any(e.get("_name") == name for e in self.now.el[c]):
+                            out.append((copy_el(d.defs[k]), (tag, s, c)))
+                if c in self.sublabels and self.now.el[c].get("label") is not None and self.was.el[c].get("label") is None:
+                    lab = next(o for o in mine[c].find("zPlaneList") if o.get("class") == "label" and o.findtext("partID") == "8024")
+                    out.append((copy_el(lab), ("sublabel", s, c)))
             if not fresh:
                 continue
             # the donor's old tunnels stand for this file's: same document element, hence same dco
@@ -543,16 +636,25 @@ class Patch(heap_edit.DiagramEdit):
                     pass
             sel = x.find("caseSelDCO")
             back[sel.get("uid")] = s.find("caseSelDCO").get("uid")
+            for k in ("eventDynDCO", "eventTimeOut"):      # the dynamic event terminals, left and right, and the timeout
+                a, b = ([q.get("uid") for t in y.find("termList") for q in [t.find("dco")] if q.get("class") == k] for y in (x, s))
+                if len(a) == len(b):
+                    back.update(zip(a, b))
+            stand_ins = {t.find("dco").get("uid") for t in x.find("termList") if t.find("dco") is not None and t.get("uid") in kin
+                         and kin[t.get("uid")] not in self.now.el}
             for i in fresh:
                 f = copy_el(mine[i])
                 for n in f.find("nodeList"):
-                    for t in (n.find("termList") if n.get("class") == "sRN" else []):
+                    for t in (list(n.find("termList")) if n.get("class") == "sRN" else []):
                         q = t.find("dco")
-                        if q is not None and not q.get("class") and q.get("uid") not in moved:
+                        if q is not None and not q.get("class") and q.get("uid") in stand_ins:
+                            n.find("termList").remove(t)      # the donor's own tunnel for a refnum
+                            _set_count(n.find("termList"))
+                        elif q is not None and not q.get("class") and q.get("uid") not in moved:
                             if q.get("uid") not in back:
                                 raise Refusal("objectNotFound", "a tunnel of the new frame has no counterpart here")
                             self.map[int(q.get("uid"))] = int(back[q.get("uid")])
-                out.append((f, ("frame", s, x)))
+                out.append((f, ("frame", s, (x, order.index(i)))))
         return out
 
     def put_edges(self):
@@ -564,25 +666,24 @@ class Patch(heap_edit.DiagramEdit):
             elif kind == "inner":
                 self.srn(x).find("termList").append(o)
                 _set_count(self.srn(x).find("termList"))
+            elif kind in ("dataNodeList", "filterNodeList"):
+                self.put(self.defs[x], o)
+                self.extra_nodes[x, kind] = o.get("uid")
+            elif kind == "sublabel":
+                self.new_sublabels[x] = o
             else:
-                s.find("diagramList").append(o)
+                x, i = x
+                s.find("diagramList").insert(i, o)
                 _set_count(s.find("diagramList"))
                 n = next(n for n in o.find("nodeList") if n.get("class") == "sRN")
-                for t in n.find("termList"):      # an old tunnel gets a terminal in the new frame: its dco lists it before the outer one
+                for t in n.find("termList"):      # an old tunnel gets a terminal in the new frame, by the frame's place
                     q = t.find("dco")
                     if q is not None and not q.get("class") and q.get("uid") in self.defs:
                         l = self.defs[q.get("uid")].find("termList")
-                        l.insert(len(l) - 1, ET.Element("SL__arrayElement", {"uid": t.get("uid")}))
+                        if len(l) != len(s.find("diagramList")):
+                            raise Refusal("frameOrder", "a tunnel of %s has not one terminal per frame" % s.get("uid"))
+                        l.insert(i, ET.Element("SL__arrayElement", {"uid": t.get("uid")}))
                         _set_count(l)
-                for tag in ("SelectDefaultCase", "SelectNRightType", "SelectRangeArray32", "SelectStringArray", "SelectRangeArray", "SelectSelLabFlags"):
-                    old, new = s.find(tag), x.find(tag)
-                    if old is not None and new is not None:
-                        s[list(s).index(old)] = copy_el(new)
-                    elif new is not None and tag != "SelectSelLabFlags":
-                        at = next((i for i, c in enumerate(s) if c.tag in ("SelectNRightType", "SelectRangeArray32")), len(s))
-                        s.insert(at, copy_el(new))
-                    elif old is not None and tag != "SelectSelLabFlags":
-                        s.remove(old)
 
     @staticmethod
     def lists(s, dco):
@@ -845,16 +946,11 @@ class Patch(heap_edit.DiagramEdit):
             obj = self.defs.get(u)
             if obj is None:
                 raise Refusal("objectNotFound", "%s %s is not in the file" % (el.tag, u))
-            if not any(e.get("class") == "diag" for e in obj.iter()):
+            if not any(e.get("class") == "diag" for e in obj.iter()) and el.get("_name") not in patch_cases.EVENT_NODES:
                 owner = self.structure_owner(obj)
                 if owner:
                     raise Refusal("partOfStructure", "%s %s belongs to %s" % (el.tag, u, owner))
-        if any(x.get("class") in heap_edit.HGROW_NODES + ("ctlRefConst", "gRef") for x in obj.iter()):
-            for x in obj.iter():
-                if x.get("class") in heap_edit.HGROW_NODES + ("ctlRefConst",):
-                    self._unlink_panel(x)
-                elif x.get("class") == "gRef":
-                    self._unlink_local(x)
+        self.unlink(obj)
         gone = set(heap_edit.all_uids(obj))
         here = self.box(obj)
         if el.tag == "FreeLabel" and obj in list(self.parent[obj]):
@@ -1073,7 +1169,7 @@ class Patch(heap_edit.DiagramEdit):
                 lst.remove(s)
                 _set_count(lst)
         for src, sinks in now.items():
-            if src[0] in self.inner and self.donor.diag_around(self.donor.ends()[src + (False,)]).get("uid") in self.whole:
+            if src[0] in self.inner and self.donor.diag_around(self.donor.term(src, False)).get("uid") in self.whole:
                 continue      # inside a new structure or frame: it came with it
             if src in was and src[0] not in fresh and sorted(was[src]) == sorted(sinks) and not any(k[0] in fresh for k in sinks):
                 continue
@@ -1101,7 +1197,7 @@ class Patch(heap_edit.DiagramEdit):
     def kind_of(self, src):
         if src[0] not in self.inner:
             return None
-        t = self.donor.ends()[src + (False,)]
+        t = self.donor.term(src, False)
         s = next((s for s in self.donor.signals() if self.donor.sig_terms(s)[0] == t), None)
         return s.findtext("lastSignalKind") if s is not None else None
 
@@ -1113,7 +1209,11 @@ class Patch(heap_edit.DiagramEdit):
         known = set(self.defs) | {e.get("uid") for e in (self.fp.iter() if self.fp is not None else []) if e.get("class")}
         self.loose = {e.get("uid") for e in self.bd.iter() if e.get("uid") and not e.get("class") and e.get("uid") not in known}
         self.beside, self.edges, self.panel, self.whole = [], [], {}, set()
-        work = bool(self.tops or self.border or self.values)
+        self.copies, self.locals_to, self.lent, self.extra_nodes, self.new_sublabels, self.donor = [], {}, {}, {}, {}, None
+        self.made = {}
+        self.ends()      # read off the file before anything goes
+        cased = bool(self.gone_frames or self.gone_border or self.relabelled or self.sublabels)
+        work = bool(self.tops or self.border or self.values or self.shells)
         if work:
             self.compose(args)
         else:
@@ -1126,8 +1226,21 @@ class Patch(heap_edit.DiagramEdit):
             for s in self.signals():
                 self.sig_at.setdefault(self.sig_terms(s)[0], s)
             self.orphans_before, self.label_at = self.orphans(), {}
+            self.note_frames()
+            self.take_frames()
+            self.take_border()
+            self.write_cases()
             # controls last: what refers to one may go in the same edit
-            places = {u: self.drop(u) for u in sorted(self.lost + self.replaced, key=lambda u: was.el[u].tag in ("Control", "Indicator"))}
+            panel = ("Control", "Indicator")
+            places = {u: self.drop(u) for u in self.lost + self.replaced if was.el[u].tag not in panel}
+            stuck = []
+            for u in [u for u in self.removed + self.replaced if was.el[u].tag in panel]:      # those inside a frame or structure that went, too
+                try:
+                    places[u] = self.drop(u)
+                except Refusal as r:
+                    stuck.append((r.kind, str(r)))
+            if stuck:
+                raise patch_cases.together(stuck)
             self.reindex()
             for u in sorted(self.tops, key=lambda u: self.now.el[u].tag in BORDER):
                 self.put(self.diag_for(u), self.made[u], self.label_at.get(u, 0))
@@ -1139,6 +1252,9 @@ class Patch(heap_edit.DiagramEdit):
                 self.put(d, att)
             self.put_panel()
             self.reindex()
+            self.join_links()
+            self.write_event_nodes()
+            self.write_sublabels()
             for u in self.replaced:      # an exchanged object stands where the old one stood, and keeps its comments
                 b, c = places[u], self.box(self.made[u])
                 self.shift(self.made[u], b[0] - c[0], b[1] - c[1])
@@ -1173,7 +1289,7 @@ class Patch(heap_edit.DiagramEdit):
             self.move_anchors()
             self.sound()
             self.stamp()
-            return {"unchanged": not (work or self.lost or self.named or touched or self.description is not None),
+            return {"unchanged": not (work or cased or self.lost or self.named or touched or self.description is not None),
                     "fresh": sorted(self.replaced), "warnings": self.notes, "description": self.description is not None,
                     "added": len(self.added), "replaced": len(self.replaced), "removed": len(self.removed), "values": len(self.values), "named": len(self.named),
                     "wiresWritten": len(touched), "wiresRouted": res["wiresRouted"], "objectsMoved": len(self.pushed)}
@@ -1206,6 +1322,9 @@ class Patch(heap_edit.DiagramEdit):
             raise Refusal("lockedCode", "the edit takes away code a State Diagram or another wizard generates and locks")
         bad += ["<%s> names object %s, which is gone" % (e.tag, e.get("uid")) for e in self.bd.iter()
                 if e.get("uid") and not e.get("class") and e.get("uid") not in known and e.get("uid") not in self.loose]
+        shown = {e.get("uid") for e in (self.fp.iter() if self.fp is not None else [])}
+        bad += ["an event names panel object %s, which is gone" % e.text for e in self.bd.iter("ddoUID")
+                if (e.text or "0").strip() not in shown | {"0", "", "-1"}]
         if bad:
             raise Refusal("notSound", "; ".join(bad[:5]))
 
@@ -1330,10 +1449,12 @@ class Patch(heap_edit.DiagramEdit):
         if any(t is None for _, t in locals_):
             raise Refusal("panelLinkUnknown", "a local variable's control was not found on the panel")
         t = next(t for (x, n, k, s), t in self.ends().items() if x == u)
-        b = lvheap.parse_bounds(self.defs[t].findtext("bounds"))
-        self.old_ids = getattr(self, "old_ids", {})
-        self.old_ids[u] = (t, [x.get("uid") for x in self.defs[t].iter() if x.get("uid") and x.get("class")])
-        self._remove_object(t)
+        b = None
+        if t in self.defs:      # not when it went with the frame it stood in
+            b = lvheap.parse_bounds(self.defs[t].findtext("bounds"))
+            self.old_ids = getattr(self, "old_ids", {})
+            self.old_ids[u] = (t, [x.get("uid") for x in self.defs[t].iter() if x.get("uid") and x.get("class")])
+            self._remove_object(t)
         home.remove(f)
         _set_count(home)
         for e in [e for e in order if e.get("uid") == f.get("uid")]:
@@ -1528,7 +1649,9 @@ def differences(was, now, is_, fresh=()):
         except ValueError:
             return v
     a, b = facts(now, False), facts(is_, True)
-    return ["not in the file: " + x for x in a - b] + ["only in the file: " + x for x in b - a]
+    # every event frame has its data node, a filter event's its filter node: one the document leaves out is the composer's
+    own = tuple("new Node %s stands on" % n for n in patch_cases.EVENT_NODES)
+    return ["not in the file: " + x for x in a - b] + ["only in the file: " + x for x in b - a if not x.startswith(own)]
 
 
 def read_back(main_xml, vi):
@@ -1584,6 +1707,9 @@ def main(argv):
         return 0
     except Refusal as r:
         print("CANNOT PATCH (%s): %s" % (r.kind, r), file=sys.stderr)
+        return 2
+    except (LookupError, AttributeError, TypeError, ValueError) as e:
+        print("CANNOT PATCH (internalError): %s" % patch_cases.crashed(e), file=sys.stderr)
         return 2
     finally:
         shutil.rmtree(d, ignore_errors=True)

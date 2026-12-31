@@ -107,6 +107,34 @@ still in the scenario's own waits (6.3 s here). One drive that need not be repea
 
 It holds back calls of the SAME server process only (and those of `--call`), not a second client session or a person at the screen.
 
+### What goes into a scenario's wait (2026-12-31)
+
+In ATM run cold-17 two drives held LabVIEW for 52 s, 17 s of one of them the scenario's own waits, and calls that take a fraction of a second waited
+41 to 61 s. Now a `wait` step of 1 s or more lets BRIEF calls in, one after the other (`LabViewGuests`); the step says how many (`letIn`).
+What goes in is decided from what was measured, and nothing in it knows an application:
+
+- only a kind of call that changes nothing in LabVIEW and is ours: a VI's state, a print (render), a look at the memory, a file written
+  unless LabVIEW holds it. NEVER a run of the user's VI;
+- only a kind this server has timed three times or more, and only when the LONGEST of the last 16, half as much again, fits;
+- never into the last quarter of the wait (500 ms at least), so the next step finds LabVIEW free;
+- an answer the running VI had a part in (a subVI reads as reserved, a file is held) is thrown away and asked again after the scenario;
+- one that takes longer than any before it delays the next step, and that step's `queuedMs` says by how much.
+
+Measured on `Stair Light.vi`, written for this and no exam: `Press` turns a light on for 8 s by the application's own timeout. The drive waits 5, 5 and 4 s
+and expects it on, off and on again; the other calls start 2.5 s into it. One server process, the older build against this one, twice each:
+
+| | before | now |
+|---|---|---|
+| the drive; expectations | 17.8 and 17.7 s; 5 of 5 | 17.7 and 17.8 s; 5 of 5 |
+| three VIs generated, after being asked | 20.9 and 20.8 s | **5.4 and 5.2 s** |
+| a diagram rendered | 15.5 and 15.4 s | **0.2 s** |
+| states of three VIs in ONE call | 17.6 s | 15.9 and 16.3 s |
+| state of the running VI itself | 16.0 and 15.9 s | 15.6 and 15.7 s |
+
+Still waiting for the scenario's end: an `lvai_exec_state` over SEVERAL VIs (it holds each open, and loading one can take as long as its toolkit does),
+`lvai_coercion_dots`, runs, layouts through LabVIEW - and, while somebody asks for the state of a VI the scenario holds, the
+other state reads behind it, which share one helper VI.
+
 ## A native JSON array as a value (2026-12-17, issue #250)
 
 `inputsJson`, `inputSetsJson`, `valuesJson` and a step's `start`/`set` take an array as a JSON array

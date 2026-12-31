@@ -36,36 +36,78 @@ def drop_full_check_entries():
 # content is unchanged, and reads the file otherwise. Kept on disk, so a new process knows it too.
 # A replacement made before the reader EVER saw the pair is still taken on the date alone: the
 # full link check reads it.
+#
+# THE FILE is one line per record, only ever appended to under a lock. Until 2026-12-31 it was one JSON object, read,
+# merged and replaced after every read: a read that could not open it beside another process's replace took it for
+# EMPTY and wrote that back - six processes lost all of 8000 records - and a replace refused because somebody was
+# reading left its copy behind (89 of them, 208 MB, on this station).
 import hashlib  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
+import time  # noqa: E402
 
 _DIGESTS = {}        # per read: normcased path -> content digest, or None
 _SKIPS = {}          # "holder|holder digest|linked" -> linked digest at the recorded skip
-_SKIPS_NEW = {}      # this read's records, merged into the file at end_read
+_SKIPS_NEW = {}      # this read's records, appended to the file at end_read
+_READ = {"path": None, "id": None, "at": 0, "lines": 0}    # how much of which file _SKIPS holds
 _MAX_SKIPS = 50000
+_LOCK_AT = 0x7FFFFF00       # a byte far behind the end: Windows' locks keep others from READING what they cover
 
 
 def _memory_file():
     base = os.environ.get("LABVIEWMCP_CACHE_DIR") or os.path.join(os.path.expanduser("~"), ".labviewmcp", "cache")
-    return os.path.join(base, "reader-link-skips.json")
+    return os.path.join(base, "reader-link-skips.jsonl")
 
 
-def _load():
-    try:
-        with open(_memory_file(), encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+def _lock(fd, on):
+    """The lock on the open file, or its release; the system releases it too when the process ends."""
+    if os.name == "nt":
+        import msvcrt
+        os.lseek(fd, _LOCK_AT, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK if on else msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB if on else fcntl.LOCK_UN)
+
+
+def _refresh(f):
+    """What the open file holds beyond what is known already. Its first line names it: another name, or a shorter
+    file, is one written anew. Only whole lines count - the last may be on its way."""
+    path = os.path.normcase(os.path.abspath(f.name))
+    f.seek(0)
+    name = f.readline()
+    if not name.endswith(b"\n"):
+        name = b""
+    size = os.fstat(f.fileno()).st_size
+    if path != _READ["path"] or name != _READ["id"] or size < _READ["at"]:
+        _SKIPS.clear()
+        _READ.update(path=path, id=name, at=len(name), lines=0)
+    f.seek(_READ["at"])
+    data = f.read()
+    data = data[:data.rfind(b"\n") + 1]
+    _READ["at"] += len(data)
+    for line in data.splitlines():
+        _READ["lines"] += 1
+        try:
+            pair, linked = json.loads(line)
+            _SKIPS[pair] = linked
+        except (ValueError, TypeError):
+            pass
 
 
 def begin_read():
-    """Forget the last read's digests and load what every read so far recorded."""
+    """Forget the last read's digests and learn what other processes recorded since."""
     _DIGESTS.clear()
     _SKIPS_NEW.clear()
-    _SKIPS.clear()
-    _SKIPS.update(_load())
+    path = _memory_file()
+    try:
+        with open(path, "rb") as f:
+            _refresh(f)
+    except FileNotFoundError:
+        _SKIPS.clear()
+        _READ.update(path=None, id=None, at=0, lines=0)
+    except OSError:
+        pass        # not readable now is not empty: what is known stays
 
 
 def digest(path):
@@ -106,21 +148,52 @@ def record_skip(linked, holder):
         _SKIPS[pair] = _SKIPS_NEW[pair] = d
 
 
+def _line(pair, linked):
+    return (json.dumps([pair, linked]) + "\n").encode("utf-8")
+
+
 def end_read():
-    """Merge this read's records into the file another read or process may have written since."""
+    """Append this read's records. One that cannot be written now is made again by a later read."""
     if not _SKIPS_NEW:
         return
     path = _memory_file()
+    fresh = dict(_SKIPS_NEW)
+    _SKIPS_NEW.clear()
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        data = _load()
-        data.update(_SKIPS_NEW)
-        if len(data) > _MAX_SKIPS:
-            data = dict(list(data.items())[-_MAX_SKIPS:])
-        tmp = "%s.%d.tmp" % (path, os.getpid())
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-        os.replace(tmp, path)
+        with os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)), "r+b", buffering=0) as raw:
+            until = time.monotonic() + 2
+            while True:
+                try:
+                    _lock(raw.fileno(), True)
+                    break
+                except OSError:
+                    if time.monotonic() > until:
+                        return
+                    time.sleep(0.005)
+            try:
+                _append(raw, path, fresh)
+            finally:
+                _lock(raw.fileno(), False)
     except OSError:
         pass
-    _SKIPS_NEW.clear()
+
+
+def _append(raw, path, fresh):
+    """The records behind the last whole line; the file written anew when it is new or holds too many."""
+    with open(path, "rb") as f:
+        _refresh(f)
+    _SKIPS.update(fresh)
+    if _READ["id"] and _READ["lines"] + len(fresh) <= _MAX_SKIPS * 6 // 5:
+        out, at = b"".join(_line(*r) for r in fresh.items()), _READ["at"]
+    else:
+        # the newest that fit; a reader beside this meets the new first line and starts over
+        _READ.update(id=b'{"links": "%s"}\n' % os.urandom(8).hex().encode(), lines=0)
+        out, at = _READ["id"] + b"".join(_line(*r) for r in list(_SKIPS.items())[-_MAX_SKIPS:]), 0
+    raw.truncate(at)        # and with it half a line of a process that was ended
+    raw.seek(at)
+    view = memoryview(out)
+    while view:
+        view = view[raw.write(view):]
+    _READ["at"] = at + len(out)
+    _READ["lines"] += len(fresh) if at else min(len(_SKIPS), _MAX_SKIPS)
