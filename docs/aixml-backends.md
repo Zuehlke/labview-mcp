@@ -4473,7 +4473,7 @@ most code for the first time, so it has no baseline to compare one against.
   (2026-12-21, issue #269): Windows' `CopyFile`, `copy` and `shutil.copy2` carry write, creation
   AND change time over (measured), so no file time tells a `.ctl` copied back from an older
   version. Every skip by date is recorded per (holder, holder CONTENT, linked file) with the
-  linked file's content digest, in `reader-link-skips.json` in the cache folder
+  linked file's content digest, in `reader-link-skips.jsonl` in the cache folder
   (`linkcache.changed_since_skip`); a later read of the same holder reads the linked file again
   when its content differs - on every read, until the holder is saved. A replacement made before
   the reader EVER read that holder is still taken on the date: the full check reads it. The
@@ -4481,6 +4481,13 @@ most code for the first time, so it has no baseline to compare one against.
   the reply payload nested in it read (2 of 14), drift reported, `Deposit Argument` carrying the
   new fields (`ReaderTypedefDriftTests.A_ctl_replaced_with_an_older_time_after_a_read_is_read_again`).
   Before: the earlier text of this section said only the full check finds such a file.
+- **That memory is APPENDED to, one record a line, under a lock** (2026-12-31, `linkcache.py`). Until then it was one JSON
+  file, `reader-link-skips.json`, that every read loaded, merged and replaced as a whole. Readers side by side - five workers
+  of one server, or two servers - read it while another replaced it, took the refusal for an EMPTY memory and wrote that back:
+  six processes with 25 reads each left 0 of 8000 old records and 13 of 150 new ones. So the check above was
+  lost with it, in silence, and a refused replace left its copy behind (89 files, 208 MB on this station). The same run now
+  keeps 8000 and 150, three times of three, with nothing left behind. The server removes the old file and its copies at
+  start (`AixmlExportStore.ReapOldLinkMemory`), one written within the last hour excepted.
 - A typedef nested in an OLDER `.ctl` is still checked when the reader's VI links it itself (DQMH
   callers link every nested argument and reply typedef): the older outer copy is kept and the
   nested one resolved through the VI's own link. One the VI does not link is checked only by the

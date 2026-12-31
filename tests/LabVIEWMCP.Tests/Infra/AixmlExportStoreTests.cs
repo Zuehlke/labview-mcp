@@ -298,6 +298,18 @@ public class AixmlExportStoreTests : IDisposable
         Assert.Empty(strays);
     }
 
+    /// <summary>A reader has the entry open: the write is given up, and its intermediate file goes with it.</summary>
+    [Fact]
+    public void A_write_that_is_refused_leaves_no_intermediate_file()
+    {
+        Assert.True(SaveEntry());
+        using (new FileStream(AixmlExportStore.PathFor(Key()), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.False(SaveEntry());
+
+        var mine = Path.GetFileNameWithoutExtension(AixmlExportStore.PathFor(Key()));
+        Assert.Empty(Directory.EnumerateFiles(AixmlExportStore.Directory, $"{mine}*.tmp"));
+    }
+
     /// <summary>Its own directory: Reap deletes, and the real one is shared by every test class.</summary>
     private string ReapDir()
     {

@@ -41,6 +41,12 @@ internal static class DiagramSize
     /// 1962 to 2075 px - about 50 s for a VI whose reader looks at one case at a time (2026-12-30).</summary>
     internal const double TestViTolerance = 0.10;
 
+    /// <summary>What ANY VI may be over: "about 1920 x 1080" is the rule, and a repeated generation for two pixels is
+    /// none it asks for. In ATM run cold-17 `Read Accounts.vi` came out 1922, 1922 and 1921 px wide and was generated
+    /// until it was 1834, about two minutes. 3 % is 57 px of width and 32 of height - less than one node, so nothing
+    /// a fold would be made for fits under it (2026-12-31).</summary>
+    internal const double Tolerance = 0.03;
+
     /// <summary>A test VI: its diagram calls Caraya.</summary>
     internal static bool IsTestVi(string? xml) => xml?.Contains("target=\"Caraya.lvlib", StringComparison.OrdinalIgnoreCase) == true;
 
@@ -111,8 +117,8 @@ internal static class DiagramSize
     /// </summary>
     internal static JsonObject Step((int Width, int Height)? size, ChainResult? chain, bool testVi = false, WidthResult? estimate = null)
     {
-        var allow = testVi ? 1 + TestViTolerance : 1;
-        var within = size is { } s ? s.Width <= MaxWidth * allow && s.Height <= MaxHeight * allow : (bool?)null;
+        var allowed = testVi ? TestViTolerance : Tolerance;
+        var within = size is { } s ? Fits(s, allowed) : (bool?)null;
         var step = new JsonObject
         {
             ["step"] = "diagramSize",
@@ -126,11 +132,15 @@ internal static class DiagramSize
             ["longestChain"] = chain?.Chain.DeepClone(),
         };
         step["note"] = within == true && size is { } z && (z.Width > MaxWidth || z.Height > MaxHeight)
-            ? $" {z.Width} x {z.Height} px is a little over {MaxWidth} x {MaxHeight}, which a test VI may be " +
-              $"(up to {TestViTolerance:P0}): done, no second pass for the size."
+            ? $" {z.Width} x {z.Height} px is a little over {MaxWidth} x {MaxHeight}, which {(testVi ? "a test VI" : "a VI")} may be " +
+              string.Create(System.Globalization.CultureInfo.InvariantCulture, $"(up to {allowed * 100:0} %): done, no second pass for the size.")
             : Note(size, chain, testVi) + (size is { } over && over.Width > MaxWidth ? WidestText(estimate) : "");
         return step;
     }
+
+    /// <summary>Within the budget, or over it by no more than <paramref name="allowed"/>.</summary>
+    internal static bool Fits((int Width, int Height) size, double allowed) =>
+        size.Width <= MaxWidth * (1 + allowed) && size.Height <= MaxHeight * (1 + allowed);
 
     /// <summary>What the answer says about size - empty when the diagram is within budget.</summary>
     internal static string Note((int Width, int Height)? size, ChainResult? chain, bool testVi = false)

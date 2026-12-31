@@ -47,14 +47,16 @@ internal sealed class StaleInMemoryGuard
     /// One reading of LabVIEW's memory, bounded by <paramref name="withinSeconds"/>: a caller that
     /// must not be held up (a generate step) gets <see cref="Reading.Unknown"/> instead of waiting.
     /// </summary>
-    internal async Task<Reading> ReadingAsync(int withinSeconds, CancellationToken ct)
+    /// <param name="about">The one file the caller will look up, when it looks up no other: such a reading may be
+    /// taken during a scenario's wait.</param>
+    internal async Task<Reading> ReadingAsync(int withinSeconds, CancellationToken ct, string? about = null)
     {
         if (Override is null && LabViewCom.NotReady() is not null) return Reading.Nothing;
         var activity = LabViewCom.Activity;
         try
         {
             var reading = Override?.Invoke()
-                          ?? new LabViewStateTools().PathsInMemoryAsync(withinSeconds, ct);
+                          ?? new LabViewStateTools().PathsInMemoryAsync(withinSeconds, ct, about is null ? null : [about]);
             var done = await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(withinSeconds), ct));
             if (done != reading) return Reading.Unknown;
             return await reading is { } held ? new Reading(true, held) { Activity = activity } : Reading.Unknown;
@@ -126,7 +128,7 @@ internal sealed class StaleInMemoryGuard
             (string, bool)? held;
             if (Override is not null || LabViewCom.NotReady() is not null) held = await OnceAsync();
             else
-                try { held = await LabViewCom.AloneAsync(OnceAsync, timeoutSeconds, ct); }
+                try { held = await LabViewCom.AloneAsync(OnceAsync, timeoutSeconds, ct, new Brief<(string, bool)?>("file write", h => h is null)); }
                 catch (LabViewCom.ComException e) when (e.Kind == LabViewCom.NotStarted) { write(); return null; }
             if (held is null || clock.Elapsed >= waitForRelease) return held;
             await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
@@ -146,7 +148,7 @@ internal sealed class StaleInMemoryGuard
         if (Override is null && LabViewCom.NotReady() is not null) return null;
 
         var held = await (Override?.Invoke()
-                          ?? new LabViewStateTools().PathsInMemoryAsync(Math.Min(timeoutSeconds, 60), ct));
+                          ?? new LabViewStateTools().PathsInMemoryAsync(Math.Min(timeoutSeconds, 60), ct, existing));
         if (held is null) return null;
         var stale = existing.Where(held.ContainsKey).ToList();
         return stale.Count == 0 ? null : RefusalJson(stale, held);

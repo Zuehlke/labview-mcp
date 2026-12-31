@@ -317,7 +317,7 @@ internal sealed class DiagramLayoutTools
         var verifyAsked = verify;
         if (readFile && !dryRun && !string.IsNullOrWhiteSpace(viPath) && File.Exists(viPath))
         {
-            memory ??= await new StaleInMemoryGuard().ReadingAsync(MemoryCheckSeconds, ct);
+            memory ??= await new StaleInMemoryGuard().ReadingAsync(MemoryCheckSeconds, ct, about: viPath);
             var path = Path.GetFullPath(viPath);
             if (memory.Held.TryGetValue(path, out var where))
             {

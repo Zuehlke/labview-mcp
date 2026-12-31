@@ -47,6 +47,7 @@ public sealed class RunningViTurnTests : IDisposable
     public RunningViTurnTests()
     {
         Log.Clear();
+        LabViewGuests.Forget();
         PyLabviewStandIn.Use();
         LabViewCom.StandIn.Value = null;                    // the ActiveX side is the fake below
         LabViewCom.FakeApplication.Value = new FakeLabView();
@@ -57,6 +58,7 @@ public sealed class RunningViTurnTests : IDisposable
     {
         LabViewCom.FakeApplication.Value = null;
         RunningViTools.TurnMs.Value = null;
+        LabViewGuests.Forget();
         _dir.Dispose();
     }
 
@@ -105,6 +107,111 @@ public sealed class RunningViTurnTests : IDisposable
         var next = own.IndexOf("read");
         Assert.Equal(["read", "read", "stop"], own.Skip(next).Take(3));
     }
+
+    // ------------------------------------------------ brief calls into a scenario's own wait (ATM run cold-17)
+
+    private const string LongWait = """[{"start":{}},{"wait":2000},{"read":["Status"]},{"stop":{"waitMs":0}}]""";
+
+    private static void Known(string kind, params long[] ms) { foreach (var m in ms) LabViewGuests.Note(kind, m); }
+
+    /// <summary>One scenario with one call that arrives once it runs; the call's answer and the scenario's.</summary>
+    private async Task<(JsonNode Scenario, T Call)> BesideAsync<T>(string stepsJson, Func<Task<T>> call)
+    {
+        var rival = Task.Run(async () =>
+        {
+            while (!Log.Contains("start")) await Task.Delay(5);
+            return await call();
+        });
+        var answer = await RunningViTools.RunStepsAsync(_vi, RunningViSteps.Parse(stepsJson), true, 0, 30);
+        Log.Enqueue("over");
+        return (Res.Obj(answer), await rival);
+    }
+
+    private static Task<int> BriefAsync(string kind, Func<int> work, Func<int, bool>? stands = null) =>
+        LabViewCom.WithLabViewAsync(_ => { Log.Enqueue("brief"); return work(); }, 30, default,
+                                    new Brief<int>(kind, stands ?? (_ => true)));
+
+    [Fact]
+    public async Task A_call_known_to_be_brief_goes_into_a_wait_it_fits_in()
+    {
+        Known("quick", 10, 20, 15);
+        var (scenario, got) = await BesideAsync(LongWait, () => BriefAsync("quick", () => 7));
+        Assert.Equal(7, got);
+        Assert.Equal(["start", "brief", "read", "stop", "over"], Log);
+        Assert.Equal(1, scenario["steps"]![1]!["letIn"]!.GetValue<int>());
+        Assert.Null(scenario["steps"]![2]!["queuedMs"]);
+    }
+
+    /// <summary>Unknown, too long for this wait, or a wait too short to share: after the scenario, as before.</summary>
+    [Theory]
+    [InlineData(new long[] { 10, 10 }, LongWait)]
+    [InlineData(new long[] { 10, 10, 1400 }, LongWait)]
+    [InlineData(new long[] { 10, 10, 10 }, """[{"start":{}},{"wait":900},{"read":["Status"]},{"stop":{"waitMs":0}}]""")]
+    public async Task Any_other_call_waits_for_the_scenario(long[] took, string stepsJson)
+    {
+        Known("other", took);
+        var (scenario, _) = await BesideAsync(stepsJson, () => BriefAsync("other", () => 0));
+        Assert.Equal(["start", "read", "stop"], Log.Take(3));
+        Assert.Null(scenario["steps"]![1]!["letIn"]);
+    }
+
+    /// <summary>A subVI of the running VI reads as reserved: true for the wait only, so it is asked again after the scenario.</summary>
+    [Fact]
+    public async Task An_answer_the_running_VI_had_a_part_in_is_asked_again_afterwards()
+    {
+        Known("held", 10, 10, 10);
+        var states = new Queue<int>([3, 1]);
+        var (_, state) = await BesideAsync(LongWait, () => BriefAsync("held", states.Dequeue, s => !LabViewCom.HeldByARun(s)));
+        Assert.Equal(1, state);
+        Assert.Equal(["start", "brief", "read", "stop"], Log.Take(4));
+        Assert.Equal(2, Log.Count(l => l == "brief"));
+    }
+
+    [Fact]
+    public async Task A_brief_call_that_fails_beside_the_running_VI_is_asked_again_too()
+    {
+        Known("fails once", 10, 10, 10);
+        var first = true;
+        var (_, got) = await BesideAsync(LongWait, () => BriefAsync("fails once", () =>
+        {
+            if (!first) return 5;
+            first = false;
+            throw new LabViewCom.ComException(LabViewCom.ViNotOpened, "not now");
+        }));
+        Assert.Equal(5, got);
+    }
+
+    /// <summary>One that takes longer than any before it: the next step waits for it and says by how much.</summary>
+    [Fact]
+    public async Task A_guest_that_outstays_the_wait_shows_in_the_next_step()
+    {
+        Known("grew", 10, 10, 10);
+        var (scenario, _) = await BesideAsync(LongWait, () => BriefAsync("grew", () => { Thread.Sleep(3000); return 0; }));
+        Assert.Equal(["start", "brief", "read", "stop", "over"], Log);
+        Assert.InRange(scenario["steps"]![2]!["queuedMs"]!.GetValue<long>(), 700, 6000);
+        Assert.True(LabViewGuests.Estimate("grew") > 3000);
+    }
+
+    /// <summary>A write that asks LabVIEW first (StaleInMemoryGuard.WriteUnlessHeldAsync) is one step, its own reading inside it.</summary>
+    [Fact]
+    public async Task A_write_of_a_file_nobody_holds_goes_in_with_its_reading()
+    {
+        Known("file write", 10, 10, 10);
+        var (_, got) = await BesideAsync(LongWait, () => LabViewCom.AloneAsync(async () =>
+        {
+            var held = await LabViewCom.WithLabViewAsync(_ => { Log.Enqueue("look"); return 0; }, 30, default);
+            Log.Enqueue("write");
+            return held;
+        }, 30, default, new Brief<int>("file write", h => h == 0)));
+        Assert.Equal(0, got);
+        Assert.Equal(["start", "look", "write", "read", "stop", "over"], Log);
+        Assert.Equal(7, await LabViewCom.WithLabViewAsync(_ => 7, 5, default));
+    }
+
+    [Theory]
+    [InlineData(1000, 500)]
+    [InlineData(6000, 1500)]
+    public void The_end_of_a_wait_is_nobody_elses(int waitMs, int tail) => Assert.Equal(tail, LabViewGuests.Tail(waitMs));
 
     /// <summary>The turn is given back by a scenario that fails, too.</summary>
     [Fact]

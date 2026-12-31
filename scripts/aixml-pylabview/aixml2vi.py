@@ -1913,7 +1913,11 @@ FIXED_RE = re.compile(r"fixed\{\s*(\+/-|\+)\s*,\s*(\d+)\s*,\s*(-?\d+)\s*(,\s*ov\
 
 
 def fixed_params(tree):
-    return (tree.get("DataEncoding") == "1", int(tree.get("Field1E")), int(tree.get("Field20")),
+    # the integer word length may be NEGATIVE, <+/-, 16, -2> (every bit behind the point, the first two missing), and
+    # the bundle's XML holds the 32 bits unsigned: 4294967294, whose value was past any double (2026-12-31, three
+    # examples of the Digital Filter Design add-on)
+    iwl = int(tree.get("Field20"))
+    return (tree.get("DataEncoding") == "1", int(tree.get("Field1E")), iwl - (1 << 32) if iwl >= 1 << 31 else iwl,
             tree.get("AllocOv") == "1")
 
 
@@ -1942,7 +1946,7 @@ def fixed_type(text):
     el = ET.Element("TypeDesc", {"Type": "FixedPoint", "DataVersion": "1", "RangeFormat": "1",
                                  "DataEncoding": "1" if signed else "0", "DataEndianness": "0",
                                  "DataUnit": "3", "AllocOv": "1" if ov else "0", "LeftovFlags": "2",
-                                 "Field1E": str(wl), "Field20": str(iwl), "Format": "inline"})
+                                 "Field1E": str(wl), "Field20": str(iwl & 0xFFFFFFFF), "Format": "inline"})
     if signed:
         el.append(_fixed_range(-1, iwl))                               # -2^(iwl-1)
         el.append(_fixed_range((1 << (wl - 1)) - 1, iwl - 1))

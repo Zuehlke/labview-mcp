@@ -124,10 +124,15 @@ public sealed class DiagramSizeTests : IDisposable
         Assert.Contains(says, step["note"]!.GetValue<string>());
     }
 
-    /// <summary>A test VI a little over is done; one far over, or any other VI, is not.</summary>
+    /// <summary>A test VI a little over is done, any other VI one over by less than a node (1922 px was generated again
+    /// twice in ATM run cold-17); one far over is not.</summary>
     [Theory]
     [InlineData(2075, 1004, true, true)]
     [InlineData(2075, 1004, false, false)]
+    [InlineData(1922, 700, false, true)]
+    [InlineData(1977, 1112, false, true)]
+    [InlineData(1978, 700, false, false)]
+    [InlineData(1500, 1113, false, false)]
     [InlineData(2559, 522, true, false)]
     public void ATestViMayBeALittleOver(int width, int height, bool testVi, bool within)
     {

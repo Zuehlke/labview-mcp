@@ -594,7 +594,7 @@ ref{TLSNetworkConfig}                          TLS configuration (pylabview; eve
 ref{TDMSFile} | ref{ByteStream} | ref{Occurrence} TDMS file, file refnum, occurrence (pylabview)
 ref{DataSocket} | ref{PythonSession} | ref{MATLABSession}  (pylabview)
 ref{IrdaNetConn} | ref{BlueTooth}  (pylabview)
-fixed{+/-,16,8} | fixed{+,10,4}   FIXED POINT: sign (+/- or +), word length, integer word length - LabVIEW's <+/-, 16, 8>; value in decimal; NI's export writes `fixed` bare and drops the lengths, which no backend composes (pylabview)
+fixed{+/-,16,8} | fixed{+,10,4}   FIXED POINT: sign (+/- or +), word length, integer word length - LabVIEW's <+/-, 16, 8>;  the integer word length may be negative (fixed{+/-,16,-2}, since 2026-12-31); value in decimal; NI's export writes `fixed` bare and drops the lengths, which no backend composes (pylabview)
 fixed{+/-,16,8,ov}   the same WITH overflow status (pylabview)
 double{m} | double{m^-3 kg} | double{Cdeg}   a number with a PHYSICAL UNIT: SI base units (rad, sr, s, m, kg, A, mol, cd; Cdeg = the temperature base), exponent after ^, space between; value in base units (pylabview)
 tag{14}                                        IO name control (a DAQmx physical channel)

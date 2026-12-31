@@ -252,7 +252,7 @@ internal sealed class DiagramCleanup
     {
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
-        memory ??= await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        memory ??= await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct, about: full);
         if (memory.Held.TryGetValue(full, out var where))
             return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
                                         (where.Modified ? ", with UNSAVED changes" : "") + ")");
