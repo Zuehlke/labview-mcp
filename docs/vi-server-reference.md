@@ -1488,3 +1488,25 @@ it, read the file back. A probe loop that reuses an open project is trading one
 
 Repairing it is plain XML work with the project CLOSED, and the check that
 settles it is resolving every `URL` against the disk rather than counting items.
+
+## A VI in use: a run waits for it (2026-12-30)
+
+LabVIEW runs a VI once at a time. While a caller runs, every VI under it is RESERVED (Execution State 3), and `Run` on one
+of them answers 0x3E8. In ATM run cold-9 one drive of the main VI held its subVIs for 34 s: five
+`lvai_run_vi_and_read_values` calls of the agent testing those subVIs were refused, 36 input sets one after the other, and
+it came back to them 40 s after the VIs were free. Run cold-7 had lost about 3 minutes the same way.
+
+- A run now tries again every 300 ms for up to 35 s (`RunTools.WhenFreeAsync`). It holds nothing between two tries, so the
+  caller it waits for, and every other call, go on.
+- The state is read BEFORE the inputs are set. Until then the refused call had already written its inputs into the controls
+  of a VI another run was using.
+- Still held after that: `viBusy`, once for the call. `inputSetsJson` stops there and names the set in `nextSet`, where
+  each set was refused on its own before.
+
+Measured live the same day on a copy of run cold-9's application: its main VI held the subVIs for about 12 s. Two processes
+that called `Parse Amount.vi` meanwhile, one with a single run, one with three input sets, both waited about 8 s and ran as
+soon as the main VI had stopped; nothing was refused.
+
+In ATM run cold-10 no run was refused. But a batch took the wait for its set's run time and stopped "before the client's time
+limit" after one and after three sets of about 40 ms, so two calls were made again. The estimate leaves the waiting out since
+then, and the answer names it (`waitedMs`).

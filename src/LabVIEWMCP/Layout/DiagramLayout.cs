@@ -229,6 +229,9 @@ internal static class DiagramLayout
         /// <summary>Comments placed at another size than they had (7z).</summary>
         public Dictionary<DObject, (int W, int H)> TextSizes { get; } = [];
         public bool NoBalance { get; set; }
+        /// <summary>Every parallel structure of the top level shares a column, not While Loops alone
+        /// (<see cref="Plan"/>'s second try).</summary>
+        public bool StackStructures { get; init; }
         /// <summary>Room kept over or under a structure for a wire that has to pass it
         /// (<see cref="BypassLane"/>): part of its extent from then on, so every later pass keeps it.</summary>
         public Dictionary<DObject, (int Top, int Bottom)> Lane { get; } = [];
@@ -250,10 +253,29 @@ internal static class DiagramLayout
         public Dictionary<DObject, int> Choice { get; } = [];
     }
 
+    /// <summary>
+    /// The plan of a whole diagram. One that comes out WIDER THAN THE SIZE BUDGET is planned again with
+    /// every pair of parallel top-level structures in one column, one above the other, and that plan is
+    /// taken where it meets the budget or comes nearer to it. Until 2026-12-30 only While Loops stood so:
+    /// two test VIs of ATM run cold-9 had two For Loops with no wire between them side by side, 2725 and
+    /// 2535 px, and their agents spent a second pass splitting them. As a second try only, so no diagram
+    /// that fits is arranged differently (docs/diagram-layout.md 8zd).
+    /// </summary>
     public static LayoutPlan Plan(DiagramModel model, bool bands = true)
     {
+        const int maxW = LabVIEWMcp.Infra.DiagramSize.MaxWidth, maxH = LabVIEWMcp.Infra.DiagramSize.MaxHeight;
+        var plan = PlanOnce(model, bands, stackStructures: false);
+        if (plan.PredictedTop.W <= maxW || model.Top.Objects.Count(o => o.IsStructure) < 2) return plan;
+        var stacked = PlanOnce(model, bands, stackStructures: true);
+        // height is bought with width only inside the budget
+        return stacked.PredictedTop.W < plan.PredictedTop.W
+               && stacked.PredictedTop.H <= Math.Max(maxH, plan.PredictedTop.H) ? stacked : plan;
+    }
+
+    private static LayoutPlan PlanOnce(DiagramModel model, bool bands, bool stackStructures)
+    {
         var plan = new LayoutPlan();
-        var ctx = new Context(model, plan, bands);
+        var ctx = new Context(model, plan, bands) { StackStructures = stackStructures };
         var top = ArrangeTop(ctx, model);
         if (Joint == 1 && JointTop == 1) top = Descend(ctx, model, top);
         // loops stacked in one frame take the width of the widest: the room is there anyway (the
@@ -556,7 +578,7 @@ internal static class DiagramLayout
         }
 
         // ---- columns
-        var layer = Layers(graph, layoutNodes, isTop);
+        var layer = Layers(graph, layoutNodes, isTop, ctx.StackStructures);
         if (inBand.Count > 0) CollectAfterBands(graph, layoutNodes, layer, inBand);
         if (!noBalance && (BalanceColumns == 2 || (BalanceColumns == 1 && d.Owner is not null)))
             Balance(graph, layoutNodes, layer, n => blocks[n].Box.H, flat);
@@ -5543,7 +5565,7 @@ internal static class DiagramLayout
         foreach (var (o, p) in next) pos[o] = p;
     }
 
-    private static Dictionary<DObject, int> Layers(Graph g, List<DObject> nodes, bool isTop)
+    private static Dictionary<DObject, int> Layers(Graph g, List<DObject> nodes, bool isTop, bool stackStructures = false)
     {
         var layer = new Dictionary<DObject, int>();
         var floor = new Dictionary<DObject, int>();
@@ -5567,7 +5589,7 @@ internal static class DiagramLayout
         // with no wire path between them either way. By longest path alone the ATM's consumer came
         // three columns after its producer - behind the panel set-up only it waits for - and the
         // two loops ran side by side across 2295 px
-        foreach (var group in ParallelLoops(g, nodes, layer))
+        foreach (var group in ParallelLoops(g, nodes, layer, isTop && stackStructures))
         {
             var at = group.Max(s => layer[s]);
             foreach (var s in group) floor[s] = at;
@@ -5588,7 +5610,7 @@ internal static class DiagramLayout
         // a structure off the error chain goes as late as what it feeds allows: as early as its
         // inputs allowed, Write Samples to TDMS's For Loop took the column before TDMS Open, which
         // it does not feed, and the path wire into TDMS Open went round the loop
-        var stacked = ParallelLoops(g, nodes, layer).SelectMany(gr => gr).ToHashSet();
+        var stacked = ParallelLoops(g, nodes, layer, isTop && stackStructures).SelectMany(gr => gr).ToHashSet();
         foreach (var s in nodes.Where(n => n.IsStructure && !g.OnErrorChain(n) && !stacked.Contains(n)))
         {
             var consumers = g.Out(s).Select(e => e.To).Where(k => k != s && layer.ContainsKey(k) && !k.IsConstant).ToList();
@@ -5681,11 +5703,12 @@ internal static class DiagramLayout
         return layer;
     }
 
-    /// <summary>While Loops that run side by side: no wire path from one to the other, either way.
+    /// <summary>While Loops - or every structure, <paramref name="everyStructure"/> - that run side by side: no wire path from one to the other, either way.
     /// Each group holds loops parallel to every other loop in it, in column order.</summary>
-    private static List<List<DObject>> ParallelLoops(Graph g, List<DObject> nodes, Dictionary<DObject, int> layer)
+    private static List<List<DObject>> ParallelLoops(Graph g, List<DObject> nodes, Dictionary<DObject, int> layer,
+                                                     bool everyStructure = false)
     {
-        var loops = nodes.Where(n => n.Class == "WhileLoop").OrderBy(n => layer[n]).ToList();
+        var loops = nodes.Where(n => n.Class == "WhileLoop" || (everyStructure && n.IsStructure)).OrderBy(n => layer[n]).ToList();
         if (loops.Count < 2) return [];
         var reach = loops.ToDictionary(l => l, l =>
         {

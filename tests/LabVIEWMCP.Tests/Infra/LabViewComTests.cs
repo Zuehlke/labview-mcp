@@ -8,8 +8,12 @@ namespace LabVIEWMcp.Tests.Infra;
 /// text, and the code in it is what turns "could not be read" into a verdict a caller can act on -
 /// the user's bug report of 2026-10-12 got Error 74 back as `execState: null` with no reason.
 /// </summary>
+[Collection(OneGate)]
 public sealed class LabViewComTests
 {
+    /// <summary>The tests that hold the ONE gate to LabVIEW for a while: side by side one would run out the budget of the other.</summary>
+    internal const string OneGate = "one gate to LabVIEW";
+
     [Theory]
     [InlineData("LabVIEW could not open 'C:\\t\\x.vi': LabVIEW: (Hex 0x4A) Memory or data structure corrupt.", 74)]
     [InlineData("LabVIEW: (Hex 0x7) File not found. The file might be in a different location", 7)]

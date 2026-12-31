@@ -4168,3 +4168,21 @@ each 12 px under the one before, the first level with the right one (`Feedback N
 Measured in LabVIEW: `Last Two Sum.vi` 80, 92 with `i` at 112, executable, `[0,0,1,3]`; a copy of the NI example laid out on
 the file route 50, 62, 74, 86, 98, executable. Test: `ComposerStackedRegisterTests`, red with the old writer
 (27, 27, 27, 27). Not covered: a stacked register that carries the ERROR on the rail.
+
+### 8zd. Independent structures of a too wide diagram stand one above the other, 2026-12-30
+
+`Test Commands.vi` and `Test Accounts Errors.vi` of ATM run cold-9 came out 2725 x 593 and 2535 x 451 px: each held two
+For Loops with NO wire between them, side by side. The rule that parallel loops share a column covered While Loops only.
+Their agents split them in a second pass.
+
+`DiagramLayout.Plan` plans a diagram that is wider than the budget (1920 px) a second time with EVERY pair of parallel
+top-level structures in one column, and takes that plan when it is narrower and no higher than 1080 px (or than the first
+plan). A diagram that fits is planned once, as before, so nothing that was within the budget is arranged differently.
+
+| VI | before | now |
+|---|---|---|
+| `Test Commands.vi` | 2725 x 593 | 1928 x 1001 |
+| `Test Accounts Errors.vi` | 2535 x 451 | 1936 x 481 |
+
+Both are test VIs, so within their 10 %. Of the 31 VIs of that run composed again, one is still over: `Read Accounts.vi`,
+2005 px, whose Formula Node is 640 px wide. Test: `LayoutStackedStructuresTests`, on the real dump.

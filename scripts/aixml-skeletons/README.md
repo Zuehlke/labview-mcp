@@ -39,6 +39,7 @@ most were `Merge Errors` (122 calls, 60 agents), `Select` (114), `Unbundle By Na
 | ONE event frame for SEVERAL controls (a group of buttons) | `two-controls-one-frame.xml` | the selector ` "A"\3A Value Change; "B"\3A Value Change `, both terminals in the frame, `Select` telling which latch is TRUE, a running total on a shift register - **pylabview only** |
 | a refnum on a subVI's PANE: user event, event registration, queue; the cleanup after two loops | `user-event-cleanup.xml` | `ref{UserEvent}{bool.Finished}`, `ref{EventReg}{ref{UserEvent}{bool.Finished}.user event}`, `ref{Queue}{cluster{...}.Message}`, `Unregister For Events`, `Destroy User Event`, `Release Queue`, `Merge Errors` |
 | a unit test VI (Caraya) written by hand: a table of cases, an expected error | `caraya-test.xml` (its subject is `error-case.xml`) | `Define Test.vi`, `Assert Equal Value_Variant.vi` with every terminal, the subject as a static `Call`, a cluster array as the table, the label built per row, `Unbundle By Name` of `code`, `Merge Errors` |
+| a unit test (Caraya) of a VI that sets the KEY FOCUS of a control | `caraya-focus-test.xml` (its subject is `focus-control.xml`) | `Invoke Node` `FP.Open` with `Activate` TRUE on this VI in every row, `VI Server Reference` to a control of the test's own panel, `read+Key Focus`, `read+Front Panel Window\3AIs Frontmost` in the assertion label, the panel closed after the loop behind `Clear Errors.vi` |
 | end an event loop when the user closes the panel | `panel-close-event.xml` | ` Panel Close? ` frame (no source), `Event Filter Node` `Discard?`, a latched Stop, `Or` on the error cluster - **pylabview only** |
 
 ## The Formula Node: what LabVIEW accepts
@@ -147,6 +148,12 @@ Add 10, Add 1 pressed by key gave Total 12 and Stop ended the loop; the cleanup,
 registration and queue, answered no error, and the queue was invalid afterwards; the test VI ran in a Caraya suite,
 4 of 4. `caraya-test` calls `error-case.vi`, so generate that one first. A test of ONE plain VI needs no hand-written
 AIXML: `lvai_generate_test` writes it.
+
+`caraya-focus-test` and `focus-control` (2026-12-30, LabVIEW 2026 32-bit, pylabview): 3 of 3, twice. `Key Focus` reads TRUE
+only while its panel is open and the frontmost LabVIEW window. With another VI opening its panel in every row before
+`FP.Open` it stayed 3 of 3; opened after `FP.Open` the two rows that expect TRUE failed and their labels said
+`PANEL NOT IN FRONT`. Added after ATM runs 9 and 11, where such a test read FALSE beside other work (`docs/labview-unit-testing.md`,
+"A test of the key focus"). Generate `focus-control` first.
 
 A skeleton is a frozen measurement. Terminal names of a node NOT in this table still come from
 `lvai_aixml_reference` (all of them in one call) or `lvai_vi_terminals`.

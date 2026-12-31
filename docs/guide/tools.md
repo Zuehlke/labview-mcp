@@ -6,7 +6,7 @@ counts on this page against the registration in the source, so they cannot drift
 
 ## What is served
 
-**125 tools over the pylabview composer, ActiveX and the files.** None calls NI's service any
+**126 tools over the pylabview composer, ActiveX and the files.** None calls NI's service any
 more: they compose a VI with the pylabview composer, read files, reach a running LabVIEW over its
 ActiveX server, or answer from the knowledge indexes below. 31 carry `readOnlyHint`, 83 carry
 `destructiveHint`, so a client can gate the writes. NI's gRPC service and the 19 tools that were
@@ -51,6 +51,7 @@ what it covers and what NI's service used to do.
 | `lvai_vi_terminals` | — (composes `ConvertVIToAIXML` and reads the pane) |
 | `lvai_check_build_contract` | — (`plan`: reads the contract JSON, **needs no LabVIEW**; `verify`: composes `ConvertVIToAIXML` per built VI) — the gate around a multi-VI build: checks the contract the orchestrator writes before any agent (house rules, clashing names, ambiguous calls, cycles), answers the build waves and Call skeletons, and after each wave compares the built panes with it. [docs/build-contract.md](../build-contract.md) |
 | `lvai_generate_contract_stubs` | — (composes in the file, **needs no LabVIEW**) — writes a STUB for every called VI of a build contract (its pane, `error in` wired to `error out`, no logic), so every builder starts at once: a caller composed against a stub keeps its link when the builder's real VI replaces it at the same path. Never overwrites a file; library and class members and class-typed panes are left to the waves. Measured 2026-12-07. [docs/build-contract.md](../build-contract.md) §9 |
+| `lvai_finish_build` | — (composes `lvai_generate_caraya_test_runner`, the project listing, `lvai_create_library` / `lvai_add_to_library`, `lvai_move_to_folder`, `lvai_exec_state`, `lvai_run_caraya_tests` and `lvai_check_build_contract mode=verify`) — the closing step of a contract build in ONE call, its file lists read from the contract. **Executes the tests.** Refused with nothing written while a VI is missing or still a stub. [docs/build-contract.md](../build-contract.md) §11 |
 | `lvai_audit_files` | — (reads the saved files' resource blocks and XML; **needs no LabVIEW**) | the house rules a SAVED file carries, over a build folder or any files: compiled code, automatic error handling, orphaned VI or typedef (errors), description, terminal style, source-only default (warnings). Catches what files written outside `lvai_generate_vi` carry - grafted supplied VIs, DQMH scripters, NI providers. Every writing tool also adds an `audit` field (errors only, report-only) when a file it wrote breaks a rule. [docs/offline-audit-evaluation.md](../offline-audit-evaluation.md) |
 | `lvai_describe_class` | — (parses the `.lvclass` XML directly; **needs no LabVIEW**, so it is the one honest reading after a timeout) |
 | `lvai_coercion_dots` | — (composes `ValidateAIXML` + `ConvertAIXMLToVI` + VI Server reads) — every subVI call terminal with its `Coercion Dot?`. The placeholder route leaves one on each terminal whose real subVI carries a typedef, and validation, the retarget and a run all pass in that state; this is the only thing that sees it. Needs no active project |

@@ -116,13 +116,14 @@ internal static class LabViewCom
         // anyway, so waiting here costs nothing but the race.
         var budget = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 3600));
         var clock = Stopwatch.StartNew();
+        if (Timed.Value is { } timing) body = timing.Around(body, clock);
         // NOT STARTED is its own kind: nothing reached LabVIEW, so calling again is safe. A call
         // that reached it and did not answer is comCallTimedOut (issue #275).
         var timedOut = new ComException(NotStarted,
             $"Another ActiveX call to LabVIEW was still running after {timeoutSeconds} s, so this " +
             "one never started and changed nothing. Call again when it has finished.");
         TimeSpan Left() => budget - clock.Elapsed > TimeSpan.Zero ? budget - clock.Elapsed : TimeSpan.Zero;
-        // INSIDE AloneAsync the flow has the gates already
+        // INSIDE a Turn (AloneAsync, a scenario) the flow has the gates already
         if (Claimed.Value is { Ended: false } claim)
         {
             if (claim.Running is { IsCompleted: false }) throw timedOut;
@@ -212,32 +213,62 @@ internal static class LabViewCom
     internal static async Task<T> AloneAsync<T>(Func<Task<T>> body, int timeoutSeconds, CancellationToken ct)
     {
         if (Claimed.Value is { Ended: false }) return await body();
+        using var turn = await TakeTurnAsync(timeoutSeconds, ct);
+        turn.Enter();
+        return await body();
+    }
+
+    /// <summary>
+    /// LabVIEW for this flow alone until the answer is disposed, for a holder that lets others in between
+    /// two parts of its work (a scenario of lvai_running_vi); <see cref="AloneAsync{T}"/> is the same for one
+    /// body. The others wait from here on; the holder calls <see cref="Turn.Enter"/> before its own operations,
+    /// or they wait too. Throws <see cref="NotStarted"/> when LabVIEW was not free in time.
+    /// </summary>
+    internal static async Task<Turn> TakeTurnAsync(int timeoutSeconds, CancellationToken ct)
+    {
         var budget = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 3600));
         var clock = Stopwatch.StartNew();
         TimeSpan Left() => budget - clock.Elapsed > TimeSpan.Zero ? budget - clock.Elapsed : TimeSpan.Zero;
         var timedOut = new ComException(NotStarted, $"LabVIEW was not free within {timeoutSeconds} s.");
         if (!await ComGate.WaitAsync(budget, ct)) throw timedOut;
-        var claim = new Claim();
-        IDisposable? turn = null;
         try
         {
             Task idle;
             lock (LaneCount) idle = LanesIdle.Task;
             if (!await idle.WaitAsync(Left(), ct).ContinueWith(t => t.IsCompletedSuccessfully, TaskScheduler.Default))
                 throw timedOut;
-            turn = await AcrossProcesses.LabViewTurnAsync(Left(), ct) ?? throw timedOut;
-            Claimed.Value = claim;
-            return await body();
+            return new Turn(await AcrossProcesses.LabViewTurnAsync(Left(), ct) ?? throw timedOut);
         }
-        finally
+        catch
         {
-            claim.Ended = true;     // for whatever the body left running in this flow
-            var held = turn;
-            ReleaseWhenSettled(claim.Running, () => { held?.Dispose(); ComGate.Release(); });
+            ComGate.Release();
+            throw;
         }
     }
 
-    /// <summary>One <see cref="AloneAsync{T}"/>: Running is an operation that outlived its timeout.</summary>
+    /// <summary>What <see cref="TakeTurnAsync"/> took. Disposed, it goes to the next in the queue - or, when an
+    /// operation of it is still inside LabVIEW after its timeout, once that has ended.</summary>
+    internal sealed class Turn(IDisposable acrossProcesses) : IDisposable
+    {
+        private readonly Claim _claim = new();
+        private readonly Stopwatch _since = Stopwatch.StartNew();
+        private int _given;
+
+        internal long HeldMs => _since.ElapsedMilliseconds;
+
+        /// <summary>The CALLING flow's ActiveX operations run inside this turn from here on. To be called in
+        /// the method that does the work: what an async method sets does not reach its caller.</summary>
+        internal void Enter() => Claimed.Value = _claim;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _given, 1) != 0) return;
+            _claim.Ended = true;     // for whatever the work left running in this flow
+            ReleaseWhenSettled(_claim.Running, () => { acrossProcesses.Dispose(); ComGate.Release(); });
+        }
+    }
+
+    /// <summary>One <see cref="Turn"/>: Running is an operation that outlived its timeout.</summary>
     private sealed class Claim
     {
         public volatile bool Ended;
@@ -256,6 +287,29 @@ internal static class LabViewCom
 
     /// <summary>Set in the flow of a reading of LabVIEW's memory: it loads nothing but its own helper.</summary>
     internal static readonly AsyncLocal<bool> OnlyLists = new();
+
+    /// <summary>
+    /// What a flow's ActiveX operations waited for other calls, and when the last one was done in LabVIEW.
+    /// Set by a scenario (lvai_running_vi steps): a read that queued 6 s behind another agent's call showed the VI
+    /// after its inactivity timeout, and the answer gave the agent no way to see that (ATM run cold-9).
+    /// </summary>
+    internal sealed class Timing
+    {
+        public long QueuedMs { get; private set; }
+        /// <summary><see cref="Stopwatch.GetTimestamp"/> when the last operation had its answer; 0 for none.</summary>
+        public long DoneAt { get; private set; }
+        /// <summary>Another try after <paramref name="ms"/> of waiting for a VI another run held: all of that was
+        /// waiting, the queueing of the tries before included.</summary>
+        internal void WaitedFor(long ms) => QueuedMs = ms;
+        internal Func<object, T> Around<T>(Func<object, T> body, Stopwatch since) => app =>
+        {
+            QueuedMs += since.ElapsedMilliseconds;
+            var result = body(app);
+            DoneAt = Stopwatch.GetTimestamp();
+            return result;
+        };
+    }
+    internal static readonly AsyncLocal<Timing?> Timed = new();
 
     /// <summary>The kind of a call that never reached LabVIEW because another one held it: safe to repeat.</summary>
     public const string NotStarted = "comCallNotStarted";
@@ -612,13 +666,16 @@ internal static class LabViewCom
                                            IReadOnlyList<string> names, int runForMs,
                                            int timeoutSeconds, CancellationToken ct,
                                            string? readBackHelper = null,
-                                           string? namedSetHelper = null) =>
-        StandIn.Value is { Run: { } stand } ? Task.FromResult(stand(viPath, inputs, names)) :
-        WithLabViewAsync(app => WithVi(app, viPath, vi =>
+                                           string? namedSetHelper = null)
+    {
+        if (StandIn.Value is { Run: { } stand }) return Task.FromResult(stand(viPath, inputs, names));
+        var foreground = Foreground.Value;      // read here: the body runs on a thread of its own
+        return WithLabViewAsync(app => WithVi(app, viPath, vi =>
         {
             var state = Convert.ToInt32(Get(vi, "ExecState"), CultureInfo.InvariantCulture);
             if (state == 0)
                 return new RunResult(0, false, false, false, 0, [], []);
+            ThrowIfBusy(state, viPath);
 
             var setProblems = SetInputs(app, vi, viPath, inputs, namedSetHelper);
             if (setProblems.Count > 0)
@@ -627,14 +684,19 @@ internal static class LabViewCom
             // A deadline inside the overall budget, so the abort below gets to run.
             var deadline = runForMs > 0 ? runForMs : Math.Max(1000, timeoutSeconds * 1000 - 2000);
             var clock = Stopwatch.StartNew();
-            Call(vi, "Run", true);
             var finished = false;
-            while (clock.ElapsedMilliseconds < deadline)
+            foreground?.Take();
+            try
             {
-                var now = Convert.ToInt32(Get(vi, "ExecState"), CultureInfo.InvariantCulture);
-                if (now is not (2 or 3)) { finished = true; break; }
-                Thread.Sleep(20);
+                Call(vi, "Run", true);
+                while (clock.ElapsedMilliseconds < deadline)
+                {
+                    var now = Convert.ToInt32(Get(vi, "ExecState"), CultureInfo.InvariantCulture);
+                    if (now is not (2 or 3)) { finished = true; break; }
+                    Thread.Sleep(20);
+                }
             }
+            finally { foreground?.GiveBack(); }
             var runMs = clock.ElapsedMilliseconds;
 
             // A snapshot is read BEFORE the abort, so it shows the VI as it stood; a timed-out
@@ -665,6 +727,23 @@ internal static class LabViewCom
                 });
             return new RunResult(state, true, finished, aborted, runMs, [], values, readBack);
         }), timeoutSeconds, ct);
+    }
+
+    /// <summary>Set in the flow of a run that needs LabVIEW in front of the other programs (a Caraya suite).</summary>
+    internal static readonly AsyncLocal<LabViewForeground?> Foreground = new();
+
+    /// <summary>LabVIEW runs the VI, or a running caller reserves it: it cannot be run now.</summary>
+    public const string ViBusy = "viBusy";
+
+    /// <summary>
+    /// Refuses a VI that runs or is reserved BEFORE an input is set. LabVIEW refuses the Run itself (0x3E8), but
+    /// by then the inputs stood in the controls of a VI another agent's run was using (until 2026-12-30).
+    /// </summary>
+    private static void ThrowIfBusy(int state, string viPath)
+    {
+        if (state is 2 or 3)
+            throw new ComException(ViBusy, $"'{Path.GetFileName(viPath)}' is in execution state {state}.");
+    }
 
     // ------------------------------------------------------------ a VI that keeps running
 
@@ -850,6 +929,7 @@ internal static class LabViewCom
             var state = Convert.ToInt32(Get(target, "ExecState"), CultureInfo.InvariantCulture);
             if (state == 0)
                 return new HelperRun(0, false, 0, [], new Dictionary<string, string?>());
+            ThrowIfBusy(state, targetPath);
             var problems = SetInputs(app, target, targetPath, targetInputs, namedSetHelper);
             if (problems.Count > 0)
                 return new HelperRun(state, false, 0, problems, new Dictionary<string, string?>());

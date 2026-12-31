@@ -35,6 +35,10 @@ internal sealed class CarayaRunTools
         The runner's `error out` is NOT the verdict (7002 on any failure, and its source can name
         the wrong VI) - it is under `runnerErrorOut` with `sourceNamesAFailingSuite`. A Caraya
         failure body is just "FAIL", so the case LABEL identifies it.
+        A run that ENDS without writing a report (Caraya's own error 1, the first time after the test
+        VIs were saved again) is repeated ONCE: `repeated` then holds the first run's `error out`.
+        LabVIEW is brought in front of the other programs for the run, and the window that was there comes
+        back after it: a test of `Key Focus` fails behind one. `foreground` names the program.
         fixturesJson copies each fixture file over its working copies BEFORE the run, so tests that
         write files start from the same state every time (`fixturesReset`).
         """)]
@@ -91,14 +95,57 @@ internal sealed class CarayaRunTools
                 }
             }
 
-            var before = SnapshotReports(folder, reportPath);
-            var started = utcNow().AddSeconds(-2);   // file-system clock granularity
-            var wall = Stopwatch.StartNew();
-            var ran = JsonNode.Parse(await runVi(runner, timeoutSeconds, ct)) as JsonObject;
-            var errorOut = ErrorOut(ran?["values"] as JsonObject);
-            var executionProblem = ExecutionProblem(ran);
+            async Task<Attempt> RunOnceAsync(int budgetSeconds)
+            {
+                var before = SnapshotReports(folder, reportPath);
+                var beside = reportPath is { Length: > 0 } ? SnapshotReports(folder, null) : before;
+                var started = utcNow().AddSeconds(-2);   // file-system clock granularity
+                var foreground = new LabViewForeground();
+                LabViewCom.Foreground.Value = foreground;
+                JsonObject? ran;
+                try { ran = JsonNode.Parse(await runVi(runner, budgetSeconds, ct)) as JsonObject; }
+                finally { LabViewCom.Foreground.Value = null; }
+                var found = FindReport(folder, runner, reportPath, started, before);
+                // Written, but not where the caller said: another run would put it there again.
+                var elsewhere = found.Fresh || reportPath is not { Length: > 0 } ? null
+                    : FindReport(folder, runner, null, started, beside) is { Fresh: true } other ? other.Path : null;
+                return new(ErrorOut(ran?["values"] as JsonObject), ExecutionProblem(ran), found, elsewhere, foreground);
+            }
 
-            var report = FindReport(folder, runner, reportPath, started, before);
+            var wall = Stopwatch.StartNew();
+            var attempt = await RunOnceAsync(timeoutSeconds);
+
+            // ---- CARAYA CAN END ITS RUN WITHOUT WRITING THE REPORT, ONCE: error 1 at `Generate User
+            // Event` in its own Send Test Event.vi, a refnum gone stale when the test VIs were saved
+            // again. The next run is green (docs/labview-unit-testing.md 4b), and a build's closing step
+            // is always that first run after a save - in ATM run 13 it failed a suite of 490 passed tests
+            // (2026-12-30). So a run that ENDED without a report is made once more, and the answer says so.
+            // Not one that never ended (a hung LabVIEW), and not one the budget has no room for.
+            JsonObject? repeated = null;
+            var firstMs = wall.ElapsedMilliseconds;
+            if (attempt is { ExecutionProblem: null, Report.Fresh: false, WrittenElsewhere: null }
+                && firstMs * 2 <= timeoutSeconds * 1000L)
+            {
+                repeated = new JsonObject
+                {
+                    ["reason"] = "The first run ended without a new JUnit report, so the suite was run once more.",
+                    ["firstRunErrorOut"] = attempt.ErrorOut,
+                    ["firstRunMs"] = firstMs,
+                };
+                if (fixtures.Count > 0)
+                {
+                    try { ResetFixtures(fixtures); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        return Json.Error("fixtureResetFailed",
+                            "The first run ended without a JUnit report, and a fixture could not be copied for the " +
+                            $"second one, so the suite has no result: {e.Message}", new { repeated });
+                    }
+                }
+                attempt = await RunOnceAsync(timeoutSeconds - (int)(firstMs / 1000));
+            }
+            var (errorOut, executionProblem, report, writtenElsewhere, foreground) = attempt;
+
             var answer = new JsonObject
             {
                 ["runnerViPath"] = runner,
@@ -107,6 +154,8 @@ internal sealed class CarayaRunTools
                 ["reportFresh"] = report.Fresh,
                 ["fixturesReset"] = reset,
             };
+            if (repeated is not null) answer["repeated"] = repeated;
+            if (foreground.Describe() is { } windows) answer["foreground"] = windows;
             if (report.Path is null || !report.Fresh)
             {
                 answer["ok"] = false;
@@ -114,9 +163,11 @@ internal sealed class CarayaRunTools
                 var note = report.Path is null
                     ? "The run wrote no JUnit report at the expected location."
                     : "The existing JUnit report did not become fresh during this run.";
-                answer["note"] = note + (executionProblem is null
-                    ? " Read runnerErrorOut for errors from the runner."
-                    : " " + executionProblem);
+                answer["note"] = note + (executionProblem is not null ? " " + executionProblem
+                    : writtenElsewhere is not null
+                        ? $" It wrote one beside the runner: '{writtenElsewhere}' - leave reportPath out, or name that file."
+                        : (repeated is not null ? " Neither did the first run." : "")
+                          + " Read runnerErrorOut for errors from the runner.");
                 return Json.Document(answer);
             }
 
@@ -140,7 +191,9 @@ internal sealed class CarayaRunTools
             answer["note"] = executionProblem ?? (failing.Count == 0
                 ? tests > 0 ? $"All {tests} test(s) passed." : "The report carries no test at all."
                 : $"{failing.Count} case(s) failed - named in `failing`, with the test VI each is in. " +
-                  "Caraya's failure body is the literal \"FAIL\"; the label is the identification.");
+                  "Caraya's failure body is the literal \"FAIL\"; the label is the identification." +
+                  (foreground.Missing ? " ANOTHER PROGRAM WAS IN FRONT OF LabVIEW (`foreground`): `Key Focus` reads FALSE " +
+                                        "then although the VI is right, so run it again before changing anything." : ""));
             return Json.Document(answer);
         });
 
@@ -161,6 +214,11 @@ internal sealed class CarayaRunTools
     }
 
     internal readonly record struct Report(string? Path, bool Fresh);
+
+    /// <summary>One run of the runner: what it said, what kept it from ending, and the report it left.</summary>
+    private sealed record Attempt(JsonObject? ErrorOut, string? ExecutionProblem, Report Report, string? WrittenElsewhere,
+                                  LabViewForeground Foreground);
+
     internal readonly record struct ReportStamp(DateTime CreatedUtc, DateTime WrittenUtc, long Length)
     {
         public static ReportStamp Read(FileInfo file) =>

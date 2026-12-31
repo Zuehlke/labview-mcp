@@ -61,6 +61,11 @@ per call:
   An unknown property or a label it did not list is a named `problem`. Why: the second CLD round
   left an ATM's enabled/disabled buttons and a Boiler's blinking Pilot "not verifiable".
 - Every step answers its own `ms`, so a lagging application is told apart from a slow step.
+- **When a value was read** (2026-12-30): `atMs` is the moment the step was done IN LabVIEW, counted from the start of the
+  scenario; `queuedMs` stands beside it when the step waited 500 ms or more for other calls. In ATM run cold-9 a read after an
+  inactivity timeout took 6.4 s because another agent's call held LabVIEW; the timeout had fired meanwhile, and the agent
+  looked for a fault in its VI. A failed expectation of such a read now says READ LATE in `firstFailure`: repeat the
+  scenario when LabVIEW is free before changing the VI.
 - Each step runs through the same code as the single action and answers a cut-down result. A
   failed EXPECTATION is recorded and the scenario goes on; a failed ACTION ends it, the remaining
   steps are listed `skipped`, and the last `stop` step still runs when the VI is running
@@ -74,6 +79,33 @@ Why: in the first CLD benchmark round (2026-11-17, four exams, one build each) e
 was driven one action per call - 49 `lvai_running_vi` calls in one build, 20-34 drive calls in the
 others. Each was about half a second in LabVIEW and about five seconds of model turn: 2-4 minutes
 of each build, the largest repeated cost after reading the spec.
+
+### A scenario keeps LabVIEW to itself (2026-12-30)
+
+Until then every step queued for LabVIEW by itself, and between two steps another agent's call could take its turn. In ATM run
+cold-12 a press of `Enter` waited 13.2 s and, in the repeated drive, 21.9 s; the ATM ends a session after 10 s without input, so
+14 and 3 expectations of a right VI failed. `queuedMs` showed the cause and could not prevent it.
+
+Now a scenario takes LabVIEW once, before its first step, and gives it back after its last. The panel is read and the helper VIs are composed
+before that, so nobody waits for file work. One turn lasts 30 s at most (`MaxTurnMs`): then the calls waiting go first and the
+scenario queues for a new turn. A `wait` that would not end within the turn is waited out without LabVIEW. 30 s
+covers every scenario of the ATM runs cold-9 to cold-12 (4 to 30 s by itself) and stays below the 45 s that is the smallest default time budget
+of a tool. A scenario that gets no turn within its own budget did nothing: `comCallNotStarted` on its first step.
+
+Measured on `ATM_30_12_2026_PC_6`: the 48-step drive of that run beside two Caraya suites and an `lvai_exec_state` over 21 VIs, one server process,
+the older build against this one.
+
+| | drive | expectations | longest wait of a step | all four calls done |
+|---|---|---|---|---|
+| the others start with the drive, before (3 times) | 37.0 to 37.6 s | 28 of 28 | 22.1 s, at a step no timeout runs in | 37.0 to 37.6 s |
+| the same, now (3 times) | 14.5 to 14.6 s | 28 of 28 | none | 41.6 to 41.8 s |
+| the others start 5 s into the drive, before (2 times) | 37.0 and 37.1 s | **19 and 16 of 28** | 12.5 and 21.7 s | 37.0 and 37.1 s |
+| the same, now (2 times) | 14.3 and 14.4 s | 28 of 28 | none | 41.7 and 42.4 s |
+
+THE PRICE: the calls beside it come about 13 s later (the length of the drive), and all four together take 4 to 5 s longer, because LabVIEW stands
+still in the scenario's own waits (6.3 s here). One drive that need not be repeated pays for several of these.
+
+It holds back calls of the SAME server process only (and those of `--call`), not a second client session or a person at the screen.
 
 ## A native JSON array as a value (2026-12-17, issue #250)
 

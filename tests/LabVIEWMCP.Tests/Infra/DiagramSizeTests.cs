@@ -30,6 +30,37 @@ public sealed class DiagramSizeTests : IDisposable
     public void TheChainOfAMeasuredVIIsWhatThePrototypeCounted(string fixture, double stages) =>
         Assert.Equal(stages, DiagramSize.Chain(Fixture(fixture))!.Stages);
 
+    /// <summary>The width estimated from the text against the render, on VIs the weights were NOT fitted to,
+    /// and on the one of the thirty that stayed too wide.</summary>
+    [Theory]
+    [InlineData("ATM Main run5.xml", 4152)]
+    [InlineData("Handle ATM Action run5.xml", 2012)]
+    [InlineData("Find Account run5.xml", 714)]
+    [InlineData("Read Accounts cold-9.xml", 2005)]
+    public void TheWidthIsEstimatedFromTheText(string fixture, int rendered)
+    {
+        var width = DiagramSize.EstimateWidth(AixmlShorthand.Expand(Fixture(fixture)).Xml)!;
+        Assert.True(width.Pixels > rendered * 0.65 && width.Pixels < rendered * 1.35, $"{width.Pixels} for {rendered}");
+    }
+
+    [Fact]
+    public void AnOverwideDiagramNamesItsWidestElements()
+    {
+        var width = DiagramSize.EstimateWidth(AixmlShorthand.Expand(Fixture("Read Accounts cold-9.xml")).Xml);
+        var note = DiagramSize.Step((2005, 466), new DiagramSize.ChainResult(11, []), estimate: width)["note"]!.GetValue<string>();
+        Assert.Contains("Formula Node", note);
+        Assert.DoesNotContain("widest elements", DiagramSize.Step((900, 466), new DiagramSize.ChainResult(3, []), estimate: width)["note"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ATooWideTestViIsToldToMoveCasesAndNotToFold()
+    {
+        var note = DiagramSize.Step((2514, 677), new DiagramSize.ChainResult(16, []), testVi: true)["note"]!.GetValue<string>();
+        Assert.Contains("another test VI", note);
+        Assert.DoesNotContain("new subVI", note);
+        Assert.Contains("new subVI", DiagramSize.Step((2514, 677), new DiagramSize.ChainResult(16, []))["note"]!.GetValue<string>());
+    }
+
     [Fact]
     public void TheChainNamesTheElementsAlongIt_DownIntoTheWidestStructure()
     {

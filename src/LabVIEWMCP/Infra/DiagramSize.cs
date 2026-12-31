@@ -62,6 +62,41 @@ internal static class DiagramSize
     /// <summary>The longest chain of a whole document, or null when it does not parse.</summary>
     internal sealed record ChainResult(double Stages, JsonArray Chain);
 
+    /// <summary>
+    /// The width the diagram will come out at, FROM THE TEXT ALONE, and the elements that take most of it
+    /// (`px` each, a structure's with what it holds). Fitted 2026-12-30 to 30 generated VIs of ATM run cold-9, 274 to
+    /// 2005 px: off by 13 % (rms), 31 % at worst, where stages alone span 94 to 274 px each. It reads what widens a
+    /// diagram without adding a stage - an array constant, a formula's longest line, a long text
+    /// (docs/diagram-size.md §7). An estimate: the render is the verdict.
+    /// </summary>
+    internal sealed record WidthResult(int Pixels, JsonArray Widest);
+
+    internal static WidthResult? EstimateWidth(string xml)
+    {
+        XElement root;
+        try { root = XElement.Parse(xml); }
+        catch (XmlException) { return null; }
+        var path = new Analysis(root, inPixels: true).Of(root);
+        var all = new List<(string Element, double Px)>();
+        void Collect(JsonArray chain)
+        {
+            foreach (var e in chain.OfType<JsonObject>())
+            {
+                all.Add((e["element"]!.GetValue<string>(), e["px"]!.GetValue<double>()));
+                if (e["inside"] is JsonArray inside) Collect(inside);
+            }
+        }
+        Collect(path.Chain);
+        return new WidthResult((int)Math.Round(path.Stages),
+            new JsonArray([.. all.Where(e => e.Px >= 250).OrderByDescending(e => e.Px).Take(5)
+                .Select(e => (JsonNode)new JsonObject { ["element"] = e.Element, ["px"] = (int)e.Px })]));
+    }
+
+    /// <summary>`Formula Node 640 px, constant "Cases" 465 px` - what a reader can act on, or "".</summary>
+    internal static string WidestText(WidthResult? width) => width is not { Widest.Count: > 0 } w ? ""
+        : " The widest elements on that chain (estimated): " +
+          string.Join(", ", w.Widest.Select(e => $"{e!["element"]} {e["px"]} px")) + ".";
+
     internal static ChainResult? Chain(string xml)
     {
         XElement root;
@@ -74,7 +109,7 @@ internal static class DiagramSize
     /// The step a generator adds to its answer: the measured size, the chain, and the verdict.
     /// <paramref name="size"/> null means no render was obtained - reported, never guessed.
     /// </summary>
-    internal static JsonObject Step((int Width, int Height)? size, ChainResult? chain, bool testVi = false)
+    internal static JsonObject Step((int Width, int Height)? size, ChainResult? chain, bool testVi = false, WidthResult? estimate = null)
     {
         var allow = testVi ? 1 + TestViTolerance : 1;
         var within = size is { } s ? s.Width <= MaxWidth * allow && s.Height <= MaxHeight * allow : (bool?)null;
@@ -93,12 +128,12 @@ internal static class DiagramSize
         step["note"] = within == true && size is { } z && (z.Width > MaxWidth || z.Height > MaxHeight)
             ? $" {z.Width} x {z.Height} px is a little over {MaxWidth} x {MaxHeight}, which a test VI may be " +
               $"(up to {TestViTolerance:P0}): done, no second pass for the size."
-            : Note(size, chain);
+            : Note(size, chain, testVi) + (size is { } over && over.Width > MaxWidth ? WidestText(estimate) : "");
         return step;
     }
 
     /// <summary>What the answer says about size - empty when the diagram is within budget.</summary>
-    internal static string Note((int Width, int Height)? size, ChainResult? chain)
+    internal static string Note((int Width, int Height)? size, ChainResult? chain, bool testVi = false)
     {
         if (size is not { } s)
             return " The block diagram could not be rendered, so its size is NOT known - call " +
@@ -116,12 +151,17 @@ internal static class DiagramSize
         var wide = s.Width > MaxWidth;
         return $" THE BLOCK DIAGRAM IS OVER THE SIZE BUDGET: {s.Width} x {s.Height} px against " +
                $"{MaxWidth} x {MaxHeight}." +
-               (wide
+               // the advice for code was followed literally: six generations of one test VI, 2514 to 2277 px,
+               // until its agent moved cases to another test VI (ATM run cold-10)
+               (testVi
+                   ? " This is a TEST VI: move whole CASES to another test VI, about three per VI, in ONE step. " +
+                     "Shorter texts and a folded helper win a few pixels and cost a generation each."
+                : wide
                    ? $" Width follows the longest dependency chain ({chain?.Stages ?? 0} stages here, " +
                      $"budget {MaxChainStages}) - fold a SEQUENTIAL stretch of `longestChain` into ONE " +
                      "new subVI, which puts one call where several stages were."
                    : "") +
-               (s.Height > MaxHeight
+               (s.Height > MaxHeight && !testVi
                    ? " Height follows what sits in PARALLEL - move a group of parallel nodes into a subVI."
                    : "") +
                " The VI is written and valid; the size is what needs another pass.";
@@ -133,8 +173,11 @@ internal static class DiagramSize
         private readonly Dictionary<string, List<XElement>> _consumers = new(StringComparer.Ordinal);
         private readonly Dictionary<XElement, ChainResult> _memo = [];
 
-        internal Analysis(XElement root)
+        private readonly bool _inPixels;
+
+        internal Analysis(XElement root, bool inPixels = false)
         {
+            _inPixels = inPixels;
             foreach (var element in root.DescendantsAndSelf())
             {
                 foreach (var net in Nets((string?)element.Attribute("outputs")))
@@ -206,7 +249,7 @@ internal static class DiagramSize
             var best = new Dictionary<XElement, (double Length, XElement? Next)>();
             var onStack = new HashSet<XElement>();
 
-            double Weight(XElement x) => x.Name.LocalName switch
+            double Weight(XElement x) => _inPixels ? Pixels(x) : x.Name.LocalName switch
             {
                 "Structure" => 1 + Of(x).Stages,
                 "Node" or "Call" => 1,
@@ -243,12 +286,37 @@ internal static class DiagramSize
             {
                 var weight = Weight(x);
                 if (weight <= 0) continue;
-                var entry = new JsonObject { ["element"] = Label(x), ["stages"] = weight };
+                var entry = new JsonObject { ["element"] = Label(x), [_inPixels ? "px" : "stages"] = weight };
                 if (x.Name.LocalName == "Structure") entry["inside"] = Of(x).Chain.DeepClone();
                 chain.Add(entry);
             }
 
             return _memo[container] = new ChainResult(stages, chain);
+        }
+
+        /// <summary>What an element adds to the width with the wiring space behind it (<see cref="EstimateWidth"/>'s fit).</summary>
+        private double Pixels(XElement x)
+        {
+            const double letter = 6;
+            static string Plain(string? s) => (s ?? "").Replace(@"\0A", "\n").Replace(@"\3A", ":").Replace(@"\5C", @"\").Replace(@"\2C", ",");
+            static int Longest(string? s) => Plain(s).Split('\n').Max(l => l.Length);
+            switch (x.Name.LocalName)
+            {
+                case "Structure": return Of(x).Stages + 140;
+                case "Call": return 75;
+                case "Node" when ((string?)x.Attribute("_name"))?.Contains("Formula", StringComparison.Ordinal) == true:
+                    return 75 + letter * Longest((string?)x.Attribute("text"));
+                case "Node" when (string?)x.Attribute("fields") is { Length: > 0 } fields:
+                    return 35 + letter * Plain(fields).Split(',').Max(f => f.Length - f.LastIndexOf('.') - 1);
+                case "Node": return 65;
+                case "Constant":
+                    var type = (string?)x.Attribute("type") ?? "";
+                    return type.StartsWith("array", StringComparison.Ordinal) ? 465
+                        : type.StartsWith("cluster", StringComparison.Ordinal) ? 45
+                        : 155 + Math.Min(400, letter * Longest((string?)x.Attribute("value")));
+                case "Control" or "Indicator": return 100;
+                default: return 0;
+            }
         }
 
         private static string Label(XElement x)
