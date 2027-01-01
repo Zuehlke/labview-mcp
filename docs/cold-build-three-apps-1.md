@@ -191,3 +191,41 @@ measured says why: one run each.
 `lvai_finish_build` ran it once more: 100 of 100, 1.3 s lost. It is the known case of `docs/labview-unit-testing.md` §4b.
 
 What is left in the closing step is the library: 27.4 of 39.0 s and 18.7 of 26.2 s, the classes that go through LabVIEW.
+
+## 7. The Boiler once more, with names instead of paths (2027-01-01)
+
+The contract of §6 byte for byte apart from the folder name, LabVIEW restarted, the server of `d905ada2`. One run.
+
+| | §1 | §6 | now |
+|---|---|---|---|
+| last agent finished | - | 8:28 | 6:30 |
+| `lvai_finish_build` answered | - | 9:13 | 7:17 |
+| application driven, files audited | 6:28 | 9:19 | **7:24** |
+| closing step | 59.8 s | 39.0 s | 40.8 s |
+| requests, output tokens | 83, 132 k | 82, 139 k | 83, 132 k |
+| cache read, cache write | 13.6 M, 0.55 M | 13.3 M, 0.73 M | 12.7 M, 0.68 M |
+| VIs executable, panes matching | 15/15, 14 | 16/16, 14 | 16/16, 14 |
+| tests, failures | 424, 0 | 454, 0 | 307, 0 |
+
+Driven 4 of 4, audit 0 errors. **No agent searched `vi.lib`.** `lvai_vi_terminals` was asked four times, each time with a name; three
+answers came after 1 to 3 s, the fourth after 44 s, for the reason below. `Test Log File` was too wide once more (2458 px) and
+cost three further generations, 42 s.
+
+**All agents stood still for about 100 s, because LabVIEW was busy with itself after its restart.** The first generation of each
+took 104 to 133 s (55 s for the one that came last) where §6 had 10 to 25 s; the files of the layout step stop at 14:56:07 and go on at 14:57:40.
+LabVIEW had been started at 14:53:23. Replayed with a fresh server and the same AIXML, five calls at once:
+
+| | LabVIEW | the calls |
+|---|---|---|
+| right after a restart | one core busy, about 20 000 file operations a second for 2:14 min, before the first VI was generated as well; the Python workers idle | not finished after 100 s |
+| the same LabVIEW, quiet | - | all answered after 24.6 s |
+
+Two of the five calls of the second replay answered `outcomeUnknown` (jobs of the first one, which was cut off) and generated nothing,
+so the 24.6 s are those of two batches. What LabVIEW does there is not proven. Its log of that time is full of add-ons
+loading: `jki-dragon-provider.lvlibp`, `JKI SDP.lvlibp`, NI's `LV AI` libraries. Nobody tried a start without them.
+
+What it means:
+
+- **`ready` of `lvai_ensure_labview` says that LabVIEW answers, not that it is quiet.** A build that starts right after it pays for the
+  rest of the start. How much of the earlier runs' times was this is unknown; nothing measured it.
+- For the END of this build the wait was worth roughly 40 s: the last agent's first generation took 55 s.
