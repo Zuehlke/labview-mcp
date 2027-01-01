@@ -260,7 +260,7 @@ def compose(main_xml, ctl_name, class_file=None, empty=False):
     if lost:
         raise Refusal("danglingReference", "the panel refers to objects it does not hold: uid " + ", ".join(lost))
     fp.write(fp_path, encoding="utf-8", xml_declaration=True)
-    if class_file and not class_stamps.stamp(main, folder, int(typedef.get("Flag1"), 0)):
+    if class_file and not class_stamps.stamp(main, folder):
         raise Refusal("noVits", "the composed control has no readable VITS block for the class's stamp")
     with open(os.path.join(folder, base + "_BDHb.xml"), "w", encoding="utf-8", newline="\n") as f:
         f.write(BD_HEAP)

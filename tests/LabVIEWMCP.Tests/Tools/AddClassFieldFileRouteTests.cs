@@ -87,7 +87,7 @@ public sealed class AddClassFieldFileRouteTests : IDisposable
         Assert.True(differing.Count <= 4 && (differing.Count == 0 || differing[^1] - differing[0] < 4),
             "the histories differ beyond Flag1 at " + string.Join(",", differing));
 
-        ClassStamp.AssertInStep(lvclass);
+        ClassStamp.AssertNotApplied(lvclass);
         ClassStamp.AssertInStep(Fixture("1.0.0.2"));   // as LabVIEW leaves it
 
         // the rest of the class file is untouched

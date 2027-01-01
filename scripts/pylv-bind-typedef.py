@@ -722,7 +722,7 @@ def restamp_private_typedef(main_xml):
                datetime.datetime(1904, 1, 1, tzinfo=datetime.timezone.utc)).total_seconds())
     new = max(now, old + 1) & 0xFFFFFFFF
     hits[0].set("Flag1", "0x%08X" % new)
-    class_stamps.stamp(tree.getroot(), os.path.dirname(os.path.abspath(main_xml)), new)
+    class_stamps.stamp(tree.getroot(), os.path.dirname(os.path.abspath(main_xml)))
     tree.write(main_xml, encoding="utf-8", xml_declaration=True)
     return old, new
 

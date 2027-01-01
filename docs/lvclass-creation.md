@@ -2791,13 +2791,19 @@ panel's ordinary cluster in ours:
 THAT DID NOT CURE IT; the cause is ONE TAG (2026-12-31). The reporter added the control's `VITS` tags one at a time:
 `LVClassPrivateDataLastAppliedTimestamp` alone makes the EXE run, the others alone do not, and with `..TypeDesc` alone LabVIEW ended
 during the build. In all 45 controls LabVIEW wrote for our fixtures it equals the class TypeDef's `Flag1`, also after LabVIEW
-added, removed or bound a field. Our file routes wrote none or left the old one. `scripts/aixml-pylabview/class_stamps.py` now
+added, removed or bound a field. Our file routes wrote none or left the old one. `scripts/aixml-pylabview/class_stamps.py`
 writes it in every route that writes a private data control: create, add, remove and bind a field, and the icon. What an
 edit makes untrue of the old fields (`..TabOrder`, `..Timestamp`, `..TypeDesc`, the default data) goes.
 
+ITS VALUE IS 0, NOT THE `Flag1` (2027-01-01). v4.3.0 wrote the `Flag1`, as LabVIEW does, and the reporter's EXE still
+ended in every case with a field. With the one value changed it ran: `Flag1` + 1, `Flag1` - 1, 0, another class's. With 0
+all six of his cases ran (object only, accessor, parent and child, five fields, no default, a field added to a class of
+v4.2.3). His guess, not verified: equal values tell LabVIEW that the other tags are there, which only its own controls have. LabVIEW 2026 (32-bit) builds and runs the
+EXE with 0 as well: created, a field added, removed or bound, and an accessor that reads the default 1.
+
 NOT REPRODUCED HERE: LabVIEW 2026 (32-bit, the only one installed) built and ran the EXE without the tag too, and builds and
-runs it from all five routes with it. That it cures 2025 rests on the reporter's experiment. A class made before keeps
-the missing tag until a field of it is added, removed or bound, or it is made again.
+runs it from all five routes with it. That it cures 2025 rests on the reporter's experiment. A class made before, v4.3.0
+and v4.3.1 included, keeps the missing tag or the wrong value until a field of it is added, removed or bound, or it is made again.
 
 **ONE QUALIFIED CLASS NAME IS ONE CLASS.** A VI linking `Bare.lvclass` at two paths was eBad and ended LabVIEW 2026
 on load, four times out of four, with no dump. The composer refuses such a VI ("two classes of one name") and
