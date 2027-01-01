@@ -54,7 +54,7 @@ Each point is generic: none names an application.
 One run each, so a difference of a second or two means nothing. Alone, the library step took 17.3 s: 2.5 s for
 nine plain items and 14.8 s for two classes through LabVIEW. Those 14.8 s are what is left to win.
 
-**The ATM was repeated with these changes, §4; Boiler and Sprinkler were not.**
+**All three were repeated with these changes: the ATM in §4 and §5, Boiler and Sprinkler in §6.**
 
 ## 3. Seen and not changed
 
@@ -103,3 +103,88 @@ The library and the runner gained 15 s, as on the copies; the steps that need La
   (465 px) over the code would not have been enough for the first. The second was 1068 px high, so a table over it
   would break the height budget; that this is why it stayed is read from the numbers, not tested.
 - The agent of the main VI waited 140 s for the session VIs, and its tail after the graft was the end of the build.
+
+## 5. The ATM with the faster suite start (run 21, 2027-01-01)
+
+Same contract as run 20 (byte for byte apart from the folder name), LabVIEW restarted, export cache warm, the server of
+`e6e06a70`.
+
+| | run 19 | run 20 | run 21 |
+|---|---|---|---|
+| last agent finished | 7:03 | 7:19 | **6:51** |
+| `lvai_finish_build` answered | 7:48 | 8:06 | **7:13** |
+| application driven, files audited | 8:08 | 8:51 | **7:27** |
+| requests, output tokens | 106, 190 k | 93, 160 k | 99, 194 k |
+| cache read, cache write | 17.2 M, 1.06 M | 14.4 M, 0.84 M | 16.8 M, 0.87 M |
+| VIs executable, panes matching | 22/22, 21 | 22/22, 21 | 22/22, 21 |
+| tests | 453, 0 failures | 456, 0 failures at the third run | 423, 0 failures at the first run |
+
+The closing step, ms:
+
+| | library | runner | tests | execState | contract | whole |
+|---|---|---|---|---|---|---|
+| run 20 | 4873 | 4158 | 28866 | 10387 | 8644 | 46723 |
+| run 21 | 4161 | 3692 | 5939 | 8325 | 7035 | 20077 |
+
+**84 s faster than run 20, 41 s faster than run 19.** What is ours and what is not:
+
+- 27 s come from the closing step, 23 s of them from the suite's start. The agents' own suites start faster too: accounts 4.1 s,
+  session 2.6 s, panel 3.7 s.
+- 32 s are the suite run again in run 20 because Chrome was in front. That was an accident of run 20, not a gain of run 21.
+- The rest, about 25 s, is the spread between two runs of the same agents. One run each.
+
+What is left, in the order of what it cost the END of the build:
+
+- **About 54 s for quotation marks that should not be there.** The suite of the session tests was green at 10:53:50 UTC. Its
+  agent had written scalar string constants as `value="&quot; - Amount&quot;"`, so the labels carried the quotes; it
+  generated three VIs again and ran the suite again, until 10:54:44. In an ARRAY constant an item in quotes is right, in a
+  scalar the quotes are text. Nothing in `lvai_generate_vis` said so.
+- **`Test Update Panel` was too wide once more**: 2728 x 854 px, then 2006 x 649 with one helper taken out. Its two loops stand side
+  by side (1296 and 572 px) with the table of cases (465 px) in front.
+- The agent of the main VI waited 81 s for the session VIs (140 s in run 20). It was not the end of the build this time.
+- FIXED for the next build: a scalar string whose whole value stands in double quotes is the warning `stringValueQuoted` of
+  `lvai_check_aixml` and of every generating tool (`docs/aixml-reference.md`). Of 1683 string values in the export cache none is hit.
+
+## 6. Boiler and Sprinkler again (2027-01-01)
+
+The contracts of 2026-12-31 with one addition, the key `classes`: the classes were created by hand before and now come with the
+stubs. LabVIEW restarted before each, the server of `e6e06a70`, which does not have the quotes warning yet. One run each.
+
+| | Boiler before | Boiler now | Sprinkler before | Sprinkler now |
+|---|---|---|---|---|
+| last agent finished | - | 8:28 | - | 5:26 |
+| `lvai_finish_build` answered | - | 9:13 | - | 5:58 |
+| application driven, files audited | 6:28 | **9:19** | 6:51 | **6:04** |
+| closing step | 59.8 s | 39.0 s | 42.7 s | 26.2 s |
+| requests, output tokens | 83, 132 k | 82, 139 k | 75, 109 k | 61, 107 k |
+| cache read, cache write | 13.6 M, 0.55 M | 13.3 M, 0.73 M | 14.2 M, 0.62 M | 11.0 M, 0.53 M |
+| VIs executable, panes matching | 15/15, 14 | 16/16, 14 | 12/12, 11 | 13/13, 11 |
+| tests, failures | 424, 0 | 454, 0 | 64, 0 | 100, 0 |
+
+Both applications were driven through their panel (4 of 4 expectations each), both audits have 0 errors, and no dialog was raised.
+
+The closing step, ms:
+
+| | library | runner | tests | execState | contract | folders | whole |
+|---|---|---|---|---|---|---|---|
+| Boiler | 27437 | 2787 | 4101 | 5346 | 4711 | 1819 | 39041 |
+| Sprinkler | 18665 | 2923 | 2229 | 3387 | 3311 | 1610 | 26208 |
+
+**The closing step is 21 s and 17 s faster; the Sprinkler as a whole is 47 s faster, the Boiler 2:51 SLOWER.** The Sprinkler's old
+time held a repeated drive and a late agent, so not all of its 47 s are ours. The Boiler's loss is ONE agent: the five others were
+done 5:07 min after the start, the agent of the log tests came 3:21 min after them:
+
+- **2:01 min in a shell search.** It ran `grep -rla` for a string VI over the whole `vi.lib` and waited for the 120 s limit. Its
+  output was read only after the test files were written, without that VI. Its agent file forbids exactly this
+  search ("NEVER search for an example by shell", since 2026-12-25), so the rule is there and was not kept.
+- **One minute for a test VI that was too wide**: `Test Log File` 2460 x 570 px, generated again with 2072 x 831 (24 s and 43 s of
+  generating). The widest pieces of the row are a loop of 1089 px and the table of files, 465 px.
+- 10 s for an `Index Array` with two index inputs whose output had to be written by hand (`outputsNotDerivable`).
+
+Without the search the Boiler would have ended at about 7:20, still later than before, and nothing
+measured says why: one run each.
+
+**In the Sprinkler the first run of the closing suite ended with error 1 in Caraya's `Send Test Event.vi` and no report**, and
+`lvai_finish_build` ran it once more: 100 of 100, 1.3 s lost. It is the known case of `docs/labview-unit-testing.md` §4b.
+
+What is left in the closing step is the library: 27.4 of 39.0 s and 18.7 of 26.2 s, the classes that go through LabVIEW.
