@@ -179,9 +179,13 @@ public sealed class TypedefBuild4FindingsTests
         Assert.Equal("0", Slot("Indicator", "error out"));
         Assert.Equal("3", Slot("Indicator", "Report Path used"));
 
-        // the error in reaches Run Tests.vi rather than sitting unwired
+        // the error in reaches Run Tests.vi rather than sitting unwired - through the Merge Errors
+        // that joins it with the errors of opening the test VIs
         var errorIn = (string?)vi.Elements("Control").Single(e => (string?)e.Attribute("_name") == "error in")
             .Attribute("uid");
-        Assert.Contains($"error in:{errorIn}.value", (string?)vi.Element("Call")!.Attribute("inputs"));
+        var merge = vi.Elements("Node").Single(e => (string?)e.Attribute("_name") == "Merge Errors");
+        Assert.Contains($"error in:{errorIn}.value", (string?)merge.Attribute("inputs"));
+        Assert.Contains($"error in:{(string?)merge.Attribute("uid")}.error out",
+                        (string?)vi.Element("Call")!.Attribute("inputs"));
     }
 }

@@ -20,7 +20,7 @@ public sealed class RunnerAixmlTests
         TestTools.CarayaRunnerAixml(@"C:\temp\Suite\Run Suite Tests.vi", relative, "Suite-TestReport.xml");
 
     /// <summary>
-    /// `Current VI's Path` -> `Strip Path` -> one `Build Path` per test is what makes the folder
+    /// `Current VI's Path` -> `Strip Path` -> a `Build Path` for each test is what makes the folder
     /// movable. A runner holding absolute constants breaks the first time anyone copies it, and it
     /// breaks at run time with Error 7 rather than at edit time.
     /// </summary>
@@ -32,9 +32,9 @@ public sealed class RunnerAixmlTests
         Assert.Contains("<Node _name=\"Current VI's Path\"", xml, StringComparison.Ordinal);
         Assert.Contains($"<Node _name=\"Strip Path\" inputs=\"path:{TestTools.UidBase}.path\"", xml,
                         StringComparison.Ordinal);
-        // Two tests plus the report = three Build Path nodes, all fed by the stripped path.
-        Assert.Equal(3, xml.Split("_name=\"Build Path\"").Length - 1);
-        Assert.Equal(3, xml.Split($"base path:{TestTools.UidBase + 10}.stripped path").Length - 1);
+        // One Build Path in the loop for the tests, one for the report, both from the stripped path.
+        Assert.Equal(2, xml.Split("_name=\"Build Path\"").Length - 1);
+        Assert.Equal(1 + 2, xml.Split($"{TestTools.UidBase + 10}.stripped path").Length - 1);
         Assert.DoesNotContain(@"C:\temp\Suite", xml, StringComparison.Ordinal);
     }
 
@@ -43,8 +43,7 @@ public sealed class RunnerAixmlTests
     {
         var xml = Runner("Test One.vi", "Sub\\Test Two.vi");
 
-        Assert.Contains("value=\"Test One.vi\"", xml, StringComparison.Ordinal);
-        Assert.Contains("value=\"Sub\\5CTest Two.vi\"", xml, StringComparison.Ordinal);
+        Assert.Contains("value=\"[Test One.vi,Sub\\5CTest Two.vi]\"", xml, StringComparison.Ordinal);
         Assert.Contains("value=\"Suite-TestReport.xml\"", xml, StringComparison.Ordinal);
     }
 
@@ -67,8 +66,8 @@ public sealed class RunnerAixmlTests
     {
         var xml = Runner("Bicycle\\Test Bicycle.vi", "Offroad Bicycle\\Test Offroad.vi");
 
-        Assert.Contains("value=\"Bicycle\\5CTest Bicycle.vi\"", xml, StringComparison.Ordinal);
-        Assert.Contains("value=\"Offroad Bicycle\\5CTest Offroad.vi\"", xml, StringComparison.Ordinal);
+        Assert.Contains("value=\"[Bicycle\\5CTest Bicycle.vi,Offroad Bicycle\\5CTest Offroad.vi]\"", xml,
+                        StringComparison.Ordinal);
 
         // The fault is a backslash that is NOT the start of an escape. Every one in the file must
         // now be followed by two hex digits.
@@ -84,12 +83,8 @@ public sealed class RunnerAixmlTests
     {
         var xml = Runner("A.vi", "B.vi", "C.vi");
 
-        Assert.Contains($"inputs=\"element:{TestTools.UidBase + 200}.appended path," +
-                        $"element:{TestTools.UidBase + 201}.appended path," +
-                        $"element:{TestTools.UidBase + 202}.appended path\"",
-                        xml, StringComparison.Ordinal);
-        Assert.Contains($"Paths:{TestTools.UidBase + 40}.appended array", xml,
-                        StringComparison.Ordinal);
+        Assert.Contains("value=\"[A.vi,B.vi,C.vi]\"", xml, StringComparison.Ordinal);
+        Assert.Contains($"VI Refnums:{TestTools.UidBase + 75}.value", xml, StringComparison.Ordinal);
         Assert.Contains($"Report Path:{TestTools.UidBase + 299}.appended path", xml,
                         StringComparison.Ordinal);
     }
@@ -108,18 +103,45 @@ public sealed class RunnerAixmlTests
                         StringComparison.Ordinal);
     }
 
-    /// <summary>A polymorphic call: `target` is the wrapper, `instance` picks the member. Both
-    /// spellings came off a working runner's own export.</summary>
+    /// <summary>A polymorphic call: `target` is the wrapper, `instance` picks the member. VI
+    /// REFNUMS, NOT PATHS: the Array Path instance looks for the tests once per path, each time
+    /// through the test's whole hierarchy on disk - 24.0 s against 1.9 s for 18 test VIs with the
+    /// same 456 tests (measured 2027-01-01).</summary>
     [Fact]
-    public void The_call_names_the_wrapper_and_the_array_path_instance()
+    public void The_call_names_the_wrapper_and_the_vi_refnum_array_instance()
     {
         var xml = Runner("A.vi");
 
         Assert.Contains(@"target=""Caraya.lvlib\3ARun Tests.vi""", xml, StringComparison.Ordinal);
-        Assert.Contains(@"instance=""Caraya.lvlib\3ARun Test (Array Path).vi""", xml,
+        Assert.Contains(@"instance=""Caraya.lvlib\3ARun Test (VIRefnum Array).vi""", xml,
                         StringComparison.Ordinal);
         // The unwired terminals are named too, which is the shape the export has.
         Assert.Contains("Inspect Recursively (T):,error in:", xml, StringComparison.Ordinal);
+    }
+
+    /// <summary>Caraya's VIRefnum Array instance drops a refnum that is not valid and says nothing, so
+    /// a test file that is gone would be a green suite with one test less. Every open's error goes
+    /// into the call, and the references are closed after it.</summary>
+    [Fact]
+    public void A_test_that_cannot_be_opened_stops_the_run()
+    {
+        var vi = System.Xml.Linq.XElement.Parse(Runner("A.vi", "B.vi"));
+        System.Xml.Linq.XElement Node(string name) =>
+            vi.Descendants("Node").Single(n => (string?)n.Attribute("_name") == name);
+        System.Xml.Linq.XElement FedBy(string source) => vi.Descendants("Tunnel")
+            .Single(t => (string?)t.Attribute("inputs") == "value:" + source);
+
+        var open = (string?)Node("Open VI Reference").Attribute("uid");
+        var errors = FedBy($"{open}.error out");
+        Assert.Equal("index", (string?)errors.Attribute("mode"));
+        var merge = Node("Merge Errors");
+        Assert.Contains($"error in:{(string?)errors.Attribute("uid")}.value", (string?)merge.Attribute("inputs"));
+        var call = vi.Element("Call")!;
+        Assert.Contains($"error in:{(string?)merge.Attribute("uid")}.error out", (string?)call.Attribute("inputs"));
+
+        // closed after the run: the close waits for the call's error out
+        var closeLoop = Node("Close Reference").Parent;
+        Assert.Same(closeLoop, FedBy($"{(string?)call.Attribute("uid")}.error out").Parent);
     }
 
     /// <summary>A suite of forty tests must not have a name constant's uid collide with a node's -
@@ -141,24 +163,22 @@ public sealed class RunnerAixmlTests
         Assert.Equal(uids.Count, uids.Distinct().Count());
     }
 
-    /// <summary>A large suite builds its paths in ONE For Loop over ONE names array: the Strip Path
-    /// output fanned out to 150 Build Paths needed 577 wire joints, and the composer's fan table
-    /// holds 255 (measured 2026-11-29). Below the threshold the per-test shape stays.</summary>
-    [Fact]
-    public void A_large_suite_builds_its_paths_in_a_loop()
+    /// <summary>The paths are built in ONE For Loop over ONE names array, whatever the size: the
+    /// Strip Path output fanned out to 150 Build Paths needed 577 wire joints, and the composer's fan
+    /// table holds 255 (measured 2026-11-29).</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(150)]
+    public void A_suite_of_any_size_builds_its_paths_in_a_loop(int tests)
     {
-        var many = Enumerable.Range(1, 150).Select(i => $@"Tests\Test {i}, part.vi").ToArray();
+        var many = Enumerable.Range(1, tests).Select(i => $@"Tests\Test {i}, part.vi").ToArray();
         var xml = TestTools.CarayaRunnerAixml(@"C:\temp\Suite\Run.vi", many, "R.xml");
 
         Assert.Contains("_name=\"For Loop\"", xml, StringComparison.Ordinal);
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(xml, "_name=\"Build Path\"").Count);
         Assert.DoesNotContain("Build Array", xml, StringComparison.Ordinal);
         // the comma inside a name is text, the backslash the AIXML escape
-        Assert.Contains(@"Tests\5CTest 150\2C part.vi]", xml, StringComparison.Ordinal);
-
-        var few = TestTools.CarayaRunnerAixml(@"C:\temp\Suite\Run.vi",
-            Enumerable.Range(1, TestTools.LoopRunnerFrom - 1).Select(i => $"Test {i}.vi").ToArray(), "R.xml");
-        Assert.DoesNotContain("For Loop", few, StringComparison.Ordinal);
+        Assert.Contains($@"Tests\5CTest {tests}\2C part.vi]", xml, StringComparison.Ordinal);
     }
 
     [Theory]

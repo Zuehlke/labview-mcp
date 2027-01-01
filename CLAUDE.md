@@ -56,7 +56,7 @@ class inside one (§9g); a nested library is still skipped.
 Test agents are spawned WITH the builders and named, with the VIs they test, in the contract's
 `testAgents` (else `forBuilder` refuses them; `writes` names their test VIs, one name once): a test VI generated against a stub keeps its link
 (measured), expectations come from the spec, and the suite runs once its subject is real (§9c). The CLOSING check runs ONE
-runner over all tests, not suite by suite (25 s against 38 s, 2026-12-30).
+runner over all tests, not suite by suite (3.2 s against 7.4 s, 2027-01-01).
 `docs/build-contract.md` §9.
 
 **TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY** (the user's rule of 2026-11-11). A single
