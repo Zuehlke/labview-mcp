@@ -177,6 +177,9 @@ done 5:07 min after the start, the agent of the log tests came 3:21 min after th
 - **2:01 min in a shell search.** It ran `grep -rla` for a string VI over the whole `vi.lib` and waited for the 120 s limit. Its
   output was read only after the test files were written, without that VI. Its agent file forbids exactly this
   search ("NEVER search for an example by shell", since 2026-12-25), so the rule is there and was not kept.
+  FIXED the same day at its cause: the agent had the VI's NAME from `lvai_palette_index`, and `lvai_vi_terminals` wanted
+  a path. It takes the name now (`find_vi.py`, the composer's own resolver), 1 s instead of a search that had not ended after
+  120, and its ready Call escapes the quotes of `regular expression ("")`, without which the pasted text was no XML.
 - **One minute for a test VI that was too wide**: `Test Log File` 2460 x 570 px, generated again with 2072 x 831 (24 s and 43 s of
   generating). The widest pieces of the row are a loop of 1089 px and the table of files, 465 px.
 - 10 s for an `Index Array` with two index inputs whose output had to be written by hand (`outputsNotDerivable`).

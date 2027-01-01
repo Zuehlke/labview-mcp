@@ -294,13 +294,21 @@ internal static class ViTerminals
     public static string CallSkeleton(Result result, Instance? instance = null)
     {
         if (instance is { } inst)
-            return $"<Call adapt=\"true\" instance=\"{inst.Name}\" target=\"{result.ViName}\"" +
-                   TerminalList("inputs", inst.Inputs) + " uid=\"NN\"/>";
+            return $"<Call adapt=\"true\" instance=\"{Xml(inst.Name)}\" target=\"{Xml(result.ViName)}\"" +
+                   TerminalList("inputs", Xml(inst.Inputs)) + " uid=\"NN\"/>";
 
         var inputs = string.Join(",", result.PaneInputs.Select(t => t.Name + ":"));
-        return $"<Call target=\"{TargetSpelling(result.ViName)}\"" +
-               TerminalList("inputs", inputs) + " uid=\"NN\"/>";
+        return $"<Call target=\"{Xml(TargetSpelling(result.ViName))}\"" +
+               TerminalList("inputs", Xml(inputs)) + " uid=\"NN\"/>";
     }
+
+    /// <summary>
+    /// Text as it stands in a double-quoted attribute. The names come PARSED out of an export, and
+    /// `Search and Replace Pattern.vi` has an input `regular expression ("")`: its ready-to-paste Call was no
+    /// XML until 2027-01-01.
+    /// </summary>
+    private static string Xml(string text) =>
+        text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
 
     /// <summary>
     /// The output terminal names a Call of this VI (or of this instance) can read, exactly as

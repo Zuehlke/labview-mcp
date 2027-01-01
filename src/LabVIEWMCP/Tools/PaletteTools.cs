@@ -31,7 +31,7 @@ internal sealed class PaletteTools
         (`NI_AALPro.lvlib:FFT.vi`), extension-less for NI Vision's .llb members (`IMAQ Create`).
         A BARE `.vi` hit may still be library-owned where neither says so - a bare-name refusal
         then means find the qualifier, never rebuild. Many analysis VIs are POLYMORPHIC: read
-        the instance with lvai_vi_terminals before writing the Call.
+        the instance with lvai_vi_terminals before writing the Call - it takes the NAME printed here.
         BUILT-IN FUNCTIONS ARE NOT LISTED: a primitive is a `Node`, and its palette label is not its
         AIXML name. For a whole working diagram use lvai_example_index.
         No query: totals plus scan locations. query: matching VIs with their palette.
@@ -114,9 +114,10 @@ internal sealed class PaletteTools
         // to rebuild FFT from primitives; say what the refusal really means.
         sb.AppendLine("These are `Call` targets - qualified (`<library>.lvlib:<name>`) where the " +
                       "owner is known. A bare `.vi` refused as Unsupported SubVI is most likely a " +
-                      "library member whose owner was not found: get the qualifier (lvai_vi_terminals " +
-                      "on its file, or an export of a VI that calls it), do not rebuild it. A " +
-                      "polymorphic VI needs `instance` and `adapt` - lvai_vi_terminals prints both.");
+                      "library member whose owner was not found: do not rebuild it. NEXT: " +
+                      "lvai_vi_terminals with the NAME as printed here answers its file, its qualified " +
+                      "target, its terminals and a ready Call (`instance` and `adapt` of a polymorphic " +
+                      "VI too); never search the LabVIEW folder for it.");
 
         return sb.ToString().TrimEnd();
     }

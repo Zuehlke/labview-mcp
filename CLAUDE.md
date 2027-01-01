@@ -200,8 +200,8 @@ a refnum, an error case, a path beside the VI. A VI agent that read the index ma
 it. A new one is added only after it was generated and RUN (a `Release Queue`
 wired from `Obtain Queue` passed validation and execState and released the queue first).
 
-**Look terminal names up, never guess them** (`lvai_vi_terminals`, or the contract's
-`callSkeletonsFor`). They are literal and surprising (`x > y?`). Batch every lookup into ONE call:
+**Look terminal names up, never guess them** (`lvai_vi_terminals`, which takes an installed VI's NAME since
+2027-01-01, so nobody searches `vi.lib` for its file; or the contract's `callSkeletonsFor`). They are literal and surprising (`x > y?`). Batch every lookup into ONE call:
 `lvai_aixml_reference node=` and `lvai_vi_server_reference query=` take comma-separated lists.
 **Optimise the number of calls, not the cost of one** - a round trip is a model turn of about 7 s,
 and model latency is several times the time spent in tools. `docs/workflow-economics.md`,

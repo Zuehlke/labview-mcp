@@ -23,6 +23,9 @@ internal sealed class PyLabviewStandIn
     /// <summary>When set, answers a composition: (aixmlPath, viPath). Default: writes a small file at viPath.</summary>
     public Func<string, string, AixmlComposer.Result>? OnCompose { get; set; }
 
+    /// <summary>When set, answers find_vi.py's JSON for a `Call` target.</summary>
+    public Func<string, string>? OnFind { get; set; }
+
     /// <summary>The panel a VI is read to have; null makes the panel read fail.</summary>
     public List<AixmlComposer.PanelItem>? Panel { get; set; } = [];
 
@@ -48,6 +51,7 @@ internal sealed class PyLabviewStandIn
         {
             Read = (vi, target, _) => Task.FromResult(stand.Read(vi, target)),
             Compose = (aixml, vi, _) => Task.FromResult(stand.Compose(aixml, vi)),
+            Find = name => stand.OnFind?.Invoke(name) ?? """{"error": "'x' is not in the installation", "similar": []}""",
             ReadPanel = vi => stand.Panel is { } items ? (items, null) : (null, "stand-in: the panel read failed"),
         };
         LabViewCom.StandIn.Value = new LabViewCom.Stand { Run = stand.Run, ExecState = vi => stand.ExecState(vi) };

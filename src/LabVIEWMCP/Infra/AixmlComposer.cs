@@ -48,6 +48,8 @@ internal static class AixmlComposer
         public Func<string, string, CancellationToken, Task<Result>>? Compose { get; init; }
         /// <summary>A VI's controls and indicators: (viPath).</summary>
         public Func<string, (List<PanelItem>? Items, string? Problem)>? ReadPanel { get; init; }
+        /// <summary>A `Call` target's file, as find_vi.py answers it: (name) -> its JSON.</summary>
+        public Func<string, string>? Find { get; init; }
         /// <summary>The reader's cache stamp while the stand-in reads; never the process-wide one.</summary>
         public string ReaderStamp { get; init; } = "stand-in-reader";
     }
@@ -480,6 +482,43 @@ internal static class AixmlComposer
         return run.ExitCode == 0 && File.Exists(target)
             ? new Result(true, false, "No Error", ContextReport(context), run.ElapsedMs, 0)
             : new Result(false, false, Tail(run.StdErr, run.StdOut), ContextReport(context), run.ElapsedMs, run.ExitCode);
+    }
+
+    /// <summary>What <see cref="FindAsync"/> answers: the file and its full `Call` target, or why there is none.</summary>
+    /// <param name="Others">Files of the same name that are NOT this target.</param>
+    /// <param name="Similar">Names of the installation holding every word of the one asked for.</param>
+    internal sealed record Found(string? Path, string? Target, string[] Others, string? Error, string[] Similar);
+
+    /// <summary>
+    /// Which file a `Call` target names, found as the composer finds it (find_vi.py over resolve.py), so what
+    /// this answers is what a Call of that name links. About 1 s the first time, the installation's index after that.
+    /// </summary>
+    public static async Task<Found> FindAsync(Setup setup, string target, int timeoutSeconds, CancellationToken ct)
+    {
+        static string[] Names(System.Text.Json.Nodes.JsonNode? list) =>
+            list is System.Text.Json.Nodes.JsonArray a ? [.. a.Select(n => (string?)n ?? "")] : [];
+
+        string output;
+        if (StandIn.Value is { } stand)
+            output = stand.Find?.Invoke(target) ?? """{"error": "the test's stand-in finds no VI"}""";
+        else
+        {
+            var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "find_vi.py"),
+                [.. ContextArgs(LabViewContext.Resolve(null)), target], timeoutSeconds, ct);
+            if (run.ExitCode != 0) return new(null, null, [], Tail(run.StdErr, run.StdOut), []);
+            output = run.StdOut;
+        }
+
+        try
+        {
+            var o = System.Text.Json.Nodes.JsonNode.Parse(output)!;
+            return new((string?)o["path"], (string?)o["target"], Names(o["others"]), (string?)o["error"],
+                       Names(o["similar"]));
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return new(null, null, [], $"find_vi.py answered no JSON: {output}", []);
+        }
     }
 
     /// <summary>

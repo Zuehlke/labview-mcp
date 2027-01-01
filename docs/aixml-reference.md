@@ -2101,7 +2101,9 @@ to what was authored.
 terminals are resolved by name, so only the spelling matters. That is worth knowing because the
 export's own order is neither the connector-pane order nor anything derivable: for that VI the
 Call lists conIdx 0, 5, 7, 9, 11, 1, 12, 13. Do not try to reconstruct it — and do not fear
-getting it wrong. `lvai_vi_terminals` prints a ready-to-paste Call for any VI.
+getting it wrong. `lvai_vi_terminals` prints a ready-to-paste Call for any VI - an installed one by its
+NAME alone, as `lvai_palette_index` prints it (`FFT.vi`, `NI_AALPro.lvlib:FFT.vi`, `IMAQ Create`): the
+answer says its file and its qualified target, found as a `Call` of that name is.
 
 The order rule below is for **positional** nodes, `Bundle By Name` above all.
 

@@ -45,15 +45,19 @@ internal sealed class InspectTools
         for it. Use it after lvai_palette_index found a target - terminal names are literal and
         not derivable (`delimiter (\\t)`, two spaces in `max characters/row  (no limit\3A0)`).
         A POLYMORPHIC VI lists every instance with its own Call: the wrapper name goes in
-        `target`, the instance name in `instance`. A VI inside an `.llb` container file is read
-        too - spell the path through it: `...\DAQmx\configure\task.llb\DAQmx Clear Task.vi`.
+        `target`, the instance name in `instance`.
+        AN INSTALLED VI IS NAMED, NOT SEARCHED FOR: give what lvai_palette_index printed
+        (`Search and Replace Pattern.vi`, `NI_AALPro.lvlib:FFT.vi`, `IMAQ Create`) and the answer
+        says its file and its qualified target. Never grep vi.lib for it. Your own VI needs its
+        path. A VI inside an `.llb` container file is read too - `...\task.llb\DAQmx Clear Task.vi`.
         Read-only; it does not block a later lvai_convert_aixml_to_vi of the path. Installation VIs
         come from the export cache (the last line says from where); `refresh` re-exports. For the
         VIs of a build contract, lvai_check_build_contract callSkeletonsFor answers without an
         export. A whole API at once: export an NI example that calls it (lvai_example_index).
         """)]
     public async Task<string> ViTerminalsAsync(
-        [Description(@"Absolute path to the .vi whose terminals you need")] string viPath,
+        [Description(@"Absolute path to the .vi whose terminals you need, or the NAME of an installed one " +
+                     "as lvai_palette_index prints it")] string viPath,
         [Description("Re-export even when a cached export exists")] bool refresh = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 180,
         CancellationToken ct = default) =>
@@ -69,6 +73,31 @@ internal sealed class InspectTools
                                                             CancellationToken ct) =>
         await Rpc.GuardAsync(async () =>
         {
+            // A NAME instead of a path: the palette index prints names, and this tool wanted paths, so an
+            // agent looked for the file by shell - 2:01 min of grep over vi.lib at the end of a Boiler build
+            // (2027-01-01, docs/cold-build-three-apps-1.md §6). Resolved as a Call of that name is.
+            var found = "";
+            if (InstalledName(viPath) is { } name)
+            {
+                if (AixmlComposer.Locate(out var notThere) is not { } at)
+                    return Json.Error("backendNotAvailable", notThere, new { viPath });
+                var vi = await AixmlComposer.FindAsync(at, name, timeoutSeconds, ct);
+                if (vi.Path is null)
+                    return Json.Error("viNameNotFound",
+                        $"{vi.Error}." + (vi.Similar.Length > 0
+                            ? " `similar` holds the names with the same words: call again with one of them."
+                            : " Look it up with lvai_palette_index, fewer words match more. A built-in function is a " +
+                              "`Node`, not a VI: lvai_aixml_reference node=<name> has its terminals. Do not search " +
+                              "the LabVIEW folder by shell.") +
+                        " A VI of your own project is given by its path.",
+                        new { name, similar = vi.Similar });
+                found = $"File: {vi.Path}{Environment.NewLine}Call target: {vi.Target}{Environment.NewLine}" +
+                        (vi.Others.Length == 0 ? "" :
+                            "Other files of this name, NOT this target: " +
+                            string.Join("; ", vi.Others) + Environment.NewLine) + Environment.NewLine;
+                viPath = vi.Path;
+            }
+
             // A path THROUGH an .llb container file is a VI too - the reader reads its member
             // (LlbPath), so only a path that is neither is refused here.
             if (!LlbPath.Exists(viPath))
@@ -87,9 +116,22 @@ internal sealed class InspectTools
                     "or otherwise withheld - not that the VI has no terminals.",
                     new { viPath, viName = parsed.ViName, xmlBytes = read.XmlBytes });
 
-            return ViTerminals.Render(parsed) + Environment.NewLine + Environment.NewLine +
+            return found + ViTerminals.Render(parsed) + Environment.NewLine + Environment.NewLine +
                    read.Provenance;
         });
+
+    /// <summary>
+    /// The `Call` target when <paramref name="asked"/> is a name and not a path - no folder in it and no file
+    /// at hand - with an export's `\3A` read as the colon it stands for; else null.
+    /// </summary>
+    internal static string? InstalledName(string asked)
+    {
+        var name = asked.Trim().Replace(@"\3A", ":", StringComparison.OrdinalIgnoreCase);
+        return name.Length == 0 || name.AsSpan().IndexOfAny('\\', '/') >= 0 || Path.IsPathRooted(name) ||
+               LlbPath.Exists(asked)
+            ? null
+            : name;
+    }
 
     /// <summary>What <see cref="ReadTerminalsAsync"/> found: the parsed export, or the error answer.</summary>
     internal sealed record TerminalRead(ViTerminals.Result? Parsed, string? Error, string Provenance, int XmlBytes)

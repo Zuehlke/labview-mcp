@@ -684,10 +684,13 @@ An agent of an installed plugin has the exe with its `scripts` and `docs` folder
   Caraya test VI, a test of the KEY FOCUS (`caraya-focus-test.xml`: `Key Focus` reads FALSE unless the test's panel is the
   frontmost LabVIEW window, so EVERY row activates it with `FP.Open` before the subject).
 - **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
-  for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
+  for a VI, then `lvai_vi_terminals` with the NAME it printed (`viPath: "Search and Replace Pattern.vi"`): that answers
+  the file, the terminals and a ready `<Call>`, so no installed VI's path is ever looked for. For a pattern
+  `lvai_example_index`.
 - **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the
   LabVIEW folder, the user's disk or the export cache. In one build three such searches took 90, 54 and 107 s
-  while four agents waited, for shapes the skeletons hold (2026-12-25). A name none of these shows goes into one
+  while four agents waited, for shapes the skeletons hold (2026-12-25); in another one `grep` over `vi.lib` for a VI
+  whose name was known held the whole build up for 2 min (2027-01-01). A name none of these shows goes into one
   throwaway VI with `lvai_generate_vi`, whose `errors` say what LabVIEW thinks of it.
 
 ## The AIXML backend - pylabview by default, a standing rule
