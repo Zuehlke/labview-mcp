@@ -46,6 +46,47 @@ public sealed class PylabviewLlbMemberReadTests
         Assert.Contains("vi2aixml.py", result);
     }
 
+    /// <summary>The same VI by its NAME alone, found through the .llb container as a Call finds it.</summary>
+    [Fact]
+    public async Task Terminals_of_a_DAQmx_VI_are_read_by_its_name()
+    {
+        if (!Ready(DaqmxClearTask)) return;
+
+        var result = await new InspectTools().ViTerminalsAsync("DAQmx Clear Task.vi");
+
+        Assert.StartsWith("File: ", result);
+        Assert.Contains(@"task.llb\DAQmx Clear Task.vi", result);
+        Assert.Contains("task in", result);
+    }
+
+    /// <summary>
+    /// The lookup the Boiler's test agent made by shell (2027-01-01), a library member by its bare name, and a
+    /// name with a word missing.
+    /// </summary>
+    [Theory]
+    [InlineData("Search and Replace Pattern.vi", "Search and Replace Pattern.vi", "regular expression (&quot;&quot;):")]
+    [InlineData("FFT.vi", "NI_AALPro.lvlib:FFT.vi", "instance=")]
+    public async Task An_installed_VI_is_found_by_the_name_the_palette_prints(string name, string target, string terminal)
+    {
+        if (EasyXmlEscape() is null || AixmlComposer.Locate(out _) is null) return;
+
+        var result = await new InspectTools().ViTerminalsAsync(name);
+
+        Assert.Contains($"Call target: {target}", result);
+        Assert.Contains(terminal, result);
+    }
+
+    [Fact]
+    public async Task A_name_with_a_word_missing_answers_the_names_like_it()
+    {
+        if (EasyXmlEscape() is null || AixmlComposer.Locate(out _) is null) return;
+
+        var result = await new InspectTools().ViTerminalsAsync("Search and Replace");
+
+        Assert.Equal("viNameNotFound", Res.Str(result, "errorKind"));
+        Assert.Contains("Search and Replace Pattern.vi", result);
+    }
+
     [Fact]
     public async Task Terminals_of_a_JKI_EasyXML_VI_inside_its_llb_are_read()
     {

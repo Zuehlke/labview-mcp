@@ -259,6 +259,23 @@ internal sealed class LibraryTools
             }
 
             JsonObject? skipped = null;
+            // ONLY THE CLASSES GO THROUGH LabVIEW. Its helper adds one item a run and saves library and
+            // callers each time, so one class among them cost every other item that route: 43 s of a
+            // closing step for 21 items, 32 s for 11 (2026-12-31, docs/cold-build-three-apps-1.md).
+            JsonObject? filed = null;
+            if (!InPlaceEditTools.LabViewOnly(route) && !fileOnly
+                && items.Where(TakesFileRoute).ToList() is { Count: > 0 } plain && plain.Count < items.Count)
+            {
+                var (first, _, _) = await AddInFileAsync(library, plain, folder, scopeCode,
+                    projectPath, relinkCallers, timeoutSeconds, ct);
+                if (first is not null)
+                {
+                    filed = Read(first) as JsonObject;
+                    if (filed?["ok"]?.GetValue<bool>() is not true) return first;
+                    items = [.. items.Where(i => !TakesFileRoute(i))];
+                    existing = ReadLibrary(library);
+                }
+            }
             if (!InPlaceEditTools.LabViewOnly(route))
             {
                 var (answer, why, detail) = await AddInFileAsync(library, items, folder, scopeCode,
@@ -274,6 +291,7 @@ internal sealed class LibraryTools
             if (JsonNode.Parse(labview) is not JsonObject routed) return labview;
             routed["route"] = OwnerDescriptionTools.LabViewRoute;
             if (skipped is not null) routed["fileRouteSkipped"] = skipped;
+            if (filed is not null) AddFiledItems(routed, filed);
             return Json.Document(routed);
 
             async Task<string> AddThroughLabViewAsync()
@@ -691,8 +709,7 @@ internal sealed class LibraryTools
         string library, List<Item> items, string? folder, int scopeCode, string? projectPath,
         bool relinkCallers, int timeoutSeconds, CancellationToken ct)
     {
-        if (items.FirstOrDefault(i => i.Type != "VI" || !ItemFileExtensions.Contains(
-                Path.GetExtension(i.Path).ToLowerInvariant())) is { } other)
+        if (items.FirstOrDefault(i => !TakesFileRoute(i)) is { } other)
             return (null, "itemType", $"'{other.Name}' is not a .vi or .ctl; a class joining a library goes through LabVIEW");
         if (projectPath is not { Length: > 0 } || !File.Exists(projectPath))
             return (null, "noProjectPath", "the callers are found under the project's folder, and no projectPath names one");
@@ -749,6 +766,26 @@ internal sealed class LibraryTools
     }
 
     private static readonly string[] ItemFileExtensions = [".vi", ".ctl"];
+
+    private static bool TakesFileRoute(Item item) =>
+        item.Type == "VI" && ItemFileExtensions.Contains(Path.GetExtension(item.Path).ToLowerInvariant());
+
+    /// <summary>
+    /// What the file route added before the classes went through LabVIEW, put into the answer of the
+    /// LabVIEW run: a caller that reads `itemsAdded` or `projectEntriesToRemove` must find all items.
+    /// </summary>
+    internal static void AddFiledItems(JsonObject routed, JsonObject filed)
+    {
+        foreach (var key in new[] { "itemsAdded", "projectEntriesToRemove" })
+        {
+            // the LabVIEW run answers an object per item it added, the file route a name
+            var both = new JsonArray([.. (filed[key] as JsonArray ?? []).Select(n =>
+                key == "itemsAdded" ? new JsonObject { ["name"] = n?.DeepClone() } : n?.DeepClone())]);
+            foreach (var n in routed[key] as JsonArray ?? []) both.Add(n?.DeepClone());
+            routed[key] = both;
+        }
+        routed["addedInFile"] = (filed["itemsAdded"] as JsonArray)?.Count ?? 0;
+    }
 
     /// <summary>Whether the project lists <paramref name="file"/> on its own, by URL.</summary>
     private static bool ListsFile(string project, string file)

@@ -812,18 +812,43 @@ the error cluster carries one, because `Merge Errors` keeps the first.
 
 ### 4a. The runner is generated, not hand-authored — `lvai_generate_caraya_test_runner`
 
-A suite of several tests uses the **`Run Test (Array Path)`** instance instead: one call, an array
-of paths, one report. That runner's shape never varies — `Current VI's Path` → `Strip Path` → one
-`Build Path` per test → `Build Array` → the call, with the report path built the same way — and
-only the file names differ between runs.
+A suite of several tests uses the **`Run Test (VIRefnum Array)`** instance instead: one call, an
+array of VI references, one report. That runner's shape never varies - `Current VI's Path` ->
+`Strip Path`, one array constant of names, a For Loop that builds each path and opens the VI, the
+call, a For Loop that closes the references - and only the file names differ between runs.
 
-**From 16 tests on the paths are built in ONE For Loop over ONE array constant of names** (since
-2026-11-29). The per-test shape broke at size: the `Strip Path` output fanned out to every
+**References, not paths** (since 2027-01-01). This section said `Run Test (Array Path)` until then.
+That instance calls Caraya's `Discover Tests` once per PATH, and each of those has LabVIEW read the
+linker info of the test's whole hierarchy from the files (`Linker.Old Read Info From File`, recursive
+by a constant on Caraya's diagram); then it does the same once more over all tests. The VIRefnum
+Array instance takes the paths from the references and does the last pass only - the one that finds
+the tests, drops tests other tests call and reports a broken one. What it cost, same tests, same
+report:
+
+| ATM of 2027-01-01 | test VIs | tests | paths | references |
+|---|---|---|---|---|
+| the run alone, LabVIEW warm | 18 | 456 | 24.1 s (first test at 23.4 s) | 1.9 s (first test at 1.3 s) |
+| `lvai_run_caraya_tests` | 18 | 456 | 23.6 s | 3.2 s |
+
+How it was found: the run burnt one core for 23 s before the first test although all 18 test VIs
+were already open, so neither loading nor the server was the cause. `Inspect Recursively` FALSE
+changed nothing (24.0 s): a path that is a file does not use it.
+
+Compared on a broken test VI, a test that calls another test, a name with brackets and a comma, and
+a suite of one: the same cases and the same failures from both. **A test that cannot be opened stops
+the run** - the errors of `Open VI Reference` are merged into the call's `error in`, because Caraya's
+instance drops an invalid refnum without a word. `error out` then names the file (`Error 7`, `VI
+Path: ...`); the paths instance said `7105`, `Invalid or non-existent path`, and not which one.
+A runner generated before keeps the slow route until it is generated again.
+
+**The paths are built in ONE For Loop over ONE array constant of names**, whatever the size (from 16
+tests on since 2026-11-29, one constant and one `Build Path` per test below that until 2027-01-01).
+The per-test shape broke at size: the `Strip Path` output fanned out to every
 `Build Path` is one wire whose fan table the composer holds in 255 joints (150 tests needed 577:
 `composerFailed`, odd hex, then `fans out to 152 ends`), its uids collided from the 100th test,
 and 39 tests already laid out 618 x 2324 px. An Actor Framework build with more than 100 tests
 wrote its runner by hand for that reason. The loop runner of 150 tests: 1102 x 178 px, executable,
-150 of 150 passed.
+150 of 150 passed; with the references 1400 x 199 px, 18 tests.
 
 **Which is why hand-authoring it was the single most expensive step of a test build.** Measured
 2026-08-30 on a cold three-class, five-suite run: writing, generating and debugging the runner cost

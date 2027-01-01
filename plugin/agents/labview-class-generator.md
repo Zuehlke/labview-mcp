@@ -1019,8 +1019,8 @@ Everything here was verified before this agent was written. Treat it as fact.
 
 - **Look terminal names up with `lvai_aixml_reference` and `lvai_example_index`, in ONE batched
   call.** Both are in your tool list. `lvai_aixml_reference` takes `node=` as a comma-separated
-  list; `lvai_vi_terminals` reads a VI inside an `.llb` FILE too since 2026-10-15 - spell the
-  path through the `.llb` (`...\configure\task.llb\DAQmx Clear Task.vi`) - and
+  list; `lvai_vi_terminals` reads an installed VI by its NAME (`DAQmx Clear Task.vi`), one
+  inside an `.llb` FILE too - and
   for a whole driver API an NI example that already calls it is still one read for all its
   terminal names. Measured 2026-09-04: a run that did not
   have these tools spent **4.5 minutes of wall clock against 3 seconds inside LabVIEW** exporting
@@ -1140,10 +1140,13 @@ An agent of an installed plugin has the exe with its `scripts` and `docs` folder
   error case, a trimmed key and a Formula Node, one event frame for several controls, a refnum on a pane, a
   Caraya test VI.
 - **Then the tools, every name in ONE call**: `lvai_aixml_reference node=<all of them>`, `lvai_palette_index`
-  for a VI, then `lvai_vi_terminals` for its terminals. For a pattern `lvai_example_index`.
+  for a VI, then `lvai_vi_terminals` with the NAME it printed (`viPath: "Search and Replace Pattern.vi"`): that answers
+  the file, the terminals and a ready `<Call>`, so no installed VI's path is ever looked for. For a pattern
+  `lvai_example_index`.
 - **NEVER search for an example by shell**: no recursive `grep`, `find` or `Get-ChildItem` over the repository, the
   LabVIEW folder, the user's disk or the export cache. In one build three such searches took 90, 54 and 107 s
-  while four agents waited, for shapes the skeletons hold (2026-12-25). A name none of these shows goes into one
+  while four agents waited, for shapes the skeletons hold (2026-12-25); in another one `grep` over `vi.lib` for a VI
+  whose name was known held the whole build up for 2 min (2027-01-01). A name none of these shows goes into one
   throwaway VI with `lvai_generate_vi`, whose `errors` say what LabVIEW thinks of it.
 
 ## The AIXML backend - pylabview by default, a standing rule
@@ -1236,9 +1239,9 @@ Where you may close projects, close it with `lvai_close_active_project` and call
 agents share the LabVIEW, the main builder's graft may hold it for about half a minute: do other work or
 wait 30 s and call again, twice at most, then stop and report the path to the orchestrator.
 
-**KEEP A DIAGRAM COMMENT UNDER ABOUT 45 CHARACTERS.** A `<FreeLabel>` box does not grow: a longer
-text is cut off mid-sentence in silence, through every check - only the rendered picture shows it,
-and the repair is a full regeneration. Fewer and shorter comments win twice.
+**A DIAGRAM COMMENT IS ONE SHORT SENTENCE, 120 CHARACTERS AT MOST.** The composer sizes the box from the
+text and the layout wraps it: whole up to 120 characters, measured 2026-12-31 (the old limit of 45 came from
+NI's removed converter). Never regenerate a VI only to shorten one.
 
 **FOR A FRONT-PANEL EVENT, READ THE CONTROL'S OWN TERMINAL inside its frame** rather than an
 `Event Data Node`: it already carries the new value. **A USER EVENT has no control behind it** (the

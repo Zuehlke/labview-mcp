@@ -287,4 +287,30 @@ public sealed class ViTerminalsTests
     {
         Assert.Empty(ViTerminals.Parse(TerminalsInsideStructures)!.Instances);
     }
+
+    /// <summary>
+    /// A pasted Call must be XML: `Search and Replace Pattern.vi` has an input `regular expression ("")`, whose
+    /// quotes ended the attribute until 2027-01-01.
+    /// </summary>
+    [Fact]
+    public void ASkeletonIsXmlWhateverTheTerminalsAreCalled()
+    {
+        var plain = ViTerminals.Parse("""
+            <VI _name="P.vi" description="">
+              <Control _name="regular expression (&quot;&quot;)" type="string" uid="1" conIdx="1" value=""/>
+              <Control _name="a &lt; b &amp; c" type="bool" uid="2" conIdx="2" value=""/>
+            </VI>
+            """)!;
+        var wrapper = ViTerminals.Parse("""
+            <VI _name="W.vi" description="">
+              <Call target="W (string).vi" inputs="string:,replace string (&quot;&quot;):" outputs="" uid="1"/>
+            </VI>
+            """)!;
+
+        Assert.Equal("""regular expression (""):,a < b & c:""",
+            (string?)System.Xml.Linq.XElement.Parse(ViTerminals.CallSkeleton(plain)).Attribute("inputs"));
+        Assert.Equal("""string:,replace string (""):""",
+            (string?)System.Xml.Linq.XElement.Parse(ViTerminals.CallSkeleton(wrapper, wrapper.Instances[0]))
+                .Attribute("inputs"));
+    }
 }

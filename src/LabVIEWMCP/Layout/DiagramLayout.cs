@@ -259,20 +259,102 @@ internal static class DiagramLayout
     /// taken where it meets the budget or comes nearer to it. Until 2026-12-30 only While Loops stood so:
     /// two test VIs of ATM run cold-9 had two For Loops with no wire between them side by side, 2725 and
     /// 2535 px, and their agents spent a second pass splitting them. As a second try only, so no diagram
-    /// that fits is arranged differently (docs/diagram-layout.md 8zd).
+    /// that fits is arranged differently (docs/diagram-layout.md 8zd, 8ze).
     /// </summary>
     public static LayoutPlan Plan(DiagramModel model, bool bands = true)
     {
         const int maxW = LabVIEWMcp.Infra.DiagramSize.MaxWidth, maxH = LabVIEWMcp.Infra.DiagramSize.MaxHeight;
         var plan = PlanOnce(model, bands, stackStructures: false);
-        if (plan.PredictedTop.W <= maxW || model.Top.Objects.Count(o => o.IsStructure) < 2) return plan;
-        var stacked = PlanOnce(model, bands, stackStructures: true);
-        // height is bought with width only inside the budget
-        return stacked.PredictedTop.W < plan.PredictedTop.W
-               && stacked.PredictedTop.H <= Math.Max(maxH, plan.PredictedTop.H) ? stacked : plan;
+        var stackable = model.Top.Objects.Count(o => o.IsStructure) >= 2;
+        // then with the tables of cases over the code before their loop (TablesAside), then with both
+        foreach (var (stack, tables) in new[] { (true, false), (false, true), (true, true) })
+        {
+            if (plan.PredictedTop.W <= maxW) break;
+            if ((stack && !stackable) || (tables && !HasTable(model.Top))) continue;
+            var other = PlanOnce(model, bands, stack, tables);
+            // height is bought with width only inside the budget
+            if (other.PredictedTop.W < plan.PredictedTop.W
+                && other.PredictedTop.H <= Math.Max(maxH, plan.PredictedTop.H)) plan = other;
+        }
+        return plan;
     }
 
-    private static LayoutPlan PlanOnce(DiagramModel model, bool bands, bool stackStructures)
+    /// <summary>From this width on a constant before a structure is a table (<see cref="TablesAside"/>).</summary>
+    public const int TableWidth = 150;
+
+    private static bool IsTable(DObject o) => o.IsConstant && o.Box.W >= TableWidth;
+    private static bool HasTable(Diagram d) => d.Objects.Any(IsTable) && d.Objects.Any(o => o.IsStructure);
+
+    /// <summary>
+    /// The wide constants that feed ONE structure - a test's table of cases - leave the columns and stand over
+    /// (or under) the code before that structure, which then moves left by the room they took. In a column of
+    /// its own a table of five cases took 450 px: three of the five diagrams that agents generated a second time
+    /// in the builds of 2026-12-31 were too wide for that alone. Only in a plan that is too wide without it
+    /// (docs/diagram-layout.md 8ze).
+    /// </summary>
+    private static void TablesAside(Context ctx, Diagram d, Arrangement a)
+    {
+        var code = a.Pos.Keys.Where(o => !o.IsText).ToList();
+        var graph = Graph.Build(d, code);
+        foreach (var s in code.Where(o => o.IsStructure).OrderBy(o => a.Pos[o].X).ToList())
+        {
+            var tables = code.Where(c => IsTable(c) && graph.Out(c).Count > 0 && graph.Out(c).All(e => e.To == s)
+                                         && a.Pos[c].X < a.Pos[s].X).OrderBy(c => a.Pos[c].Y).ToList();
+            if (tables.Count == 0) continue;
+            Box Ext(DObject o) => Extent(ctx, o, a.Pos[o].X, a.Pos[o].Y);
+            var sx = a.Pos[s].X;
+            var before = code.Where(o => !tables.Contains(o) && a.Pos[o].X < sx).ToList();
+            var after = a.Pos.Keys.Where(o => a.Pos[o].X >= sx).ToList();
+            // every wire that runs on past the code before keeps its lane in the gap
+            var lanes = before.SelectMany(o => graph.Out(o)).Where(e => a.Pos.ContainsKey(e.To) && a.Pos[e.To].X >= sx)
+                              .Select(e => (e.From, e.FromTerm)).Distinct().Count() + tables.Count;
+            var gap = ColumnGap + WireLane * Math.Max(0, lanes - 2);
+            var widest = tables.Max(c => Ext(c).W);
+            var left = before.Count == 0 ? 0 : before.Min(o => Ext(o).L);
+            var to = Math.Max(before.Count == 0 ? 0 : before.Max(o => Ext(o).R) + gap, left + widest + gap);
+            if (to >= sx) continue;
+            foreach (var o in after) a.Pos[o] = (a.Pos[o].X + to - sx, a.Pos[o].Y);
+
+            var high = tables.Sum(c => Ext(c).H + RowGap);
+            var top = before.Count == 0 ? a.Pos[s].Y : before.Min(o => Ext(o).T);
+            var bottom = before.Count == 0 ? a.Pos[s].Y : before.Max(o => Ext(o).B);
+            var all = code.Where(o => !tables.Contains(o)).Select(Ext).ToList();
+            var (allT, allB) = (all.Min(b => b.T), all.Max(b => b.B));
+            // over the code; under it, where the error wire runs and the table's wire has to cross it, only
+            // where the diagram would come out too high
+            var overH = Math.Max(allB, bottom) - Math.Min(allT, top - high);
+            var over = overH <= LabVIEWMcp.Infra.DiagramSize.MaxHeight
+                       || overH <= Math.Max(allB, bottom + high) - Math.Min(allT, top);
+            var y = over ? top - high : bottom + RowGap;
+            var was = Ext(tables[0]).L;
+            foreach (var c in tables)
+            {
+                var e = Ext(c);
+                a.Pos[c] = (to - gap - (e.R - a.Pos[c].X), y + a.Pos[c].Y - e.T);
+                y += e.H + RowGap;
+            }
+            // a comment that stood by the tables, where the structure is now, goes with them, and one the
+            // tables came to stand on makes room: both over the first table
+            var covered = tables.Select(Ext).ToList();
+            var first = covered[0];
+            foreach (var t in a.Pos.Keys.Where(o => o.IsText && !after.Contains(o)).ToList())
+            {
+                var beside = Ext(t).R > to - gap;
+                if (!beside && !covered.Any(b => b.Overlaps(Ext(t), 2))) continue;
+                var e = Ext(t);
+                a.Pos[t] = (beside ? Math.Max(first.L, Math.Min(first.L + e.L - was, first.R - e.W)) + a.Pos[t].X - e.L : a.Pos[t].X,
+                            covered.Min(b => b.T) - StackGap - e.H + a.Pos[t].Y - e.T);
+                covered.Add(Ext(t));
+            }
+            Trace?.Invoke($"TABLES {string.Join(",", tables.Select(c => c.Key))} {(over ? "over" : "under")}, {s.Key} {sx} -> {to}");
+        }
+        var (minX, minY) = (a.Pos.Keys.Min(o => Extent(ctx, o, a.Pos[o].X, a.Pos[o].Y).L), a.Pos.Keys.Min(o => Extent(ctx, o, a.Pos[o].X, a.Pos[o].Y).T));
+        foreach (var o in a.Pos.Keys.ToList()) a.Pos[o] = (a.Pos[o].X - minX, a.Pos[o].Y - minY);
+        a.W = a.Pos.Keys.Max(o => Extent(ctx, o, a.Pos[o].X, a.Pos[o].Y).R);
+        a.H = a.Pos.Keys.Max(o => Extent(ctx, o, a.Pos[o].X, a.Pos[o].Y).B);
+    }
+
+    private static LayoutPlan PlanOnce(DiagramModel model, bool bands, bool stackStructures, bool tablesAside = false)
     {
         var plan = new LayoutPlan();
         var ctx = new Context(model, plan, bands) { StackStructures = stackStructures };
@@ -347,6 +429,7 @@ internal static class DiagramLayout
             foreach (var (f, (fa, _)) in shape.Frames)
                 IndicatorsInColumn(ctx, f, fa.Pos);
         }
+        if (tablesAside) TablesAside(ctx, model.Top, top);
         if (Trace is not null)
         {
             var rg = Graph.Build(model.Top, top.Pos.Keys.Where(o => !o.IsText).ToList());

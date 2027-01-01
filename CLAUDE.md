@@ -50,13 +50,13 @@ typedefs and stubs - with the first agent. A clean report gets no turn of its ow
 THE MAIN BUILDER GRAFTS BY ITSELF when `lvai_check_build_contract mode=callees` answers `ready` (its
 callees real, waited for in the server), not after the last report (35 s of ATM run 28); §8b.
 A type named in `typedefs` makes its terminals BOUND, in the stub too (§9a). A CLASS
-MEMBER is stubbed as the member and listed in its class: create the classes
-before the stubs too, with no project open (§9f). So is a member of an EXISTING library, or of a
+MEMBER is stubbed as the member and listed in its class: name the classes in the contract's `classes` and
+the same call creates them, with no project open (§9f). So is a member of an EXISTING library, or of a
 class inside one (§9g); a nested library is still skipped.
 Test agents are spawned WITH the builders and named, with the VIs they test, in the contract's
 `testAgents` (else `forBuilder` refuses them; `writes` names their test VIs, one name once): a test VI generated against a stub keeps its link
 (measured), expectations come from the spec, and the suite runs once its subject is real (§9c). The CLOSING check runs ONE
-runner over all tests, not suite by suite (25 s against 38 s, 2026-12-30).
+runner over all tests, not suite by suite (3.2 s against 7.4 s, 2027-01-01).
 `docs/build-contract.md` §9.
 
 **TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY** (the user's rule of 2026-11-11). A single
@@ -64,7 +64,7 @@ standalone VI stays loose; existing code is never moved into or out of a library
 orchestrator does it after the last wave (a contract `owner` naming that library before it exists
 builds the VI LOOSE - stubbed, called by bare name, `ownerCreatedLater`): ONE call, `lvai_finish_build` with the contract
 (2026-12-30, eleven calls and 2:15 min before; `docs/build-contract.md` §11) - project, library, folders, typedefs, runner, suite,
-states, panes; classes through `alsoInLibrary`. Without a contract, by hand: `lvai_create_library` with the API VIs,
+states, panes; classes through `alsoInLibrary`, which alone go through LabVIEW. Without a contract, by hand: `lvai_create_library` with the API VIs,
 `lvai_add_to_library scope=private` for subVIs only the library calls, `lvai_move_to_folder` per
 function folder (never flat), then `lvai_exec_state` over the members. EVERY VI that must keep
 working - tests included - is listed in the project BEFORE the library: LabVIEW's route (any class
@@ -200,8 +200,8 @@ a refnum, an error case, a path beside the VI. A VI agent that read the index ma
 it. A new one is added only after it was generated and RUN (a `Release Queue`
 wired from `Obtain Queue` passed validation and execState and released the queue first).
 
-**Look terminal names up, never guess them** (`lvai_vi_terminals`, or the contract's
-`callSkeletonsFor`). They are literal and surprising (`x > y?`). Batch every lookup into ONE call:
+**Look terminal names up, never guess them** (`lvai_vi_terminals`, which takes an installed VI's NAME since
+2027-01-01, so nobody searches `vi.lib` for its file; or the contract's `callSkeletonsFor`). They are literal and surprising (`x > y?`). Batch every lookup into ONE call:
 `lvai_aixml_reference node=` and `lvai_vi_server_reference query=` take comma-separated lists.
 **Optimise the number of calls, not the cost of one** - a round trip is a model turn of about 7 s,
 and model latency is several times the time spent in tools. `docs/workflow-economics.md`,
@@ -354,9 +354,9 @@ Every caller wiring a moved terminal is BROKEN until rewired - it binds by slot.
 `((conId - 4800) << 3) | orientation`, the orientation mirrored by conPane `permutation`.
 `docs/connector-pane-repair.md`.
 
-**Every generated VI carries at least one diagram comment, POSITION-INDEPENDENT and under ~45
-characters** ("One iteration per element of Values", never "Scale by 9/5"). A box does not grow,
-and a longer comment is clipped in silence. What one loop iteration or one frame does goes into
+**Every generated VI carries at least one diagram comment, POSITION-INDEPENDENT and one short sentence, 120
+characters at most** ("One iteration per element of Values", never "Scale by 9/5"): the composer sizes the box
+from the text (2026-12-31). What one loop iteration or one frame does goes into
 the structure's `label=` (its subdiagram label). Placing comments on nodes is OPTIONAL and costs
 about 30 s each (`scripts/pylv-place-labels.py`; a comment about a subVI call goes BELOW it). On
 the default path, do not touch pylabview. `docs/diagram-comments.md`.
@@ -369,7 +369,8 @@ height follows what sits in parallel (loops with no wire between them are stacke
 `estimatedWidth` there reads the width from the text, within about 15 % (`docs/diagram-size.md` §7). A helper that repeats one operation takes an ARRAY and knows
 nothing about the application (`Set Controls Disabled.vi`: references plus one boolean). A generated
 test VI has the same budget, 10 % over allowed: about three cases per test VI. No constant decides a width: the composer
-wraps a string at 400 px and shows of an array what fits into 480 px (2026-12-30). `docs/diagram-size.md`.
+wraps a string at 400 px, breaks a formula's line at 240 px and shows of an array what fits into 480 px, and the layout sets a
+too wide test's table of cases over the code before its loop (2027-01-01). `docs/diagram-size.md`.
 
 **Control references:** a bound reference is authorable -
 `<Node _name="VI Server Reference" element="<label>"/>` - so a GROUP is an array of REFERENCES,

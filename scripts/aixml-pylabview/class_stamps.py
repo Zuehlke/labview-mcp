@@ -1,17 +1,20 @@
 """The stamps of a class's PRIVATE DATA CONTROL in an extracted bundle: the VITS tag
-`LVClassPrivateDataLastAppliedTimestamp`, equal to the class TypeDef's Flag1 (the type's modification time).
+`LVClassPrivateDataLastAppliedTimestamp`, written as 0 - never as the class TypeDef's Flag1.
 
 Without it an EXE of LabVIEW 2025 with a class that has a field ends at startup with `Fatal Internal Error
 0x0F1903CE` (OMUDClassLinker.cpp), and nothing says so before (issue #333). The reporter added the control's
 tags one at a time: this one alone makes the EXE run; `..Timestamp`, `..TabOrder` and
 `_ni_LastKnownOwningLVClassCluster` alone do not, and with `..TypeDesc` alone LabVIEW ended during the build.
-In the 45 controls LabVIEW wrote for the test fixtures it is the Flag1, also after LabVIEW added, removed or bound
-a field. docs/lvclass-creation.md, "AN EXE OF LabVIEW 2025".
+In the 45 controls LabVIEW wrote for the test fixtures it is the Flag1 (the type's modification time), and v4.3.0 wrote
+that: the EXE still ended. With any other value it runs - Flag1 + 1, Flag1 - 1, 0, another class's (the reporter,
+LabVIEW 2025 Q3 64-bit). LabVIEW's own controls hold the other tags too; ours do not, and his guess is that equal
+values say they are there. docs/lvclass-creation.md, "AN EXE OF LabVIEW 2025".
 """
 import os
 import struct
 
 APPLIED = b"LVClassPrivateDataLastAppliedTimestamp"
+NOT_APPLIED = 0          # no type was modified in 1904, so it is no Flag1
 # what LabVIEW keeps of the fields beside it: true of the control it was written for, not of an edited one
 OF_THE_OLD_FIELDS = (b"LVClassPrivateDataTabOrder", b"LVClassPrivateDataTimestamp", b"LVClassPrivateDataTypeDesc",
                      b"LVClassPrivateDataDfltDataSize", b"LVClassPrivateDataDfltData")
@@ -45,8 +48,8 @@ def u32_variant(version, value):
     return version + bytes.fromhex("00000001" "00050007" "0000" "0100" "00") + struct.pack(">I", value) + bytes(4)
 
 
-def stamp(main, folder, flag1):
-    """Writes the tag into the bundle of `main` (the root of its XML) and drops what described older
+def stamp(main, folder):
+    """Writes the tag, value 0, into the bundle of `main` (the root of its XML) and drops what described older
     fields. Returns False where the control has no readable VITS, which is then left alone."""
     section = main.find("VITS/Section")
     name = section.get("File") if section is not None else None
@@ -59,7 +62,7 @@ def stamp(main, folder, flag1):
         return False
     version = entries[0][1][:4]         # every tag carries the file's, a pinned one too
     kept = [(n, v) for n, v in entries if n != APPLIED and n not in OF_THE_OLD_FIELDS]
-    kept.append((APPLIED, u32_variant(version, flag1)))
+    kept.append((APPLIED, u32_variant(version, NOT_APPLIED)))
     with open(path, "wb") as f:
         f.write(build_vits(kept))
     return True

@@ -130,6 +130,64 @@ public sealed class InspectToolsTests : IDisposable
         Assert.Equal([member], _lv.ReadVis);
     }
 
+    /// <summary>
+    /// A NAME as the palette index prints it is enough (2027-01-01): a test agent had the name, no path, and
+    /// grepped vi.lib for two minutes while the build waited for it.
+    /// </summary>
+    [Theory]
+    [InlineData("Widget.vi", "Widget.vi")]
+    [InlineData(@"Gadgets.lvlib\3AWidget.vi", "Gadgets.lvlib:Widget.vi")]
+    [InlineData("IMAQ Create", "IMAQ Create")]
+    public async Task ANameIsResolvedToItsFileAndRead(string asked, string resolvedAs)
+    {
+        var tool = Tool();
+        var file = WriteVi();
+        var names = new List<string>();
+        _lv.OnFind = name =>
+        {
+            names.Add(name);
+            return new System.Text.Json.Nodes.JsonObject
+            {
+                ["path"] = file, ["target"] = "Gadgets.lvlib:Widget.vi",
+                ["others"] = new System.Text.Json.Nodes.JsonArray(@"C:\other\Widget.vi"),
+            }.ToJsonString();
+        };
+
+        var result = await tool.ViTerminalsAsync(asked);
+
+        Assert.Equal([resolvedAs], names);
+        Assert.Equal([file], _lv.ReadVis);
+        Assert.StartsWith($"File: {file}", result);
+        Assert.Contains("Call target: Gadgets.lvlib:Widget.vi", result);
+        Assert.Contains(@"NOT this target: C:\other\Widget.vi", result);
+        Assert.Contains("in one", result);
+    }
+
+    [Fact]
+    public async Task ANameNobodyHasAnswersTheNamesLikeIt()
+    {
+        var tool = Tool();
+        _lv.OnFind = _ => """{"error": "'Search' is not in the installation", "similar": ["Search and Replace Pattern.vi"]}""";
+
+        var result = await tool.ViTerminalsAsync("Search");
+
+        Assert.Equal("viNameNotFound", Res.Str(result, "errorKind"));
+        Assert.Contains("Search and Replace Pattern.vi", result);
+        Assert.Equal(0, _lv.Reads);
+    }
+
+    /// <summary>A path is never looked up as a name, and neither is a file that is there.</summary>
+    [Fact]
+    public async Task APathIsNotANameToLookUp()
+    {
+        var tool = Tool();
+        _lv.OnFind = _ => throw new InvalidOperationException("a path was looked up as a name");
+
+        Assert.Contains("in one", await tool.ViTerminalsAsync(WriteVi()));
+        Assert.False(Res.Bool(await tool.ViTerminalsAsync(Path.Combine(_dir, "absent.vi")), "ok"));
+        Assert.Null(InspectTools.InstalledName("sub/absent.vi"));
+    }
+
     /// <summary>An .llb that is a FOLDER holds ordinary files: a missing one is still missing.</summary>
     [Fact]
     public async Task AMissingViInAnLlbFolderIsStillReportedMissing()

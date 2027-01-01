@@ -4,9 +4,8 @@ using Xunit;
 namespace LabVIEWMcp.Tests.Infra;
 
 /// <summary>
-/// `commentMayBeClipped`: a diagram comment over about 45 characters is measured being cut off in
-/// silence, and the only fix is a full regeneration - 2:43 of rework for one 47-character comment
-/// in the 2026-09-30 producer/consumer build. The warning has to arrive before the generation.
+/// `commentMayBeClipped`: a diagram comment longer than the longest one measured rendering whole, 120
+/// characters. The limit was 45 while NI's converter placed the labels (removed 2026-12-21).
 /// </summary>
 public sealed class CommentLengthCheckTests
 {
@@ -17,10 +16,10 @@ public sealed class CommentLengthCheckTests
         AixmlCheck.Check(xml).Count(f => f.Code == "commentMayBeClipped");
 
     [Fact]
-    public void The_measured_clipped_comment_is_flagged()
+    public void A_comment_the_composer_draws_whole_is_not_flagged()
     {
-        // 47 characters, rendered as "...consumer runs" on 2026-09-30
-        Assert.Equal(1, Hits(Vi("Producer sends commands; consumer runs the wash")));
+        // 47 characters: clipped by NI's converter on 2026-09-30, whole from the composer on 2026-12-31
+        Assert.Equal(0, Hits(Vi("Producer sends commands; consumer runs the wash")));
     }
 
     [Fact]
@@ -39,15 +38,14 @@ public sealed class CommentLengthCheckTests
     [Fact]
     public void An_escape_counts_as_the_one_character_it_stands_for()
     {
-        // 44 visible characters plus one \2C: 45 rendered, not 47
-        var comment = new string('a', 44) + @"\2C";
+        var comment = new string('a', AixmlCheck.CommentClipLength - 1) + @"\2C";
         Assert.Equal(0, Hits(Vi(comment)));
     }
 
     [Fact]
     public void It_is_a_warning_and_the_lint_uses_the_same_limit()
     {
-        var finding = Assert.Single(AixmlCheck.Check(Vi(new string('a', 60))),
+        var finding = Assert.Single(AixmlCheck.Check(Vi(new string('a', 160))),
                                     f => f.Code == "commentMayBeClipped");
         Assert.Equal(AixmlCheck.Severity.Warning, finding.Severity);
 

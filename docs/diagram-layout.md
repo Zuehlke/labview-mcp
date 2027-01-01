@@ -4186,3 +4186,22 @@ plan). A diagram that fits is planned once, as before, so nothing that was withi
 
 Both are test VIs, so within their 10 %. Of the 31 VIs of that run composed again, one is still over: `Read Accounts.vi`,
 2005 px, whose Formula Node is 640 px wide. Test: `LayoutStackedStructuresTests`, on the real dump.
+
+### 8ze. The table of cases of a too wide diagram stands over the code before its loop, 2027-01-01
+
+Five VIs of the builds of 2026-12-31 were generated a second time for their width. In three of them, all test VIs, the
+array constant with the cases stood in a column of its own between the code before the loop and the loop: 450 px, with
+free room over it.
+
+`DiagramLayout.TablesAside` takes a constant of 150 px or more that feeds ONE structure out of its column, sets it
+over the code before that structure and moves the structure and all after it left. Under the code it goes only where
+the diagram would come out higher than 1080 px: there its wire has to cross the error wire. A comment that stood by the table
+goes along. It is a further try of `Plan` like 8zd, so a diagram within the budget is arranged as before.
+
+| VI, composed again from the text its agent wrote first | before | now |
+|---|---|---|
+| ATM `Test Update Panel.vi` (run cold-11) | 2251 x 751 | 1893 x 811 |
+| ATM `Test Update Panel.vi` (run cold-19) | 2148 x 490 | 1790 x 799 |
+| Sprinkler `Test Load Zones.vi` | 2187 x 325 | 1751 x 392 |
+
+All executable, pictures looked at. Test: `LayoutTablesAsideTests`, on two of the real dumps.

@@ -1603,6 +1603,14 @@ def _load_refnum_kinds():
         return []
 
 
+def comment_width(line):
+    """The box width of one line of a diagram comment. 6 px a character holds any ordinary sentence
+    (rendered whole at 47, 75 and 120 characters, 2026-12-31); a line of wide letters needs more - 69
+    characters of W and M were cut off at 32 - so those count with their own width."""
+    wide = sum(12 if c in "WM@%\u2014" else 8 if c.isupper() or c in "mw+=<>~#&" else 6 for c in line)
+    return max(6 * len(line), wide if any(c in "WM@%" for c in line) or line.isupper() else 0) + 10
+
+
 REFNUM_KINDS = _load_refnum_kinds()
 BARE_REFNUM_BY_LITERAL = {k["literal"]: k for k in REFNUM_KINDS}
 BARE_REFNUM_BY_REFTYPE = {k["refType"]: k for k in REFNUM_KINDS}
@@ -4041,6 +4049,38 @@ def text_width(s):
         p = os.path.join(lvheap.own_parts(), "font-widths.json")
         _FONT.update(json.load(open(p, encoding="utf-8"))["advances"] if os.path.exists(p) else {})
     return sum(float(_FONT.get(str(ord(c)), 6)) for c in s)
+
+
+FORMULA_LINE = 240
+
+
+def wrap_formula(code):
+    """A Formula Node's code with its long lines broken, each at most FORMULA_LINE px as drawn: one
+    condition of 50 characters made the node 430 px wide and, with it, a diagram too wide for the budget
+    (Read Accounts.vi, 2026-12-31). White space means nothing there, so a line breaks at a space,
+    before && || ? : where one comes late enough, and goes on 4 spaces in. Left as written: a line
+    with a comment (// would take in less than before) or a quote, and a word longer than the line."""
+    out = []
+    for line in code.split("\n"):
+        if text_width(line) <= FORMULA_LINE or "//" in line or "/*" in line or "*/" in line or '"' in line:
+            out.append(line)
+            continue
+        body = line.lstrip(" \t")
+        indent = line[:len(line) - len(body)]
+        words, cur, more = body.split(" "), [], indent + "    "
+        lead = indent
+        while words:
+            cur, n = [words[0]], 1
+            while n < len(words) and text_width(lead + " ".join(cur + [words[n]])) <= FORMULA_LINE:
+                cur.append(words[n])
+                n += 1
+            if n < len(words):
+                late = [i for i in range(n, 0, -1) if words[i] in ("&&", "||", "?", ":")
+                        and text_width(" ".join(words[:i])) >= FORMULA_LINE / 2]
+                n = late[0] if late else n
+            out.append(lead + " ".join(words[:n]))
+            words, lead = words[n:], more
+    return "\n".join(out)
 
 
 def label_width(text):
@@ -8520,6 +8560,14 @@ class Composer:
                 coercion_dot(t)
             elif i not in wired_in:
                 new_types[i] = joined[i]
+        # `refnum out` of a file node is a FILE REFNUM, whether a refnum or a PATH names the file: with
+        # a path wired it took the path's type from the shared donor group, and the Close File behind it
+        # loaded broken, "Polymorphic terminal cannot accept this data type" (Boiler build, 2026-12-31)
+        file_in, file_out = by_name.get("file (use dialog)"), by_name.get("refnum out")
+        if file_in is not None and file_out is not None:
+            i, j = idx_of[id(file_in)], idx_of[id(file_out)]
+            if j not in wired_in and new_types[j].get("Type") == "Path" and (i not in wired_in or new_types[i].get("Type") == "Path"):
+                new_types[j] = type_tree("ref{ByteStream}")
         # A fixed enum keeps its own type wired or not; anything but the same items (a plain U16,
         # another enum) wears a coercion dot, as on a node LabVIEW placed (issue #223)
         for i, ft in fixed.items():
@@ -13772,6 +13820,8 @@ class Composer:
         reader writes it as text=."""
         self.check_attrs(el, ("text",))
         code = unescape(el.get("text") or "")
+        if not script:
+            code = wrap_formula(code)
         ins, outs = pairs(el.get("inputs")), pairs(el.get("outputs"))
         key = "node/scriptNode" if script else "node/fBox"
         got = self.instantiate(key, own_uid=el.get("uid"))
@@ -13791,7 +13841,11 @@ class Composer:
         declared = self._formula_declared(code) if not script else             dict(getattr(self, "script_types", {}).get(el.get("uid"), []))
         in_types = {}
         diag = self.diag_of(el)
-        width = max(120, 7 * max([len(l) for l in code.split("\n")] + [10]) + 30)
+        # the code as it is drawn, 19 px from the left border, clear of the output boxes on the right
+        # (7 px a character until 2027-01-01: 490 px for a text of 350)
+        width = max(120, int(max(text_width(l) for l in code.split("\n"))) + 46
+                    + max([max(9, 7 * len(n) + 4) for n, _ in outs] + [9])) if not script else \
+            max(120, 7 * max([len(l) for l in code.split("\n")] + [10]) + 30)
         height = max(60, 16 * (code.count("\n") + 1) + 30, 24 * (max(len(ins), len(outs)) + 1))
 
         def term(donor, name, tree, row, out):
@@ -19962,7 +20016,7 @@ class Composer:
     def add_label(self, el):
         """A <FreeLabel> as a free label in the diagram it names - placed by the layout BELOW
         what that diagram holds, so a loop or case frame grows around its own comment. Sized
-        from the text (6 px a character, 16 a line): LabVIEW does not grow a label box, and a
+        from the text (comment_width, 16 px a line): LabVIEW does not grow a label box, and a
         box too small for its caption is clipped in silence."""
         text = unescape(el.get("comment") or "")
         if not text.strip():
@@ -19970,7 +20024,7 @@ class Composer:
         diag = self.diag_of(el)
         lines = text.split("\n")
         h = 16 * len(lines) + 2
-        w = 6 * max(len(l) for l in lines) + 10
+        w = max(comment_width(l) for l in lines)
         lab = ET.Element("SL__arrayElement", {"class": "label", "uid": str(self.alloc())})
         ET.SubElement(lab, "objFlags").text = self.LABEL_FLAGS
         ET.SubElement(lab, "howGrow").text = "240"

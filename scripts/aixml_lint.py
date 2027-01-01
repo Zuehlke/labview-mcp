@@ -1723,15 +1723,14 @@ def check_indicator_values(elements: list[_El]) -> list[Finding]:
     return findings
 
 
-COMMENT_CLIP_LENGTH = 45  # kept equal to AixmlCheck.CommentClipLength
+COMMENT_CLIP_LENGTH = 120  # kept equal to AixmlCheck.CommentClipLength
 
 
 def check_comment_length(elements: list[_El]) -> list[Finding]:
-    """A diagram comment over about 45 characters is measured being CUT OFF in silence.
+    """A diagram comment longer than the longest one measured rendering whole, 120 characters.
 
-    LabVIEW sizes the label box from the space it finds, not from the text, so only a render
-    shows the clip, and the fix is a full regeneration - 2:43 of rework for one 47-character
-    comment on 2026-09-30. Counted with every \\XX escape as one character. Kept equal to
+    The composer sizes the box from the text and the layout wraps it (2026-12-31); the limit was 45
+    while NI's converter placed the labels. Counted with every \\XX escape as one character. Kept equal to
     AixmlCheck.CheckCommentLength on the C# side.
     """
     findings: list[Finding] = []
@@ -1749,10 +1748,9 @@ def check_comment_length(elements: list[_El]) -> list[Finding]:
                 e.uid,
                 e.label(),
                 e.path,
-                f"this diagram comment is {length} characters. LabVIEW sizes the box from the "
-                "space it finds, not from the text, so a comment over about "
-                f"{COMMENT_CLIP_LENGTH} characters is cut off in silence - only a render shows it. "
-                "Shorten it; put the long explanation in the VI description.",
+                f"this diagram comment is {length} characters. Up to {COMMENT_CLIP_LENGTH} are measured "
+                "rendering whole; a longer one takes the room of the code. Put the long explanation "
+                "in the VI description.",
             )
         )
     return findings
@@ -1803,6 +1801,35 @@ def check_timestamp_values(elements: list[_El]) -> list[Finding]:
                 f'this timestamp carries value="{value}", which is no timestamp literal: the '
                 "composer refuses it. Write ISO 8601 (2026-11-29T12:34:56.789Z) or LabVIEW "
                 "seconds since 1904 (3847000000.5).",
+            )
+        )
+    return findings
+
+
+def check_quoted_strings(elements: list[_El]) -> list[Finding]:
+    """A SCALAR string whose whole value stands in double quotes: they become part of the text.
+
+    Only an array item is quoted. Kept equal to AixmlCheck.CheckQuotedStrings on the C# side.
+    """
+    findings: list[Finding] = []
+    for e in elements:
+        if e.tag not in ("Control", "Indicator", "Constant"):
+            continue
+        if (e.el.get("type") or "").strip() != "string":
+            continue
+        value = e.el.get("value") or ""
+        if len(value) < 2 or value[0] != '"' or value.find('"', 1) != len(value) - 1:
+            continue
+        findings.append(
+            Finding(
+                "warning",
+                "string-value-quoted",
+                e.uid,
+                e.label(),
+                e.path,
+                f"this scalar string's value stands in quotes, and the quotes are part of the text: "
+                f'[{value}]. Only an ARRAY item is quoted. Write value="{value[1:-1]}" unless the '
+                "text is to hold the quotes.",
             )
         )
     return findings
@@ -2393,6 +2420,7 @@ def lint_file(path: str, new_vi: bool = False) -> list[Finding]:
         findings += check_required_input(elements)
     findings += check_indicator_values(elements)
     findings += check_timestamp_values(elements)
+    findings += check_quoted_strings(elements)
     findings += check_front_panel_state(elements)
     findings += check_look(elements)
     try:

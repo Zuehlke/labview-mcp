@@ -140,7 +140,7 @@ public sealed class BindClassFieldsFileRouteTests : IDisposable
         var ctl = LvClass.Unwrap(Property(lvclass, "NI.LVClass.FlattenedPrivateDataCTL"));
         Assert.Equal(written, ClassGeneology.ReplaceLast(written, ctl, ctl, "Pump.lvclass", version));
         Assert.NotNull(answer["flag1"]?["after"]);
-        ClassStamp.AssertInStep(lvclass);
+        ClassStamp.AssertNotApplied(lvclass);
         ClassStamp.AssertInStep(Fixture("labview", "Pump", "Pump.lvclass"));
     }
 
@@ -167,7 +167,7 @@ public sealed class BindClassFieldsFileRouteTests : IDisposable
         Assert.False(answer["historyEntryRewritten"]!.GetValue<bool>());
         Assert.Contains("geneologyUnread", answer["historyKeptBecause"]!.GetValue<string>());
         Assert.Null(answer["flag1"]);
-        ClassStamp.AssertInStep(lvclass);
+        ClassStamp.AssertInStep(lvclass);     // not restamped: LabVIEW's own tags stay
         Assert.Equal(geneology, Property(lvclass, "NI.LVClass.Geneology"));
     }
 

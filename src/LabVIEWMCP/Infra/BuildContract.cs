@@ -45,7 +45,8 @@ internal static class BuildContract
     private static readonly string[] Connections = ["required", "recommended", "optional", "dynamic"];
 
     private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis", "messages", "testAgents",
-                                               "typedefs", "builders", "notes"];
+                                               "typedefs", "builders", "notes", "classes"];
+    private static readonly string[] ClassKeys = ["path", "fields", "description", "parent"];
     private static readonly string[] BuilderKeys = ["agent", "notes", "folder"];
     private static readonly string[] TestAgentKeys = ["builder", "tests", "writes"];
     private static readonly string[] MessageKeys = ["name", "data", "sentBy", "when", "handledBy", "effect"];
@@ -120,6 +121,10 @@ internal static class BuildContract
         /// `typedefs`, 2026-12-30). lvai_generate_contract_stubs creates the missing ones, inner ones first.</summary>
         public IReadOnlyDictionary<string, string> Typedefs { get; init; } = new Dictionary<string, string>();
 
+        /// <summary>The classes this build creates (contract key `classes`, 2026-12-31).
+        /// lvai_generate_contract_stubs creates the missing ones after the typedefs and before the stubs.</summary>
+        public IReadOnlyList<ClassEntry> Classes { get; init; } = [];
+
         /// <summary>What the contract says to one builder or test agent (contract key `builders`).</summary>
         public IReadOnlyDictionary<string, BuilderEntry> Builders { get; init; } = new Dictionary<string, BuilderEntry>();
 
@@ -130,6 +135,16 @@ internal static class BuildContract
         public string[] BuilderNames => [.. Vis.Select(v => v.Builder).OfType<string>()
             .Concat(TestAgents.Select(t => t.Builder)).Distinct(StringComparer.OrdinalIgnoreCase)];
     }
+
+    /// <summary>
+    /// A class of the contract (contract key `classes`): its file, its private fields as a cluster's are
+    /// written (`@State.State,path.Log File`), its description and its parent - another class of the
+    /// contract by name, or a `.lvclass` file. Interfaces, accessors and overrides stay with their tools.
+    /// WHY: a class member can only be stubbed once its class exists, and a class field that is a typedef
+    /// only once the typedef does. So a build with classes took the stub tool twice, with the class calls
+    /// between them (Boiler and Sprinkler, docs/cold-build-three-apps-1.md).
+    /// </summary>
+    internal sealed record ClassEntry(string Name, string File, string? Fields, string? Description, string? Parent);
 
     /// <summary>One entry of `builders`: the agent type to spawn, what it is told beyond the general
     /// brief, and - for a test agent - the folder its test VIs go into.</summary>
@@ -250,6 +265,7 @@ internal static class BuildContract
             Types = types,
             Typedefs = typedefs,
             Builders = ParseBuilders(top),
+            Classes = ParseClasses(top, root),
             Notes = Str(top, "notes", "the contract"),
         };
     }
@@ -268,6 +284,109 @@ internal static class BuildContract
             typedefs[name] = System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(ctl) ? ctl : System.IO.Path.Combine(root, ctl));
         }
         return typedefs;
+    }
+
+    private static List<ClassEntry> ParseClasses(JsonObject top, string root)
+    {
+        var classes = new List<ClassEntry>();
+        if (top["classes"] is null) return classes;
+        if (top["classes"] is not JsonObject map)
+            throw new ArgumentException("\"classes\" must be an object mapping a class name to {path, fields, description, parent}.");
+        foreach (var (name, value) in map)
+        {
+            var where = $"classes.\"{name}\"";
+            if (value is not JsonObject c) throw new ArgumentException($"{where} must be an object.");
+            RejectUnknown(c, ClassKeys, where);
+            var path = Str(c, "path", where);
+            if (path is null || !string.Equals(System.IO.Path.GetFileName(path), name + ".lvclass", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"{where}: \"path\" must name the class file, ending in \"{name}.lvclass\".");
+            var parent = Str(c, "parent", where);
+            if (parent is not null && parent.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase))
+                parent = System.IO.Path.GetFullPath(System.IO.Path.Combine(root, parent));
+            classes.Add(new ClassEntry(name, System.IO.Path.GetFullPath(System.IO.Path.Combine(root, path)),
+                                       Str(c, "fields", where), Str(c, "description", where), parent));
+        }
+        return classes;
+    }
+
+    /// <summary>One class to create: `fields` and the typedef fields as lvai_create_class takes them.</summary>
+    internal sealed record ClassJob(ClassEntry Class, string Fields, IReadOnlyDictionary<string, string> TypedefFields, string? ParentFile);
+
+    /// <summary>The contract's classes, a parent before its children. Call it on a contract with no errors.</summary>
+    internal static List<ClassJob> ClassJobs(Document doc)
+    {
+        var jobs = new List<ClassJob>();
+        var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(ClassEntry c)
+        {
+            if (!done.Add(c.Name)) return;
+            var parent = ParentIn(doc, c);
+            if (parent is not null) Add(parent);
+            var typedefFields = new Dictionary<string, string>(StringComparer.Ordinal);
+            var fields = ClassFields(doc, c).Select(f =>
+            {
+                if (f.Typedef is null) return f.Text;
+                typedefFields[f.Label] = f.Typedef;
+                return $"typedef.{f.Label}";
+            }).ToList();
+            jobs.Add(new ClassJob(c, string.Join(",", fields), typedefFields, parent?.File ?? c.Parent));
+        }
+        foreach (var c in doc.Classes) Add(c);
+        return jobs;
+    }
+
+    private static ClassEntry? ParentIn(Document doc, ClassEntry c) => c.Parent is null ? null
+        : doc.Classes.FirstOrDefault(p => string.Equals(p.Name, c.Parent, StringComparison.OrdinalIgnoreCase)
+                                          || string.Equals(p.File, c.Parent, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>A class's fields: the text for lvai_create_class, and for `@X.Label` with a typedef X its `.ctl`.
+    /// `Unknown` is an `@` that names no type of the contract.</summary>
+    private static IEnumerable<(string Text, string Label, string? Typedef, bool Unknown)> ClassFields(Document doc, ClassEntry c)
+    {
+        foreach (var raw in (c.Fields ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!raw.StartsWith('@')) { yield return (raw, raw, null, false); continue; }
+            var name = doc.Types.Keys.Where(k => raw.StartsWith($"@{k}.", StringComparison.Ordinal))
+                          .OrderByDescending(k => k.Length).FirstOrDefault();
+            if (name is null) { yield return (raw, raw, null, true); continue; }
+            var label = raw[(name.Length + 2)..];
+            yield return doc.Typedefs.TryGetValue(name, out var ctl)
+                ? (raw, label, ctl, false)
+                : ($"{ExpandNamed(doc.Types[name], doc.Types, $"types \"{name}\"")}.{label}", label, null, false);
+        }
+    }
+
+    private static void CheckClasses(Document doc, List<Finding> errors, List<Finding> warnings)
+    {
+        foreach (var c in doc.Classes)
+        {
+            foreach (var bad in ClassFields(doc, c).Where(f => f.Unknown))
+                errors.Add(new Finding("error", "classField", null, c.Name,
+                    $"Field '{bad.Text}' of class {c.Name} names no type of \"types\".", "write \"@<type>.<field name>\""));
+            // lvai_create_class separates its fields by commas, so an enum or a cluster comes in as a typedef
+            foreach (var bad in ClassFields(doc, c).Where(f => !f.Unknown && f.Typedef is null && f.Text.IndexOfAny([',', '{']) >= 0))
+                errors.Add(new Finding("error", "classField", null, c.Name,
+                    $"Field '{bad.Label}' of class {c.Name} is an enum, a cluster or the like, and only a typedef can bring that into a class.",
+                    "give its type a .ctl in \"typedefs\""));
+            if (c.Parent is not null && ParentIn(doc, c) is null && !File.Exists(c.Parent))
+                errors.Add(new Finding("error", "classParent", null, c.Name,
+                    $"The parent '{c.Parent}' of class {c.Name} is neither a class of this contract nor a file on disk.",
+                    "name a class of \"classes\", or the parent's .lvclass"));
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { c.Name };
+            for (var up = ParentIn(doc, c); up is not null; up = ParentIn(doc, up))
+                if (!seen.Add(up.Name))
+                {
+                    errors.Add(new Finding("error", "classParent", null, c.Name, $"Class {c.Name} is its own ancestor."));
+                    break;
+                }
+        }
+        // a member whose class nobody makes is not stubbed, and its callers wait: said here, not by the stub tool
+        foreach (var owner in doc.Vis.Where(v => v.Kind == KindNew && v.IsClassMember && OwnerClassFile(v) is null
+                                                 && !doc.Classes.Any(c => v.Owner!.EndsWith(c.Name + ".lvclass", StringComparison.OrdinalIgnoreCase)))
+                                 .GroupBy(v => v.Owner!, StringComparer.OrdinalIgnoreCase))
+            warnings.Add(new Finding("warning", "classNotThere", null, owner.Key,
+                $"{owner.Key} is not on disk and not in \"classes\", so its {owner.Count()} member(s) get no stub and their callers wait.",
+                "add it to \"classes\" (path, fields, description, parent); lvai_generate_contract_stubs creates it"));
     }
 
     private static Dictionary<string, BuilderEntry> ParseBuilders(JsonObject top)
@@ -703,6 +822,7 @@ internal static class BuildContract
                 "list them as \"writes\", or have each agent put its suite's name into every test VI's name"));
 
         CheckTypes(doc, errors);
+        CheckClasses(doc, errors, warnings);
 
         // ---- the pane of every VI this build creates
         foreach (var vi in doc.Vis)
@@ -721,18 +841,20 @@ internal static class BuildContract
             CheckNames(vi, errors);
             if (vi.Kind == KindNew) CheckNewVi(vi, pattern, errors, warnings);
 
-            if (vi.OwnerCreatedLater)
-                warnings.Add(new Finding("warning", "ownerCreatedLater", vi.Path, vi.Owner,
-                    $"{vi.Owner} does not exist yet, so the VI is LOOSE during the build: stubbed, built and " +
-                    $"called as '{vi.FileName}'. It becomes {vi.QualifiedName} when the library is created " +
-                    "after the last wave (lvai_create_library / lvai_add_to_library).",
-                    "nothing to do if that library is created after the build; otherwise create it first"));
-
             if ((vi.Owner is null || vi.OwnerCreatedLater) && installationVi?.Invoke(vi.FileName) is { } namesake)
                 warnings.Add(new Finding("warning", "installationNamesake", vi.Path, null,
                     $"The installation has a VI of the same name: {namesake}. A bare-name Call may resolve to it.",
                     "rename the VI"));
         }
+
+        // ---- a library made after the build: said ONCE per library. One warning per VI was 10 of the 12 k
+        // characters of a plan (Boiler, 2026-12-31), and nothing in it differed but the name.
+        foreach (var later in doc.Vis.Where(v => v.OwnerCreatedLater).GroupBy(v => v.Owner!, StringComparer.OrdinalIgnoreCase))
+            warnings.Add(new Finding("warning", "ownerCreatedLater", null, later.Key,
+                $"{later.Key} does not exist yet, so its {later.Count()} VI(s) are LOOSE during the build: stubbed, built and " +
+                $"called by their bare names ('{later.First().FileName}'). Each becomes {later.Key}:<name> when the library is " +
+                "created after the last agent (lvai_finish_build).",
+                "nothing to do if that library is created after the build; otherwise create it first"));
 
         // ---- one builder, one output directory (CLAUDE.md, "ONE AGENT, ONE OUTPUT DIRECTORY")
         foreach (var dir in doc.Vis.Where(v => v.Builder is not null && v.Kind is KindNew or KindTest)

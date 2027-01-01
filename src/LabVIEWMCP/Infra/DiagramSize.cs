@@ -315,7 +315,8 @@ internal static class DiagramSize
                 case "Structure": return Of(x).Stages + 140;
                 case "Call": return 75;
                 case "Node" when ((string?)x.Attribute("_name"))?.Contains("Formula", StringComparison.Ordinal) == true:
-                    return 75 + letter * Longest((string?)x.Attribute("text"));
+                    // the composer breaks a longer line (aixml2vi.py wrap_formula, 2027-01-01)
+                    return 75 + Math.Min(250, letter * Longest((string?)x.Attribute("text")));
                 case "Node" when (string?)x.Attribute("fields") is { Length: > 0 } fields:
                     return 35 + letter * Plain(fields).Split(',').Max(f => f.Length - f.LastIndexOf('.') - 1);
                 case "Node": return 65;

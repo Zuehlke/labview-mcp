@@ -315,6 +315,38 @@ public sealed class AixmlCheckTests
                                                 .Replace("3800000000", "PT-101")),
             f => f.Code == "timestampValueDiscarded");
 
+    private static List<AixmlCheck.Finding> Quoted(string type, string value) =>
+        AixmlCheck.Check($"""
+            <VI _name="Q.vi" description="d">
+              <Constant _name="what" type="{type}" uid="4200" value="{value}" outputs="value:4200.value"/>
+            </VI>
+            """).Where(f => f.Code == "stringValueQuoted").ToList();
+
+    /// <summary>The ATM of 2027-01-01, run 21: a scalar string in quotes, as an array item is
+    /// written, put the quotes into the test labels and cost three VIs a second generation.</summary>
+    [Theory]
+    [InlineData("&quot; - Amount&quot;", "value=\" - Amount\"")]
+    [InlineData("&quot;&quot;", "value=\"\"")]
+    public void AScalarStringInQuotesIsAWarning_thatShowsTheValueWithoutThem(string value, string shown)
+    {
+        var finding = Assert.Single(Quoted("string", value));
+        Assert.Equal(AixmlCheck.Severity.Warning, finding.Severity);
+        Assert.Equal("4200", finding.Uid);
+        Assert.Contains(shown, finding.Message);
+    }
+
+    /// <summary>The controls: array items and cluster fields ARE quoted, and a text with quotes of
+    /// its own (NI's <c>"%s" "%s"</c>), one quote or a quoted part is no mistake.</summary>
+    [Theory]
+    [InlineData("array{string}", "[&quot; a&quot;,&quot;b&quot;]")]
+    [InlineData("cluster{string.A}", "[&quot; a&quot;]")]
+    [InlineData("string", "&quot;%s&quot; &quot;%s&quot;")]
+    [InlineData("string", "&quot;")]
+    [InlineData("string", "say &quot;hi&quot;")]
+    [InlineData("string", " - Amount")]
+    [InlineData("string", "")]
+    public void QuotesThatBelongThereAreClean(string type, string value) => Assert.Empty(Quoted(type, value));
+
     /// <summary>
     /// DELIBERATELY NOT REPAIRED. Every other finding in this class has a `Fix`, and this one
     /// cannot: there is no non-empty timestamp literal to correct it TO, and emptying the value

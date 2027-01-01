@@ -79,7 +79,9 @@ public class KnowledgeToolsTests(Xunit.Abstractions.ITestOutputHelper output)
         // the traps that fail silently must be in the cheap default answer
         Assert.Contains("NETS, NOT POINTERS", result);
         Assert.Contains("LOOK UP TERMINAL NAMES", result);
-        Assert.Contains("SELF-CONTAINED", result, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("RESOLVES BY NAME", result);
+        // said until 2026-12-31 that a call to the project's own VI is rejected
+        Assert.DoesNotContain("SELF-CONTAINED", result, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Sections (pass one as `section`)", result);
 
         // the whole VIs to copy, as a path that can be read as it stands (ATM run 43)
@@ -90,6 +92,20 @@ public class KnowledgeToolsTests(Xunit.Abstractions.ITestOutputHelper output)
         // ...but not the whole 19 KB document
         Assert.True(result.Length < 4000, $"default answer is too big ({result.Length} chars)");
     }
+
+    /// <summary>Nodes the document has no row for, asked for in the cold builds of 2026-12-31.</summary>
+    [Theory]
+    [InlineData("Format Date/Time String", @"`time format string (%c)`, `seconds (now)`, `UTC format`; outputs: `date/time string`")]
+    [InlineData("Number To Boolean Array", "`Boolean array`, `number`")]
+    public void ANodeWithNoRowInTheDocumentIsAnsweredFromTheTables(string node, string terminals)
+    {
+        Assert.Contains(terminals, KnowledgeTools.AixmlReference(node: node));
+        Assert.Contains(terminals, KnowledgeTools.AixmlReference(node: $"Select,{node}"));
+    }
+
+    [Fact]
+    public void ANodeTheDocumentHasARowForIsNotAnsweredTwice() =>
+        Assert.DoesNotContain("inputs in order:", KnowledgeTools.AixmlReference(node: "Generate User Event"));
 
     [Fact]
     public void AllReturnsTheWholeDocument() =>
