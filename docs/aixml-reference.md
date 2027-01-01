@@ -194,7 +194,10 @@ layout: `conIdx=` contains the characters `x=`.
   default: `docs/aixml-backends.md`, "Compound literals", 2026-11-05. A string item keeps its
   spaces, as in a run's input: `[ Close? ,1]` is `" Close? "` - write `[a,b]`, not `[a, b]`, for
   strings. Until 2026-11-29 the composer trimmed them, a field report's `" Close? "` became
-  `"Close?"`. (History: NI's converter, removed 2026-12-21, generated `TRUE` without complaint and
+  `"Close?"`. A SCALAR string takes NO quotes: `value="&quot; - Amount&quot;"` is a text with the
+  quotes in it, and `value=" - Amount"` keeps its spaces. `lvai_check_aixml` warns
+  (`stringValueQuoted`, 2027-01-01: a test suite's labels carried the quotes, and three VIs were
+  generated again). (History: NI's converter, removed 2026-12-21, generated `TRUE` without complaint and
   ran it as **false**, §11, and refused a missing `value` as `Error -2628`.)
 - **`inputs` is required on an `Indicator` too**, even an unwired one, where it reads
   `inputs="value:"` — the empty-net form used for any unwired terminal (§8).

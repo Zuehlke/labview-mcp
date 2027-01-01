@@ -1806,6 +1806,35 @@ def check_timestamp_values(elements: list[_El]) -> list[Finding]:
     return findings
 
 
+def check_quoted_strings(elements: list[_El]) -> list[Finding]:
+    """A SCALAR string whose whole value stands in double quotes: they become part of the text.
+
+    Only an array item is quoted. Kept equal to AixmlCheck.CheckQuotedStrings on the C# side.
+    """
+    findings: list[Finding] = []
+    for e in elements:
+        if e.tag not in ("Control", "Indicator", "Constant"):
+            continue
+        if (e.el.get("type") or "").strip() != "string":
+            continue
+        value = e.el.get("value") or ""
+        if len(value) < 2 or value[0] != '"' or value.find('"', 1) != len(value) - 1:
+            continue
+        findings.append(
+            Finding(
+                "warning",
+                "string-value-quoted",
+                e.uid,
+                e.label(),
+                e.path,
+                f"this scalar string's value stands in quotes, and the quotes are part of the text: "
+                f'[{value}]. Only an ARRAY item is quoted. Write value="{value[1:-1]}" unless the '
+                "text is to hold the quotes.",
+            )
+        )
+    return findings
+
+
 #: visible= / disabled= / captionVisible= on a Control or Indicator - the pylabview composer's
 #: extension (measured 2026-12-01, docs/aixml-reference.md "Visible and disabled", "Caption"); kept
 #: equal to FrontPanelState.Values on the C# side and aixml2vi.FP_VISIBLE / FP_DISABLED /
@@ -2391,6 +2420,7 @@ def lint_file(path: str, new_vi: bool = False) -> list[Finding]:
         findings += check_required_input(elements)
     findings += check_indicator_values(elements)
     findings += check_timestamp_values(elements)
+    findings += check_quoted_strings(elements)
     findings += check_front_panel_state(elements)
     findings += check_look(elements)
     try:

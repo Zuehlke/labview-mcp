@@ -152,6 +152,7 @@ internal static class AixmlCheck
         CheckTunnelIds(root, findings);
         CheckNetAttributes(root, findings);
         CheckTimestampValues(root, findings);
+        CheckQuotedStrings(root, findings);
         CheckEventTimeoutInput(root, findings);
         CheckCommentLength(root, findings);
         CheckControlReadBeforeWait(root, findings);
@@ -1163,6 +1164,36 @@ internal static class AixmlCheck
                 $"\"{element.Attribute("_name")?.Value ?? element.Name.LocalName}\" is a timestamp "
                 + $"carrying value=\"{value}\", which is no timestamp literal: the composer refuses it. "
                 + "Write ISO 8601 (2026-11-29T12:34:56.789Z) or LabVIEW seconds since 1904 (3847000000.5).",
+                (string?)element.Attribute("uid")));
+        }
+    }
+
+    internal const string StringValueQuoted = "stringValueQuoted";
+
+    /// <summary>
+    /// A SCALAR string whose whole value stands in double quotes. An ARRAY item is quoted to keep its
+    /// spaces and commas and loses the quotes; a scalar keeps them as text. Seen in the ATM of
+    /// 2027-01-01 (run 21): <c>value="&amp;quot; - Amount&amp;quot;"</c> put the quotes into the test
+    /// labels, and three VIs were generated again after the suite was green.
+    ///
+    /// A WARNING and never repaired: a text that really starts and ends with a quote is legal. Of the
+    /// 1683 string values in the exports of NI's VIs one does, and it holds further quotes inside,
+    /// which is why such a value is left alone.
+    /// </summary>
+    private static void CheckQuotedStrings(XElement root, List<Finding> findings)
+    {
+        foreach (var element in root.DescendantsAndSelf())
+        {
+            if (element.Name.LocalName is not ("Control" or "Indicator" or "Constant")) continue;
+            if (((string?)element.Attribute("type"))?.Trim() != "string") continue;
+            if ((string?)element.Attribute("value") is not { Length: >= 2 } value) continue;
+            if (value[0] != '"' || value[^1] != '"' || value.IndexOf('"', 1) != value.Length - 1) continue;
+
+            findings.Add(new Finding(Severity.Warning, StringValueQuoted,
+                $"\"{element.Attribute("_name")?.Value ?? element.Name.LocalName}\" is a scalar string "
+                + $"whose value stands in quotes, and the quotes are part of the text: [{value}]. Only an "
+                + $"ARRAY item is quoted. Write value=\"{value[1..^1]}\" - a scalar keeps its spaces and "
+                + "commas without them - unless the text is to hold the quotes.",
                 (string?)element.Attribute("uid")));
         }
     }
