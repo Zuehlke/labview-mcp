@@ -104,10 +104,18 @@ internal sealed class FinishBuildTools
             }
 
             // ---- 1. the runner, composed while the project and the library are written: it names the
-            // test VIs by path only, so neither changes it (14 s of the first measured call, 61 s)
+            // test VIs by path only, so neither changes it (14 s of the first measured call, 61 s).
+            // IN FILES ONLY: reading its state and size meanwhile made it and the library wait for each
+            // other in LabVIEW, 27 s for a library step that takes 17 alone (2026-12-31). Its state is read
+            // with the others below.
             var composing = plan.Runner is not { } runner ? null
-                : Timed("runner", async () => Read(await new TestTools().GenerateCarayaTestRunnerAsync(
-                    string.Join('\n', plan.Suite), runner, timeoutSeconds: timeoutSeconds, ct: ct)));
+                : Timed("runner", async () =>
+                {
+                    GenerationSchedule.LabviewDeferred.Value = true;
+                    if (!File.Exists(runner)) StaleInMemoryGuard.NeverOpened.Value = runner;
+                    return Read(await new TestTools().GenerateCarayaTestRunnerAsync(
+                        string.Join('\n', plan.Suite), runner, timeoutSeconds: timeoutSeconds, ct: ct));
+                });
             async Task<string> FailedAfterRunner(string step, JsonNode? detail)
             {
                 if (composing is not null) await composing;   // no composition outlives the answer
@@ -154,6 +162,7 @@ internal sealed class FinishBuildTools
                     if (!Ok(made)) return await FailedAfterRunner("library", made);
                     foreach (var key in new[] { "callersLeftBroken", "callersLeftUnrelinked", "fileRouteSkipped" })
                         if (made[key] is { } kept) entry[key] = kept.DeepClone();
+                    ByProductsApart(entry, doc.Root);
                 }
                 var folders = new JsonObject();
                 foreach (var (folder, files) in job.Folders)
@@ -179,16 +188,17 @@ internal sealed class FinishBuildTools
                 contractPath, "verify", timeoutSeconds: timeoutSeconds, ct: ct)));
 
             // ---- 5. the states BEFORE the suite: a VI the suite reserves reads 3, whatever its diagram is
+            List<string> check = plan.Runner is null ? [.. plan.Check] : [.. plan.Check, plan.Runner];
             var states = await Timed("execState", async () => Read(await new ExecStateTools().ExecStateAsync(
-                viPaths: string.Join('\n', plan.Check), timeoutSeconds: timeoutSeconds, ct: ct)));
+                viPaths: string.Join('\n', check), timeoutSeconds: timeoutSeconds, ct: ct)));
             var (checkedCount, notRunnable) = States(states);
             answer["execState"] = new JsonObject
             {
-                ["checked"] = checkedCount, ["of"] = plan.Check.Count,
+                ["checked"] = checkedCount, ["of"] = check.Count,
                 ["notRunnable"] = notRunnable,
             };
-            if (checkedCount == 0 && plan.Check.Count > 0) answer["execState"]!["answer"] = states.DeepClone();
-            var statesOk = checkedCount == plan.Check.Count && notRunnable.Count == 0;
+            if (checkedCount == 0 && check.Count > 0) answer["execState"]!["answer"] = states.DeepClone();
+            var statesOk = checkedCount == check.Count && notRunnable.Count == 0;
 
             // ---- 6. the suite
             var testsOk = true;
@@ -238,6 +248,23 @@ internal sealed class FinishBuildTools
         foreach (var key in Ok(run) ? keys : [.. keys, "note", "runnerErrorOut", "foreground"])
             if (run[key] is { } kept) tests[key] = kept.DeepClone();
         return tests;
+    }
+
+    /// <summary>
+    /// Harnesses and scaffolds the builders left in the build's Scratch folder call the classes too and
+    /// stay on the old link; nobody runs them again. They are counted, not listed, so a name under
+    /// `callersLeftBroken` is one to act on (three of three were by-products, twice, 2026-12-31).
+    /// </summary>
+    internal static void ByProductsApart(JsonObject entry, string root)
+    {
+        if (entry["callersLeftBroken"] is not JsonArray broken) return;
+        var scratch = Path.Combine(root, "Scratch") + Path.DirectorySeparatorChar;
+        var paths = broken.Select(n => n!.GetValue<string>()).ToList();
+        var kept = paths.Where(p => !p.StartsWith(scratch, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (kept.Count == paths.Count) return;
+        if (kept.Count == 0) entry.Remove("callersLeftBroken");
+        else entry["callersLeftBroken"] = new JsonArray([.. kept.Select(p => (JsonNode)p)]);
+        entry["scratchLeftBroken"] = paths.Count - kept.Count;
     }
 
     private static bool Ok(JsonObject answer) => answer["ok"] is JsonValue v && v.TryGetValue<bool>(out var ok) && ok;

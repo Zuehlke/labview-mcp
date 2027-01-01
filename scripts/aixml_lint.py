@@ -1723,15 +1723,14 @@ def check_indicator_values(elements: list[_El]) -> list[Finding]:
     return findings
 
 
-COMMENT_CLIP_LENGTH = 45  # kept equal to AixmlCheck.CommentClipLength
+COMMENT_CLIP_LENGTH = 120  # kept equal to AixmlCheck.CommentClipLength
 
 
 def check_comment_length(elements: list[_El]) -> list[Finding]:
-    """A diagram comment over about 45 characters is measured being CUT OFF in silence.
+    """A diagram comment longer than the longest one measured rendering whole, 120 characters.
 
-    LabVIEW sizes the label box from the space it finds, not from the text, so only a render
-    shows the clip, and the fix is a full regeneration - 2:43 of rework for one 47-character
-    comment on 2026-09-30. Counted with every \\XX escape as one character. Kept equal to
+    The composer sizes the box from the text and the layout wraps it (2026-12-31); the limit was 45
+    while NI's converter placed the labels. Counted with every \\XX escape as one character. Kept equal to
     AixmlCheck.CheckCommentLength on the C# side.
     """
     findings: list[Finding] = []
@@ -1749,10 +1748,9 @@ def check_comment_length(elements: list[_El]) -> list[Finding]:
                 e.uid,
                 e.label(),
                 e.path,
-                f"this diagram comment is {length} characters. LabVIEW sizes the box from the "
-                "space it finds, not from the text, so a comment over about "
-                f"{COMMENT_CLIP_LENGTH} characters is cut off in silence - only a render shows it. "
-                "Shorten it; put the long explanation in the VI description.",
+                f"this diagram comment is {length} characters. Up to {COMMENT_CLIP_LENGTH} are measured "
+                "rendering whole; a longer one takes the room of the code. Put the long explanation "
+                "in the VI description.",
             )
         )
     return findings

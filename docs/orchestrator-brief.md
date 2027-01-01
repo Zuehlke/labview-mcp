@@ -43,10 +43,10 @@ Restart LabVIEW between two builds of one application: `lvai_ensure_labview rest
    the build folder; agents get those paths, never a PDF.
 2. Write `build-contract.json` there: every VI with path, owner (a library made later: its VIs
    build loose), builder, pane (names, types, conIdx, connection) and calls; every message one
-   VI sends another, with `when` and `data`; test agents under `testAgents`; `typedefs`; what
+   VI sends another, with `when` and `data`; test agents under `testAgents`; `typedefs`; `classes`; what
    agents must know besides under `notes`, `builders`. Format: `docs/build-contract.md` beside the exe.
 3. Run `lvai_check_build_contract mode=plan` until `ok`. It answers `spawn`: agents, order, prompts.
-4. Create classes, then IN ONE MESSAGE `lvai_generate_contract_stubs` (typedefs too) and the
+4. IN ONE MESSAGE `lvai_generate_contract_stubs` (typedefs and `classes` too) and the
    first agent of `spawn`; no prompt files.
 5. Spawn the others, waiting for none, but ONE PER MESSAGE (prompt cache).
 6. Each builder runs `lvai_check_build_contract mode=verify` on its VIs. Take a turn only to

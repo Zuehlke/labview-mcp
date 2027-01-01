@@ -52,6 +52,30 @@ public sealed class StaleInMemoryGuardTests : IDisposable
         Assert.DoesNotContain("UNSAVED", (string)o["error"]!);
     }
 
+    /// <summary>The closing step's new runner: LabVIEW is not asked about a file it cannot hold, and is
+    /// asked about every other (2026-12-31).</summary>
+    [Fact]
+    public async Task A_VI_that_was_never_opened_is_written_without_asking_LabVIEW()
+    {
+        var asked = 0;
+        StaleInMemoryGuard.Override = () => { asked++; return Task.FromResult<Dictionary<string, (string, bool)>?>([]); };
+        var fresh = Path.Combine(_dir, "Run Tests.vi");
+        StaleInMemoryGuard.NeverOpened.Value = fresh;
+        try
+        {
+            Assert.True((await Guard().ReadingAsync(10, default, about: fresh)).Read);
+            var written = false;
+            Assert.Null(await StaleInMemoryGuard.WriteUnlessHeldAsync(
+                fresh, StaleInMemoryGuard.Reading.Nothing with { Activity = -1 }, () => written = true, 10, default));
+            Assert.True(written);
+            Assert.Equal(0, asked);
+
+            await Guard().ReadingAsync(10, default, about: Existing("Other.vi"));
+            Assert.Equal(1, asked);
+        }
+        finally { StaleInMemoryGuard.NeverOpened.Value = null; }
+    }
+
     [Fact]
     public async Task A_held_copy_with_unsaved_changes_says_so()
     {

@@ -52,6 +52,10 @@
          embedded so a binary-only install can still answer "what do I wire to this node",
          and served row-wise by lvai_vi_server_reference - never as whole files, which is
          also why they are TSV rather than markdown tables. -->
+    <!-- Terminal names the AIXML reference has no table row for (NodeTerminals). -->
+    <EmbeddedResource Include="..\..\docs\aixml-node-gaps.tsv" LogicalName="aixml-node-gaps.tsv" />
+    <EmbeddedResource Include="..\..\scripts\aixml-pylabview\terminal-names-labview.tsv"
+                      LogicalName="terminal-names-labview.tsv" />
     <EmbeddedResource Include="..\..\docs\vi-server-methods.tsv" LogicalName="vi-server-methods.tsv" />
     <EmbeddedResource Include="..\..\docs\vi-server-properties.tsv" LogicalName="vi-server-properties.tsv" />
     <!-- AixmlCheck's name check also needs LabVIEW's complete class list and the names that

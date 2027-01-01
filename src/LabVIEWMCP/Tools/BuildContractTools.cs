@@ -191,7 +191,8 @@ internal sealed class BuildContractTools
             answer.Remove("waves");
             var mine = slice.Names;
             var all = result.Warnings.Count;
-            var kept = result.Warnings.Where(f => f.Vi is null || mine.Contains(f.Vi)).ToList();
+            // `ownerCreatedLater` is on the builder's own entries already
+            var kept = result.Warnings.Where(f => f.Rule != "ownerCreatedLater" && (f.Vi is null || mine.Contains(f.Vi))).ToList();
             answer["warnings"] = new JsonArray([.. kept.Select(f => (JsonNode)f.ToJson())]);
             if (kept.Count < all) answer["warningsAboutOtherVis"] = all - kept.Count;
             answer["slice"] = slice.Json;
@@ -209,8 +210,8 @@ internal sealed class BuildContractTools
 
         if (result.Errors.Count == 0) answer["spawn"] = BuildContractSlice.Spawns(doc, contractPath);
         answer["note"] = result.Errors.Count == 0
-            ? "NOW, IN ONE MESSAGE: lvai_generate_contract_stubs (typedefs and stubs) AND the first agent of `spawn` - " +
-              "an agent reads for a minute before it needs a stub. Create classes and libraries before that. Then " +
+            ? "NOW, IN ONE MESSAGE: lvai_generate_contract_stubs (typedefs, classes and stubs) AND the first agent of `spawn` - " +
+              "an agent reads for a minute before it needs a stub. Then " +
               SpawnRule + " The waves order only what " +
               "was not stubbed (`skipped`) and when a caller may be RUN: after its callees are real. " +
               "Each builder runs mode=verify on its own VIs."
@@ -257,8 +258,9 @@ internal sealed class BuildContractTools
     [McpServerTool(Name = "lvai_generate_contract_stubs", Destructive = false, OpenWorld = false,
                    Title = "Write a stub VI for every called VI of a build contract")]
     [Description("""
-        Build: create the contract's `typedefs` (inner ones first, listed in the project), then write a STUB for every VI of a build contract that another contract VI calls or a
-        `testAgents` entry tests - the
+        Build: create the contract's `typedefs` (inner ones first) and `classes` (a parent first), listed in
+        the project, then write a STUB for every VI another contract VI calls or a `testAgents` entry
+        tests - the
         contract's pane (names, types, conIdx, connection, pattern; a terminal's `ctl` typedef
         BOUND, `typedefsNotBound` names the rest), `error in` wired to
         `error out`, no logic - so EVERY builder can start at once: a caller is composed against
@@ -268,8 +270,8 @@ internal sealed class BuildContractTools
         Composed in the file, NO LabVIEW; the contract must pass mode=plan first. Never overwrites
         a file (`exists`). A CLASS MEMBER (owner `X.lvclass` or `L.lvlib:X.lvclass`) is stubbed
         as that class's member and listed in it (`classMembership`); a member of an EXISTING
-        library joins it in the files (`libraryMembership`) - create classes and libraries first,
-        with no project holding them open. A class-object terminal carries its owner's class or
+        library joins it in the files (`libraryMembership`). A class not in `classes` must exist first;
+        no project may hold one open. A class-object terminal carries its owner's class or
         the terminal's `class`. Not stubbed, and built in waves as before: a deeper nesting, kind
         other than `new`, a VI nobody calls (`skipped` says which). Run it once, in the
         message that spawns the first agent.
@@ -349,6 +351,19 @@ internal sealed class BuildContractTools
                 ["note"] = "A typedef was not created, so no stub was written: a stub with an unbound copy of its type " +
                            "would stay (a file is never overwritten). Fix the type in the contract and call again - " +
                            "what exists is kept.",
+            });
+
+        // THE CLASSES AFTER THE TYPEDEFS (a field may be one) AND BEFORE THE STUBS (a member is listed in its class)
+        var (classes, classesFailed) = await CreateClassesAsync(doc, timeoutSeconds, ct);
+        if (classesFailed)
+            return Json.Document(new JsonObject
+            {
+                ["ok"] = false,
+                ["failedAtStep"] = "classes",
+                ["contractPath"] = contractPath,
+                ["typedefs"] = typedefs,
+                ["classes"] = classes,
+                ["note"] = "A class was not created, so no stub was written. Fix its entry in the contract and call again - what exists is kept.",
             });
 
         async Task StubAsync(BuildContract.Vi vi)
@@ -513,6 +528,7 @@ internal sealed class BuildContractTools
             ["ok"] = failed.Count == 0,
             ["contractPath"] = contractPath,
             ["typedefs"] = typedefs,
+            ["classes"] = classes,
             ["stubbed"] = stubbed,
             ["skipped"] = skipped,
             ["failed"] = failed,
@@ -579,6 +595,49 @@ internal sealed class BuildContractTools
         }
         answer["ms"] = clock.ElapsedMilliseconds;
         return (answer, failed.Count > 0);
+    }
+
+    /// <summary>The contract's `classes` that do not exist yet, a parent before its children, each through
+    /// lvai_create_class and listed in the project by it.</summary>
+    private static async Task<(JsonObject? Answer, bool Failed)> CreateClassesAsync(
+        BuildContract.Document doc, int timeoutSeconds, CancellationToken ct)
+    {
+        if (doc.Classes.Count == 0) return (null, false);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var created = new JsonArray();
+        var existing = new JsonArray();
+        var failed = new JsonArray();
+        var project = doc.Project is { Length: > 0 } p ? Path.GetFullPath(Path.Combine(doc.Root, p)) : null;
+        foreach (var job in BuildContract.ClassJobs(doc))
+        {
+            if (File.Exists(job.Class.File)) { existing.Add((JsonNode)job.Class.Name); continue; }
+            // the other class tools take this turn from their arguments; this call has none that names the class
+            using var turn = OwnerTurn.Hold(job.Class.File);
+            var typedefFields = job.TypedefFields.Count == 0 ? null
+                : new JsonObject([.. job.TypedefFields.Select(f => KeyValuePair.Create(f.Key, (JsonNode?)f.Value))]).ToJsonString();
+            var made = JsonNode.Parse(await new ClassTools().CreateClassAsync(
+                job.Class.Name, Path.GetDirectoryName(job.Class.File)!, fields: job.Fields.Length == 0 ? null : job.Fields,
+                typedefFieldsJson: typedefFields, parentClassPath: job.ParentFile, projectPath: project,
+                timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
+            if (made?["ok"]?.GetValue<bool>() != true)
+            {
+                failed.Add((JsonNode)new JsonObject { ["name"] = job.Class.Name, ["answer"] = made?.DeepClone() });
+                break;
+            }
+            var entry = new JsonObject { ["name"] = job.Class.Name, ["file"] = job.Class.File };
+            foreach (var key in new[] { "route", "fileRouteSkipped" })
+                if (made[key] is { } kept) entry[key] = kept.DeepClone();
+            if (job.Class.Description is { Length: > 0 } text)
+            {
+                var described = JsonNode.Parse(await new OwnerDescriptionTools().SetClassDescriptionAsync(
+                    job.Class.File, text, checkUnsaved: false, timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
+                // a class without its text is still the class the members need: said, not failed
+                if (described?["ok"]?.GetValue<bool>() != true) entry["descriptionNotSet"] = described?.DeepClone();
+            }
+            created.Add((JsonNode)entry);
+        }
+        return (new JsonObject { ["created"] = created, ["existing"] = existing, ["failed"] = failed, ["ms"] = clock.ElapsedMilliseconds },
+                failed.Count > 0);
     }
 
     // ------------------------------------------------------------------ verify

@@ -71,6 +71,7 @@ Three costs came from interfaces nobody had fixed in advance:
 | `messages` | optional: every message - command, event, request - one contract VI SENDS and another HANDLES, one entry each (2026-12-08, section 10). `name`; `sentBy` and `handledBy`, a VI name as `calls` writes it, or an array of them; `when`, the sender's CONDITION (`changes to TRUE`, not `on change`); `data`, what the data carries (`none` is an answer); optional `effect`. `when` and `data` are required: they are what the entry is for |
 | `testAgents` | optional (2026-12-25): one entry per agent that only TESTS, `{"builder": "tests-store", "tests": ["Read Accounts.vi", ...]}` - its name and the contract VIs it tests, as `calls` writes them. A builder's name may stand here too when it also tests VIs of others. The VIs named are stubbed even when no VI calls them. Optional `writes` (2026-12-26): the file names of the test VIs it writes. Three agents of ATM run 45 wrote a `Test Error In.vi` and the like, which LabVIEW cannot hold side by side. Without it `slice.testViNames` tells each agent to put its suite's name into every test VI's name. `mode=verify` takes these names too: `exists` or `notBuilt`, no pane compared |
 | `typedefs` | optional (2026-12-30): which of `types` are typedefs, `{"Command": "Controls\\Command.ctl"}`, relative to `root`. `lvai_generate_contract_stubs` creates those that do not exist, inner ones first, and lists them in the project; a field `@Command.Command` at the top of a cluster, or a refnum's element, becomes an instance of that typedef. Every terminal of a `new` VI typed `@Command` or `array{@Command}` is bound to it without a `ctl` of its own |
+| `classes` | optional (2026-12-31): the classes this build creates, `{"Boiler Log": {"path": "Classes\\Boiler Log\\Boiler Log.lvclass", "fields": "@State.State,path.Log File", "description": "...", "parent": "Device"}}`. `lvai_generate_contract_stubs` creates the missing ones between the typedefs and the stubs, a parent before its children. `fields` are written as for `lvai_create_class`; `@State.State` is a field bound to the typedef `State`, and an enum or cluster field must be one. `parent` is a class of `classes` or a `.lvclass`. Interfaces, accessors and overrides stay with their tools. A member whose class is neither on disk nor here is warned about (`classNotThere`) |
 | `notes` | optional (2026-12-30): what EVERY agent must know beyond the general brief - a file nobody may write, a rule of the spec |
 | `builders` | optional (2026-12-30): per builder or test agent `{"notes": ..., "folder": ..., "agent": ...}` - what only this one is told, a test agent's folder (default `Tests\<name>`), another agent type than the default (`labview-vi-generator`, or `labview-caraya-unit-test` for one that only tests) |
 | terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection` (`required`, `recommended`, `optional`, or `dynamic` for a class member's dynamic-dispatch class terminal), optional `description`, optional `class` - the `.lvclass` a `ref{UDClassInst}` terminal carries, relative to `root`; a class member's own class terminals need none (section 9f) -, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path ready for the builder's `ctl=`, its backslashes already `\5C` (since 2026-12-26; two of eight agents of ATM run 46 copied the plain path and were refused), and `mode=verify` holds the built pane to it (section 9) |
@@ -620,7 +621,7 @@ case, and the builders got `callAs: "Lib.lvlib:X.vi"` for a library nobody had m
 Since then an owner that is a plain `.lvlib` (no qualifier chain, no path), named on a `kind: new`
 VI and found neither in the VI's folder or above it nor under `root`, is `OwnerCreatedLater`: the
 VI is built LOOSE - stubbed, `callAs` and its Call skeleton the bare name - and `plan` warns
-`ownerCreatedLater` with the qualified name it gets once `lvai_create_library` /
+`ownerCreatedLater`, once per library since 2026-12-31 (one warning per VI before), with the name it gets once `lvai_create_library` /
 `lvai_add_to_library` take it in. Two such VIs of one file name are two loose namesakes during the
 build and are refused as `sameFileNameTwice`. A library that exists, a class, and every owner of a
 VI the build does not create (`existing`, `test`, `supplied`) keep their owner as before. This is
@@ -772,8 +773,8 @@ Productised the same day:
 - a class member (`owner` a plain `X.lvclass`) is stubbed when its class file sits in the VI's
   folder or up to three above it - where the composer and the listing look - and the stub is listed
   in the class (`classMembership` in the answer; a stub whose class does not list it is `failed`).
-  The class is a file we write: create it BEFORE the stubs (`lvai_create_class`) and leave no
-  project holding it open;
+  The class is a file we write: name it in the contract's `classes` and `lvai_generate_contract_stubs`
+  creates it before the stubs (2026-12-31; `lvai_create_class` until then), with no project holding it open;
 - a class-object terminal carries its owner's class on a member, otherwise the terminal's new
   `class` key (relative to `root`, or absolute - an installation class such as
   `Message Enqueuer.lvclass` in `vi.lib`, measured in `docs/cold-build-atm-af-cold-2.md` §3.2);
@@ -880,5 +881,8 @@ does not drive the application.
 
 Measured on run cold-9's VIs: six loose VIs, a typedef and five test VIs into a new library in 19 s, 113 assertions, all
 passed; a second call 17 s with nothing added. A copy of the whole finished application (22 VIs, 18 test VIs, 433
-assertions) 61 s, of it 38 s the suite; the runner's 14 s run beside the listing since then. The audit is not part of it:
+assertions) 61 s, of it 38 s the suite; the runner's 14 s run beside the listing since then. Since 2026-12-31 the runner
+is written without asking LabVIEW, which had made it and the library wait for each other, and its state is read in step 5:
+44.6 s became 31.8 s on one application with two classes (`docs/cold-build-three-apps-1.md` §2). A caller in the
+build's `Scratch` folder that stays on an old link is counted (`scratchLeftBroken`), not listed. The audit is not part of it:
 every writing tool checks its own file (`InlineAudit`).

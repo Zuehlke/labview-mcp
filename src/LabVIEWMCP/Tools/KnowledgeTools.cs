@@ -58,11 +58,11 @@ internal sealed class KnowledgeTools
         4. NO LAYOUT. There is no coordinate attribute anywhere. Position, size and diagram
            cleanup cannot be expressed. Keep FreeLabel comments to a few words or they cover
            wires; put prose in the VI `description`.
-        5. GENERATED VIs MUST BE SELF-CONTAINED. A `Call` to a project- or library-local
-           subVI is rejected as "Unsupported SubVI". Primitives, all structure kinds and the
-           whole type system work.
-        6. ALWAYS lvai_validate_aixml BEFORE generating. It is cheap and its messages are
-           specific.
+        5. A `Call` RESOLVES BY NAME, never by path: a VI of the installation by its file name, a
+           library or class member by its qualified name, the project's own VI by file name with
+           `projectPath` on the generating call - nothing has to be open.
+        6. GENERATE WITH lvai_generate_vi (several: lvai_generate_vis). It checks the document
+           first, and its messages are specific.
         """;
 
     /// <summary>
@@ -420,6 +420,25 @@ internal sealed class KnowledgeTools
             }
         }
 
+        // A name of several that found nothing was dropped in silence, and one written as LabVIEW's menus
+        // write it found nothing at all: 'Reinitialize All To Default' is `Default Vals.Reinit All`, a
+        // minute of an agent's greping (Sprinkler build, 2026-12-31)
+        var missed = string.IsNullOrWhiteSpace(query) ? []
+            : ParseTerms(query).Take(MaxTerms).Where(t =>
+                Match(methods, t, cls, 1).Total + Match(properties, t, cls, 1).Total
+                + Match(NestedProperties(), t, cls, 1).Total == 0).ToList();
+        foreach (var term in missed)
+        {
+            var close = (wantMethods ? Abbreviated(methods, term, cls) : [])
+                .Concat(wantProperties ? Abbreviated(properties, term, cls) : []).ToList();
+            if (close.Count == 0 && total == 0) continue;
+            total += close.Count;
+            sb.AppendLine().AppendLine(close.Count == 0
+                ? $"NOTHING MATCHED '{term}'"
+                : $"NOTHING IS NAMED '{term}'; the catalogue abbreviates, and these are close:");
+            foreach (var row in close.Take(limit)) sb.AppendLine(row);
+        }
+
         if (total == 0)
             return $"Nothing matched query=\"{query}\" cls=\"{cls}\"." + Environment.NewLine +
                    "Method names carry a category prefix in two interchangeable spellings " +
@@ -477,6 +496,27 @@ internal sealed class KnowledgeTools
         }
 
         return (rows, total);
+    }
+
+    /// <summary>Rows whose name holds an ABBREVIATION of every word of <paramref name="term"/> but the small
+    /// ones: `Reinit` of Reinitialize, `Dflt` of Default, `Vals` of Values.</summary>
+    internal static List<string> Abbreviated(string tsv, string term, string? cls)
+    {
+        static string[] Words(string s) => s.Split([' ', '.', ':', '_', '/'], StringSplitOptions.RemoveEmptyEntries);
+        static bool Stands(string shorter, string word)
+        {
+            if (shorter.Length < 3 || char.ToLowerInvariant(shorter[0]) != char.ToLowerInvariant(word[0])) return false;
+            var at = 0;
+            foreach (var c in word)
+                if (at < shorter.Length && char.ToLowerInvariant(shorter[at]) == char.ToLowerInvariant(c)) at++;
+            return at == shorter.Length;
+        }
+        var wanted = Words(term).Where(w => w.Length > 2).ToList();
+        if (wanted.Count == 0) return [];
+        return Collect(tsv, null, NormalizeClass(cls), exact: true, int.MaxValue).Rows
+            .Where(row => row.Split('\t') is { Length: > 1 } cells && Words(cells[1]) is var words
+                          && wanted.All(w => words.Any(x => Stands(x, w))))
+            .ToList();
     }
 
     private static (List<string> Rows, int Total) Collect(string tsv, string? query,
@@ -1115,6 +1155,12 @@ internal sealed class KnowledgeTools
         // node name in backticks, so `Select` is a precise signal that a plain substring is not.
         passages = [.. passages.OrderByDescending(p => Score(p, needle))];
 
+        // a node the document has no table row for is answered from the tables beside it
+        var terminals = documentLabel == AixmlLabel
+                        && !document.Contains($"| `{needle.Trim().Trim('`')}`", StringComparison.OrdinalIgnoreCase)
+            ? NodeTerminals.Of(needle) : null;
+        if (total == 0 && terminals is not null) return terminals;
+
         if (total == 0)
             return $"Nothing in {documentLabel} mentions \"{needle}\"." + Environment.NewLine +
                    (documentLabel == AixmlLabel
@@ -1139,6 +1185,7 @@ internal sealed class KnowledgeTools
         var shown = Math.Min(passages.Count, flooded ? FloodSample : limit);
 
         var sb = new StringBuilder();
+        if (terminals is not null) sb.AppendLine(terminals);
         sb.AppendLine($"{total} passage(s) in {documentLabel} mention \"{needle}\":");
         if (flooded)
         {

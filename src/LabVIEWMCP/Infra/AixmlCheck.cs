@@ -1697,15 +1697,14 @@ internal static class AixmlCheck
     }
 
     /// <summary>The longest diagram comment measured rendering whole; kept equal to the lint's.</summary>
-    internal const int CommentClipLength = 45;
+    internal const int CommentClipLength = 120;
 
     /// <summary>
-    /// A diagram comment longer than about 45 characters. LabVIEW sizes the label box from the
-    /// space it finds, not from the text, so a long caption is CUT OFF in silence and only a render
-    /// shows it - measured 2026-09-16 (79 characters shipped as "... which control the user") and
-    /// again 2026-09-30, when a 47-character comment cost a whole regenerate-graft-switch cycle,
-    /// 2:43, to fix. There is no cheap in-place repair, so the warning has to come BEFORE the
-    /// generation. Counted with every `\XX` escape as the one character it stands for.
+    /// A diagram comment longer than the longest one measured rendering whole. The composer sizes the box
+    /// from the text and the layout wraps it: 47, 75, 89, 101 and 120 characters came out whole at the top
+    /// level and inside a Case frame (2026-12-31). Until then the limit was 45, measured 2026-09-16 and
+    /// 2026-09-30 on NI's converter, removed 2026-12-21 - and two agents of one ATM build regenerated
+    /// VIs over a comment of 46 and of 51 characters, about 30 s each. Counted with every `\XX` escape as the one character it stands for.
     /// A WARNING, not repaired: shortening prose is the author's call.
     /// </summary>
     private static void CheckCommentLength(XElement root, List<Finding> findings)
@@ -1716,11 +1715,9 @@ internal static class AixmlCheck
             var length = System.Text.RegularExpressions.Regex.Replace(comment, @"\\[0-9A-Fa-f]{2}", "x").Length;
             if (length <= CommentClipLength) continue;
             findings.Add(new Finding(Severity.Warning, "commentMayBeClipped",
-                $"This diagram comment is {length} characters. LabVIEW sizes the box from the space it "
-                + "finds, not from the text, so a comment over about "
-                + $"{CommentClipLength} characters is measured being CUT OFF in silence - only a render "
-                + "shows it, and the fix is a full regeneration. Shorten it to "
-                + $"{CommentClipLength} or fewer; put the long explanation in the VI description.",
+                $"This diagram comment is {length} characters. Up to {CommentClipLength} are measured rendering "
+                + "whole; a longer one takes the room of the code. Put the long explanation in the VI "
+                + "description. No reason to regenerate a VI that is written.",
                 (string?)label.Attribute("uid")));
         }
     }

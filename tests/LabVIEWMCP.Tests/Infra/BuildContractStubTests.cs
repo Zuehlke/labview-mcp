@@ -119,7 +119,7 @@ public class BuildContractStubTests
         Assert.Equal("SP Scale.vi", LabVIEWMcp.Tools.BuildContractTools.ToResult(vi).ViName);
 
         var plan = BuildContract.Plan(doc, 4833);
-        Assert.Contains(plan.Warnings, w => w.Rule == "ownerCreatedLater" && w.Vi == vi.Path);
+        Assert.Contains(plan.Warnings, w => w.Rule == "ownerCreatedLater" && w.Terminal == vi.Owner);
         Assert.Empty(plan.Errors);
     }
 

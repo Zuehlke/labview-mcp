@@ -44,6 +44,16 @@ internal sealed class StaleInMemoryGuard
     }
 
     /// <summary>
+    /// A VI this flow writes NEW and lets LabVIEW open only after its last step: LabVIEW cannot hold it, so
+    /// asking is only waiting. The closing step's test runner took 19 s instead of 4 because each of its file
+    /// steps waited for the library being written in LabVIEW beside it (2026-12-31).
+    /// </summary>
+    internal static readonly AsyncLocal<string?> NeverOpened = new();
+
+    private static bool IsNeverOpened(string? path) => path is not null && NeverOpened.Value is { } fresh
+        && Path.GetFullPath(path).Equals(Path.GetFullPath(fresh), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// One reading of LabVIEW's memory, bounded by <paramref name="withinSeconds"/>: a caller that
     /// must not be held up (a generate step) gets <see cref="Reading.Unknown"/> instead of waiting.
     /// </summary>
@@ -51,7 +61,7 @@ internal sealed class StaleInMemoryGuard
     /// taken during a scenario's wait.</param>
     internal async Task<Reading> ReadingAsync(int withinSeconds, CancellationToken ct, string? about = null)
     {
-        if (Override is null && LabViewCom.NotReady() is not null) return Reading.Nothing;
+        if (IsNeverOpened(about) || Override is null && LabViewCom.NotReady() is not null) return Reading.Nothing;
         var activity = LabViewCom.Activity;
         try
         {
@@ -112,6 +122,7 @@ internal sealed class StaleInMemoryGuard
         TimeSpan waitForRelease = default)
     {
         var full = Path.GetFullPath(path);
+        if (IsNeverOpened(full)) { write(); return null; }
         var clock = System.Diagnostics.Stopwatch.StartNew();
         async Task<(string, bool)?> OnceAsync()
         {

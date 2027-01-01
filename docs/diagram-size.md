@@ -175,3 +175,16 @@ their HEIGHT (1416 and 1454 px): one row of a table of cases held two whole `Ses
 array constant's cluster element now go on in a second column from 300 px on (`ROW_MOST_HIGH`, `_element_columns`). The eight
 test VIs of that run, composed again from the texts their agents wrote FIRST, all came out within the budget, executable, and
 the suite passed (228 checks). So `lvai_check_aixml` estimates no height: there was nothing left for it to catch.
+
+**TOO WIDE: the server's doing, twice** (2027-01-01). 66 of 910 generations in the agent builds up to 2026-12-31
+came out over the budget, and each costs its agent another generation (up to 60 s). Five of the last runs, composed again:
+
+- three were too wide for a table of cases in a column of its own; the layout sets it over the code before its loop now
+  (`docs/diagram-layout.md` 8ze);
+- two `Read Accounts.vi` held a Formula Node of 435 and 490 px for a text of 310 and 350: the composer counted 7 px a
+  letter. It measures the text now and BREAKS a line over 240 px at a space, before `&&`, `||`, `?` or `:` where one comes
+  late enough (`aixml2vi.py wrap_formula`); a line with a comment or a quote stays whole. So an export shows such a formula
+  on more lines than were written. 2149 px became 1933, within the 3 %; 2475 became 2255, which is still too wide: 19 stages, and
+  folding a stretch of them is its author's to do.
+
+`EstimateWidth` counts a formula with 250 px at most since then. Test: `ComposerFormulaWidthTests`.

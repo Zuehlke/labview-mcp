@@ -279,6 +279,9 @@ which is the inlining visible from the outside.
 
 ## 8. The 45-character comment rule is not enough in a NARROW diagram
 
+*Of NI's converter, removed 2026-12-21. The composer sizes the box from the text, and the limit is 120 since
+2026-12-31 (`docs/diagram-comments.md`, "How long a comment may be").*
+
 Both comments in this build shipped **clipped**, and both were already inside the limit `CLAUDE.md`
 sets for exactly this:
 

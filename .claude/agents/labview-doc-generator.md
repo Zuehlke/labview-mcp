@@ -598,9 +598,9 @@ back, icon gone). Batch it into a regeneration you make anyway.
 
 ## Diagram comments, event data, and sharing one LabVIEW - standing rules
 
-**KEEP A DIAGRAM COMMENT UNDER ABOUT 45 CHARACTERS.** A `<FreeLabel>` box does not grow: a longer
-text is cut off mid-sentence in silence, through every check - only the rendered picture shows it,
-and the repair is a full regeneration. Fewer and shorter comments win twice.
+**A DIAGRAM COMMENT IS ONE SHORT SENTENCE, 120 CHARACTERS AT MOST.** The composer sizes the box from the
+text and the layout wraps it: whole up to 120 characters, measured 2026-12-31 (the old limit of 45 came from
+NI's removed converter). Never regenerate a VI only to shorten one.
 
 **FOR A FRONT-PANEL EVENT, READ THE CONTROL'S OWN TERMINAL inside its frame** rather than an
 `Event Data Node`: it already carries the new value. **A USER EVENT has no control behind it** (the

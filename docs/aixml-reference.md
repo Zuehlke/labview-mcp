@@ -1695,15 +1695,18 @@ Three things to read correctly:
 - **`varies per instance`** means the node has no fixed terminal names at all — a `Local Variable`'s
   terminal is the variable it points at, a `Property Node`'s is the property. Printing one VI's
   spelling as *the* signature would be a fabrication, so the count of distinct shapes is given
-  instead. For those, export the VI you are working from.
+  instead. For those, export the VI you are working from. A `Local Variable` names its control in
+  `element` and has that control's label as its one terminal: written with
+  `<Node _name="Local Variable" uid="4300" element="Status" inputs="Status:4210.value"/>`, read
+  with `outputs="Status:4300.Status"` instead of the `inputs`.
 - **`(n/m)`** after a row means that shape was the commonest but not the only one: `n` sightings of
   `m`. Expandable nodes and nodes whose terminal names follow the wired data do this.
 
 A node absent from both tables is not necessarily absent from LabVIEW — it may simply appear in
 only one example. The complete list, single sightings included, is
-[`docs/aixml-node-gaps.tsv`](aixml-node-gaps.tsv), which lives in the repository and is **not**
-embedded in the assembly: on a binary-only install the two tables above are all there is, which is
-the other reason this one is spliced into the document rather than left beside it.
+[`docs/aixml-node-gaps.tsv`](aixml-node-gaps.tsv). `lvai_aixml_reference node=` answers from it, and
+from LabVIEW's own terminal names after that, for a node with no row here (2026-12-31; until then
+this paragraph said the file was not embedded, and such a node was "not mentioned").
 
 <!-- BEGIN generated: node terminals -->
 | Node | inputs (in order) | outputs (in order) |
@@ -2502,7 +2505,8 @@ is a double. LabVIEW knows these functions and no others (compiled 2026-12-25, L
 asinh atan atan2 atanh ceil cos cosh cot csc exp expm1 floor getexp getman int intrz ln lnp1 log log2 max min mod pow
 rand rem sec sign sin sinc sinh sqrt tan tanh`. `int(x)` rounds to the nearest, a half to the even number (2.5 gives 2);
 `intrz(x)` cuts towards zero. `rint`, `round` and `fabs` do not exist: the VI is written and `Undefined variable`.
-Whole VI: skeleton `clean-key-and-round.xml`.
+Whole VI: skeleton `clean-key-and-round.xml`. A line drawn over 240 px is broken at a space when the VI is written, so an
+export may show more lines than were written; a line with a comment or a quote stays whole (2027-01-01).
 
 ### Indexing a 2D array: the terminal you DISABLE is what selects a row or a column
 

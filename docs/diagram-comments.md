@@ -330,3 +330,13 @@ room after the layout. A hidden label, which LabVIEW saves on many wires, is not
 
 Not measured: a label on a wire inside a Case or Event frame in LabVIEW's render, and what LabVIEW's own
 Clean Up Diagram does with a label the tool wrote.
+
+## How long a comment may be (2026-12-31)
+
+The rule said about 45 characters: LabVIEW sized the box from the space it found, and a longer text was cut off
+in silence. That was NI's converter, removed 2026-12-21. The composer sizes the box from the text and the
+layout wraps it. Rendered on LabVIEW 2026: 47, 75 and 120 characters at the top level, 89 and 101 inside a Case
+frame - every one whole. Only a line of wide letters (69 characters of W and M) was cut off, at 6 px a
+character; `comment_width` now gives those their own width, and it is whole too. `commentMayBeClipped` and the
+lint warn from 121 on. The old limit cost two agents of one ATM build a regeneration each, about 30 s, for
+comments of 46 and 51 characters.

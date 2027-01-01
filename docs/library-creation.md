@@ -649,3 +649,10 @@ call emptied. Verified from the files: the `.lvlib` no longer lists the class, t
 containing library, the project lists it. Measured with the tool on a copy: 5.2 s, `Caller.vi`
 and `Read Opening.vi` executable. A class leaves through LabVIEW only: its members are many files
 that change with it, and no file route was written.
+
+## 13. Plain items beside classes, and files composed at once (2026-12-31)
+
+`lvai_add_to_library` sent the whole call through LabVIEW as soon as one item was a class. It now adds the `.vi` and
+`.ctl` items in the file first and only the classes through LabVIEW; `addedInFile` counts the first, and `itemsAdded`
+holds both. The files of one add are composed at the same time: 20 VIs into a new library in 2.8 to 3.5 s, against
+6.3 to 7.2 s one after another, three runs each. Nothing is written before all are composed, as before.

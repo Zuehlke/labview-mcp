@@ -1337,6 +1337,16 @@ internal sealed class TestTools
                 "than `error out` - 7002 means a suite failed, not that the runner did.");
         });
 
+    /// <summary>
+    /// The steps of a runner that was generated, the generation itself reduced to its verdict: the
+    /// runner's diagram is ours, and its composer report was most of a 10.5 k character answer, given
+    /// three times in one ATM build (2026-12-31). A failed one keeps everything.
+    /// </summary>
+    internal static JsonArray WithoutTheGeneration(JsonArray steps) => [.. steps.Select(s =>
+        s is JsonObject step && step["step"]?.GetValue<string>() == "generate"
+            ? new JsonObject { ["step"] = "generate", ["answer"] = Json.Slim(step["answer"]?.DeepClone(), keep: false) }
+            : s?.DeepClone())];
+
     private static string RunnerOutcome(bool ok, string? failedAt, JsonArray steps, Stopwatch total,
                                         string runnerViPath, string? aixmlPath,
                                         string reportFileName, int testCount, string note) =>
@@ -1351,7 +1361,7 @@ internal sealed class TestTools
             ["testCount"] = testCount,
             ["aixml"] = aixmlPath,
             ["diagramSize"] = GeneratedDiagramSize(steps),
-            ["steps"] = steps,
+            ["steps"] = ok ? WithoutTheGeneration(steps) : steps,
             ["totalElapsedMs"] = total.ElapsedMilliseconds,
             ["note"] = note,
         });

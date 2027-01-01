@@ -363,4 +363,23 @@ public class ViServerKnowledgeTests
             Assert.False(string.IsNullOrWhiteSpace(KnowledgeTools.Load(name)),
                          $"embedded resource '{name}' did not load");
     }
+
+    [Theory]
+    [InlineData("Reinitialize All To Default", "Default Vals.Reinit All")]
+    [InlineData("Reinitialize To Default", "Reinit To Dflt")]
+    [InlineData("Callees,Reinitialize All To Default", "Default Vals.Reinit All")]
+    public void A_name_as_the_menus_write_it_finds_its_abbreviation(string query, string expected)
+    {
+        var text = KnowledgeTools.ViServerReference(query: query);
+        Assert.Contains("the catalogue abbreviates", text);
+        Assert.Contains(expected, text);
+    }
+
+    [Fact]
+    public void A_name_of_several_that_found_nothing_is_said_to()
+    {
+        var text = KnowledgeTools.ViServerReference(query: "Callees,Zzyzx");
+        Assert.Contains("NOTHING MATCHED 'Zzyzx'", text);
+        Assert.DoesNotContain("'Callees'", text);
+    }
 }
